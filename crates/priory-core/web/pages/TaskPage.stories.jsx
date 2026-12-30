@@ -42,6 +42,8 @@ function earlier(task, minutes) {
 // Another runner's task as it sent it 2 h ago, its runner quiet since, and an act sent to it.
 const AWAY = { ...earlier(BASE, 122), id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(120), posted: ago(123), detail: { state: "away", read: ago(122) }, submissions: [] };
 const RESUME = { submission: "8b1d6f0e-4c2a-5e7b-9a3d-1f0e2c4b6a8d", act: "resume", generation: 1, text: null, step: null, outcome: null, why: null, applied: null };
+// Blocked at a step code runs, which no agent reads a say at: the server says so in `say_refusal`.
+const BLOCKED_AT_CODE = { ...BASE, state: "blocked", step: "open-pr", reason: "open-pr failed: gh pr create exited 1", turn: { party: "you", why: "blocked", since: ago(6) }, doing: null, runs: RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(6), end: "moved" })), say_refusal: "task 320 is at step open-pr, which no agent runs" };
 const TASKS = {
   running: BASE,
   yours: waiting(ASK),
@@ -58,6 +60,8 @@ const TASKS = {
   refused: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), detail: { state: "kept", read: ago(0.7) } },
   unshared: { ...BASE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), spent_usd: undefined, detail: { state: "off" } },
   done: { ...BASE, state: "done", step: "done", turn: null, doing: null, runs: [...RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(4), end: "moved" })), run(7, "open-pr", 3, 2)] },
+  blockedAtCode: BLOCKED_AT_CODE,
+  remoteBlockedAtCode: { ...BLOCKED_AT_CODE, id: undefined, runner: "laptop", hold: "kept", generation: 1, last_seen: ago(0.5), posted: ago(1), detail: { state: "kept", read: ago(0.7) } },
   blocked: { ...BASE, state: "blocked", reason: "run 6 exited: claude no longer runs in tmux session priory-320", turn: { party: "you", why: "blocked", since: ago(6) }, doing: null, runs: RUNS.map((each) => (each.ended ? each : { ...each, ended: ago(6), end: "exited" })), pull_request: CONFLICTED, pull_requests: [CONFLICTED] },
 };
 
@@ -386,6 +390,20 @@ const rebases = async ({ canvasElement, server }) => {
 const BLOCKED = { ...SCREEN, "POST /api/tasks/320/say": late({ ok: "task 320 is ready" }) };
 export const BlockedRebase = { ...story("blocked", "desktop"), parameters: { ...story("blocked", "desktop").parameters, server: BLOCKED }, play: rebases };
 export const BlockedRebasePhone = { ...story("blocked", "phone"), parameters: { ...story("blocked", "phone").parameters, server: BLOCKED }, play: rebases };
+
+/** Blocked at a step code runs: no Say, since its runner refuses every say there, and Resume stays the main act. */
+const noSay = async ({ canvasElement }) => {
+  await waitFor(() => expect(ladder(canvasElement)).not.toBeNull());
+  const steer = within(canvasElement).getByRole("region", { name: "The agent" });
+  await expect(await within(steer).findByRole("button", { name: /^Resume/ })).toBeVisible();
+  await expect(canvasElement.querySelector("#say")).toBeNull();
+  await expect(within(canvasElement).queryByRole("link", { name: "Say to the agent" })).toBeNull();
+};
+export const BlockedAtCode = { ...story("blockedAtCode", "wide"), play: noSay };
+export const BlockedAtCodePhone = { ...story("blockedAtCode", "phone"), play: noSay };
+/** The same on another runner, which says it in its held message. */
+export const RemoteBlockedAtCode = { ...story("remoteBlockedAtCode", "wide"), play: noSay };
+export const RemoteBlockedAtCodePhone = { ...story("remoteBlockedAtCode", "phone"), play: noSay };
 
 /** A done task: every rung done, no current step, and no agent's words. */
 export const Done = {

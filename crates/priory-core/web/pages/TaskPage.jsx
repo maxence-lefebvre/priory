@@ -41,7 +41,7 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { clockOf, ownerAway, remoteActs, remoteId, sentAt, taskLabel, workStep } from "../tasks.js";
+import { clockOf, ownerAway, remoteActs, remoteId, sayId, sentAt, taskLabel, workStep } from "../tasks.js";
 import { ago } from "../times.js";
 import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
@@ -170,11 +170,6 @@ const PullPin = memo(function PullPin({ pr }) {
     </a>
   );
 });
-
-// The id of the say field the task's page draws, or null when it draws none: a done task keeps it while
-// a pull request is open, since a say reopens it there, and another runner's only while it is kept.
-export const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
-  : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
 
 // Whether the rebase button sends its line and resumes the task: this machine's blocked task.
 const resumes = (task) => task.id != null && task.state === "blocked";

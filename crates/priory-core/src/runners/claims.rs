@@ -127,6 +127,7 @@ pub(super) fn claimed(
     tx.execute("DELETE FROM claim_holds WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM claim_says WHERE key = ?1", [key])?;
     tx.execute("DELETE FROM held_states WHERE key = ?1", [key])?;
+    tx.execute("DELETE FROM claim_say_refusals WHERE key = ?1", [key])?;
     tx.execute(
         "INSERT INTO claims (key, runner, request, won, hold) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (key) DO UPDATE SET runner = excluded.runner, request = excluded.request,

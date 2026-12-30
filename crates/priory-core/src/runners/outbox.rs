@@ -69,11 +69,12 @@ pub(crate) fn tick(
                claims.generation IS claims.published_generation, said.published,
                tasks.step, tasks.changed, told.state, told.step,
                tasks.changed >= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days'),
-               told_says.published
+               told_says.published, told_refusal.published
              FROM claims JOIN tasks ON tasks.id = {HOLDER}
                LEFT JOIN claim_holds AS said ON said.key = claims.key
                LEFT JOIN held_states AS told ON told.key = claims.key AND told.runner = ?1
                LEFT JOIN claim_says AS told_says ON told_says.key = claims.key
+               LEFT JOIN claim_say_refusals AS told_refusal ON told_refusal.key = claims.key
              WHERE claims.runner = ?1"
         ))?
         .query_map([me], |row| {
@@ -97,6 +98,7 @@ pub(crate) fn tick(
                     recent: row.get::<_, Option<bool>>(14)?.unwrap_or(false),
                 },
                 row.get::<_, Option<String>>(15)?,
+                row.get::<_, Option<String>>(16)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -113,6 +115,7 @@ pub(crate) fn tick(
         said_spec,
         said,
         said_says,
+        said_refusal,
     ) in changed
     {
         // Nothing may follow a `waiting` that gives a kept key back before it is read.
@@ -137,6 +140,10 @@ pub(crate) fn tick(
             _ => Some(crate::hold::spec(&tx, task)?.unwrap_or(Value::Null)),
         };
         let says = says_of.remove(&task).unwrap_or_else(|| json!([]));
+        let refusal = match hold {
+            Hold::Ended => None,
+            _ => crate::tools::say_refusal(&tx, &factory.workflows, task)?,
+        };
         if published.as_deref() == Some(hold.as_str())
             && said_generation == Some(generation)
             && spec
@@ -147,6 +154,7 @@ pub(crate) fn tick(
                 .and_then(|said| serde_json::from_str::<Value>(&said).ok())
                 .unwrap_or_else(|| json!([]))
                 == says
+            && said_refusal == refusal
         {
             continue;
         }
@@ -155,6 +163,9 @@ pub(crate) fn tick(
             "key": key, "runner": me, "hold": hold.as_str(), "generation": generation, "spec": spec,
             "state": said.state, "step": said.step, "changed": said.changed, "says": says,
         });
+        if hold != Hold::Ended {
+            held["say_refusal"] = json!(refusal);
+        }
         if hold == Hold::Ended {
             let (outcome, by) = crate::subjects::ended(&tx, task)?;
             held["outcome"] = json!(outcome);
@@ -174,6 +185,11 @@ pub(crate) fn tick(
             "INSERT INTO claim_says (key, published) VALUES (?1, ?2)
              ON CONFLICT (key) DO UPDATE SET published = excluded.published",
             params![key, says.to_string()],
+        )?;
+        tx.execute(
+            "INSERT INTO claim_say_refusals (key, published) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET published = excluded.published",
+            params![key, refusal],
         )?;
         tx.execute(
             "INSERT INTO held_states (key, runner, state, step) VALUES (?1, ?2, ?3, ?4)
@@ -440,6 +456,9 @@ fn sent(db: &Connection, ids: impl IntoIterator<Item = i64>) -> rusqlite::Result
 
 #[cfg(test)]
 mod reopened;
+
+#[cfg(test)]
+mod refusals;
 
 #[cfg(test)]
 mod tests {

@@ -477,6 +477,17 @@ test("another runner's task says its machine, acts through the log, answers its 
   assert.doesNotMatch(html, /act-7-/);
 });
 
+test("a task its runner refuses every say to draws neither Say nor a rebase button, and keeps Resume where it was", (t) => {
+  const refused = { state: "blocked", step: "open-pr", pull_request: PULL, pull_requests: [PULL], say_refusal: "task 7 is at step open-pr, which no agent runs" };
+  const html = page(t, refused);
+  assert.doesNotMatch(html, /id="say"|rebase|href="#say"/);
+  assert.deepEqual([...dock(html).matchAll(/id="act-7-(\w+)"/g)].map(([, act]) => act), ["resume"]);
+  const remote = draw(t, { ...REMOTE, ...refused, id: null });
+  assert.doesNotMatch(remote, /id="say"|rebase/);
+  assert.deepEqual([...remote.matchAll(/id="act-laptop:linear%3AENG-262-(\w+)"/g)].map(([, act]) => act), ["resume"]);
+  assert.match(draw(t, REMOTE), /id="say"/, "an older runner says nothing, and its task keeps Say");
+});
+
 test("an away runner's task says what it was and when once, with no live state, and the acts wait under Say", (t) => {
   const before = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   const away = { ...REMOTE, state: "running", last_seen: before(120), posted: before(125) };
