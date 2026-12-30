@@ -22,30 +22,61 @@ fn work_tree(path: &Path) -> Option<PathBuf> {
 }
 
 /// Makes `sealed` a folder only its owner may open, outside every git work tree and outside
-/// `bank`, and returns it in full.
+/// `bank`, and returns it in full. A refused folder is not made.
 pub fn folder(sealed: &Path, bank: &Path) -> Result<PathBuf, String> {
     let shown = sealed.display();
-    fs::create_dir_all(sealed).map_err(|error| format!("{shown}: {error}"))?;
-    let sealed = fs::canonicalize(sealed).map_err(|error| format!("{shown}: {error}"))?;
+    let whole = super::full(sealed)?;
     let bank = fs::canonicalize(bank).map_err(|error| format!("{}: {error}", bank.display()))?;
-    if sealed.starts_with(&bank) {
+    if whole.starts_with(&bank) {
         return Err(format!("{shown} is inside the case bank"));
     }
-    if let Some(tree) = work_tree(&sealed) {
+    if let Some(tree) = work_tree(&whole) {
         return Err(format!(
             "{shown} is inside the git work tree {}: seal it outside every checkout",
             tree.display()
         ));
     }
-    fs::set_permissions(&sealed, fs::Permissions::from_mode(0o700))
+    fs::create_dir_all(&whole).map_err(|error| format!("{shown}: {error}"))?;
+    fs::set_permissions(&whole, fs::Permissions::from_mode(0o700))
         .map_err(|error| format!("{shown}: {error}"))?;
-    Ok(sealed)
+    fs::canonicalize(&whole).map_err(|error| format!("{shown}: {error}"))
 }
 
-/// The salt in `path`, made from 32 random bytes with mode 600 when the file is missing.
-pub fn salt(path: &Path) -> Result<String, String> {
+/// True when `sealed` holds a case folder.
+fn holds_cases(sealed: &Path) -> bool {
+    fs::read_dir(sealed).is_ok_and(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().join("case.toml").is_file())
+    })
+}
+
+/// The salt in `path`, made from 32 random bytes with mode 600 when the file is missing. It
+/// refuses a salt inside `bank` or a git work tree, since the salt tells the sealed side of any
+/// key, and it makes no new salt once `sealed` holds a case, since a new salt splits again.
+pub fn salt(path: &Path, sealed: &Path, bank: &Path) -> Result<String, String> {
     let shown = path.display();
+    let whole = super::full(path)?;
+    let bank = fs::canonicalize(bank).map_err(|error| format!("{}: {error}", bank.display()))?;
+    if whole.starts_with(&bank) {
+        return Err(format!(
+            "{shown} is inside the case bank: keep the salt outside it"
+        ));
+    }
+    if let Some(tree) = whole.parent().and_then(work_tree) {
+        return Err(format!(
+            "{shown} is inside the git work tree {}: keep the salt outside every checkout",
+            tree.display()
+        ));
+    }
     if !path.exists() {
+        if holds_cases(sealed) {
+            return Err(format!(
+                "{shown} is missing, but {} already holds sealed cases: give the salt they were \
+                 sealed with",
+                sealed.display()
+            ));
+        }
         let mut bytes = [0u8; 32];
         fs::File::open("/dev/urandom")
             .and_then(|mut random| random.read_exact(&mut bytes))
@@ -92,5 +123,65 @@ mod tests {
                 ))
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// A new folder outside every git work tree, with a bank and a sealed folder that holds a case.
+    fn sealed_bank(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("priory-seal-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (bank, sealed) = (dir.join("bank"), dir.join("sealed"));
+        fs::create_dir_all(&bank).unwrap();
+        fs::create_dir_all(sealed.join("case")).unwrap();
+        fs::write(sealed.join("case/case.toml"), "").unwrap();
+        (dir, bank, sealed)
+    }
+
+    #[test]
+    fn a_lost_salt_is_not_made_again_once_cases_are_sealed() {
+        let (dir, bank, sealed) = sealed_bank("lost");
+
+        let made = salt(&dir.join("salt"), &sealed, &bank);
+
+        assert!(
+            made.as_ref()
+                .is_err_and(|error| error.contains("already holds sealed cases")),
+            "{made:?}"
+        );
+        assert!(!dir.join("salt").exists());
+    }
+
+    #[test]
+    fn a_salt_in_the_bank_or_in_a_checkout_is_refused() {
+        let (dir, bank, sealed) = sealed_bank("salt-place");
+        fs::remove_dir_all(sealed.join("case")).unwrap();
+        fs::create_dir_all(dir.join("checkout/.git")).unwrap();
+
+        let in_bank = salt(&bank.join("salt"), &sealed, &bank);
+        let in_checkout = salt(&dir.join("checkout/salt"), &sealed, &bank);
+
+        assert!(
+            in_bank
+                .as_ref()
+                .is_err_and(|error| error.contains("inside the case bank")),
+            "{in_bank:?}"
+        );
+        assert!(
+            in_checkout
+                .as_ref()
+                .is_err_and(|error| error.contains("git work tree")),
+            "{in_checkout:?}"
+        );
+        assert!(!bank.join("salt").exists() && !dir.join("checkout/salt").exists());
+        assert!(salt(&dir.join("salt"), &sealed, &bank).is_ok());
+    }
+
+    #[test]
+    fn a_refused_sealed_folder_is_not_made() {
+        let (_, bank, _) = sealed_bank("refused");
+
+        let refused = folder(&bank.join("sealed"), &bank);
+
+        assert!(refused.is_err());
+        assert!(!bank.join("sealed").exists());
     }
 }

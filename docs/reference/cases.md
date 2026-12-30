@@ -1,7 +1,8 @@
 # Benchmark cases
 
 A case is a past task captured into a folder by `priory bench capture`
-([bench.md](../daemon/bench.md)). `priory bench replay` plays it again under another configuration. Keep
+([bench.md](../daemon/bench.md)). `priory bench replay` plays a captured case again under another
+configuration; it refuses a [mined case](#mined-cases), which records no model step. Keep
 each case in `benchmarks/cases/<name>/` of the factory, and commit it with the factory once a
 person has read it.
 
@@ -60,14 +61,23 @@ Each file starts with a `#:schema` line, so an editor validates it as you fill a
 ## Mined cases
 
 `priory cases mine` ([cli.md](cli.md#priory-cases)) makes a case from a past commit that added
-Rust tests. No model runs. The case's folder holds `case.toml` and `hidden.patch`: the commit's
-test lines as a patch on `start`. A replay's worktree never holds them, and only a scorer applies
-them.
+Rust tests. No model runs, but the miner builds and runs the old commits' code as you, with no
+sandbox. The case's folder holds `case.toml` and `hidden.patch`: the commit's test lines as a
+patch on `start`. A replay's worktree never holds them, and only a scorer applies them.
 
 The hidden lines are the commit's changes to test files, and its changes inside `#[cfg(test)]`
 items of other Rust files. A test file is under a `tests` folder or is named `tests.rs`,
-`*_tests.rs` or `*_test.rs`. The named tests are the `#[test]` functions the commit added and the
-parent did not define in the same package, so a commit that only moves tests is no case.
+`*_tests.rs` or `*_test.rs`. `hidden.patch` also holds every file other than Rust that the
+commit changes under a `tests` folder, such as a fixture a test reads, as a binary patch. The
+named tests are the `#[test]` functions the commit added and the parent did not define in the
+same package, so a commit that only moves tests is no case.
+
+The miner keeps its log, its worktree and its cargo target in the `--state` folder, and refuses
+one inside the case bank: the log names every valid commit, so with the bank it would tell which
+cases were sealed. It makes the worktree in a new folder, marks it, and refuses a `--work` folder
+it did not make, so it never checks out or cleans a person's checkout. The worktree stays
+registered in the repository: `git worktree remove` drops it. Git runs no hook of the repository,
+and the repository's diff settings do not change what the miner reads.
 
 A commit is a valid case when both checks hold:
 
@@ -76,8 +86,8 @@ A commit is a valid case when both checks hold:
 2. On the parent with only `hidden.patch` applied, a named test fails (`fails`), or the tests do
    not compile (`compile`).
 
-Each commit it tried is a line of `mined.jsonl` in the output folder, with its `kind` or the `why`
-of an invalid case:
+Commits whose subject starts with `Release ` are skipped. Each commit it tried is a line of
+`mined.jsonl` in the `--state` folder, with its `kind` or the `why` of an invalid case:
 
 | `why` | Cause |
 | ----- | ----- |
@@ -85,13 +95,19 @@ of an invalid case:
 | `only moves tests` | Every test it added was already defined on the parent |
 | `broken at the commit` | The commit does not compile its tests |
 | `0 tests ran` | The filter ran nothing, such as a test behind a feature |
-| `a named test did not run` | One named test ran on neither target |
+| `a named test did not run` | One named test did not run in its target |
+| `cargo failed before any test ran` | Cargo stopped on an error before it built, such as a dependency it cannot fetch. This line is not logged, so the next run tries the commit again |
+| `a symlink on the parent's path to a hidden file` | A folder on the way to a hidden file is a link on the parent. The miner never writes through it |
+| `a file on the parent's path to a hidden file` | A folder on the way to a hidden file is a file on the parent |
 | `fails at the commit` | A test failed on the first run |
 | `flaky at the commit` | A test failed on the second or third run |
 | `passes on the parent` | Every named test passed with only the tests applied |
 | `a named test did not run on the parent` | The tests applied to the parent ran nothing |
 | `timeout` | One `cargo test` ran past `--minutes` |
 | `has no parent` | The repository's first commit |
+
+A `--commit` that names no commit of the repository is an error. A signal, such as Ctrl-C, stops
+the miner with cargo and the tests cargo runs, and logs nothing for the commit it was on.
 
 A mined case has no `request`, no `spent` and no `gh` answers, and its `gaps` says so. The
 commit's pull request body is not a request: it was written after the work, and it tells the
@@ -102,8 +118,10 @@ answer.
 `priory cases seal BANK --sealed DIR --salt FILE` moves each case whose salted hash falls in the
 sealed share, 30% by default, to DIR. The hash is SHA-256 of the salt, a newline and the case's
 `key`. So a case keeps its side as the bank grows, and a new case lands on either side by the
-same rule. DIR gets mode 700, the salt file mode 600, and a DIR inside a git work tree or inside
-BANK is refused.
+same rule. DIR gets mode 700 and the salt file mode 600. A DIR or a salt inside a git work tree or
+inside BANK is refused, and a refused DIR is not made. Once DIR holds a case, a missing salt is an
+error rather than a new salt, since a new salt would split the bank again. DIR must be on BANK's
+file system, since `seal` moves each folder.
 
 The folder hides the cases only from an agent that runs in a
 [sandbox](../daemon/sandboxes.md), whose jail binds no path that the sandbox does not name. Every

@@ -263,24 +263,32 @@ compares two commits of the factory on a benchmark."#,
         verb: "cases",
         summary: "Mines cases from a repository's past commits, and seals a share of them",
         usage: &[
-            "priory cases mine [REPO] --out DIR [--commit SHA]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
+            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
             "priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]",
         ],
         about: r#"Mines cases from a repository's past commits, and seals a share of them.
 
 `mine` tries each commit that is not a merge or a release, newest first. A commit whose added
 Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the
-tests applied, becomes a case folder in DIR, with its tests in `hidden.patch`. No model runs. It
-logs each commit tried in `DIR/mined.jsonl`, skips those already there, and prints how many it
-tried, the valid cases by kind and the others by reason.
+tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they
+read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It
+logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it
+makes and the cargo target, all outside the case bank. It skips the commits already logged, and
+prints how many it tried, the valid cases by kind and the others by reason. A signal stops it,
+with cargo and the tests cargo runs.
 
 `seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
-from BANK to DIR. It makes DIR with mode 700 and refuses one inside a git work tree. It makes the
-salt FILE with mode 600 when it is missing."#,
+from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree.
+It makes the salt FILE with mode 600 when it is missing, refuses a salt inside the bank or a git
+work tree, and makes no new salt once DIR holds a sealed case."#,
         see: &["reference/cases.md#mined-cases"],
         flags: &[
-            ("--out DIR", "where the cases and the log go"),
-            ("--commit SHA", "a commit to try, instead of the history"),
+            ("--out DIR", "the case bank, where the cases go"),
+            (
+                "--state DIR",
+                "where the log, the worktree and the target go, outside the bank",
+            ),
+            ("--commit REV", "a commit to try, instead of the history"),
             ("--since REV", "try only the commits after REV"),
             ("--stop-at N", "stop once DIR holds N valid cases"),
             (
@@ -289,11 +297,11 @@ salt FILE with mode 600 when it is missing."#,
             ),
             (
                 "--work DIR",
-                "the worktree to build in, DIR/.work by default",
+                "a new folder for the worktree to build in, STATE/work by default",
             ),
             (
                 "--target DIR",
-                "the cargo target folder, DIR/.target by default",
+                "the cargo target folder, STATE/target by default",
             ),
             (
                 "--workflow NAME",

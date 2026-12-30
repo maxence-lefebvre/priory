@@ -86,30 +86,60 @@ fn cases_mine_keeps_the_commits_whose_added_tests_fail_before_and_pass_after() {
     commit(&repo, &[("README.md", "tiny\n")], "Say what it is");
     commit(&repo, &[("VERSION", "1\n")], "Release 1.0.0");
     let out = dir.join("bank");
-    let mine = || {
+    let mine = |state: &Path, more: &[&str]| {
         harness::priory()
             .args(["cases", "mine"])
             .arg(&repo)
             .arg("--out")
             .arg(&out)
+            .arg("--state")
+            .arg(state)
+            .args(more)
             .output()
             .unwrap()
     };
+    let state = dir.join("state");
+    let eleven = harness::command("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["rev-parse", "--short", "HEAD~3"])
+        .output()
+        .unwrap();
+    let eleven = String::from_utf8(eleven.stdout).unwrap();
 
-    let first = mine();
-    let again = mine();
+    let first = mine(&state, &[]);
+    let again = mine(&state, &["--commit", eleven.trim()]);
+    let in_bank = mine(&out.join("state"), &[]);
 
     let summary = "tried 5\nvalid 2: compile 1, fails 1\ninvalid 3: adds no Rust test 1, has no parent 1, only moves tests 1\n";
     assert!(first.status.success(), "{first:?}");
     assert_eq!(String::from_utf8_lossy(&first.stdout), summary);
     assert_eq!(String::from_utf8_lossy(&again.stdout), summary);
+    // The short SHA names a commit already logged under its full SHA.
     assert!(
         String::from_utf8_lossy(&again.stderr).is_empty(),
         "{again:?}"
     );
-    let cases: Vec<String> = fs::read_dir(&out)
+    assert!(!in_bank.status.success(), "{in_bank:?}");
+    assert!(
+        String::from_utf8_lossy(&in_bank.stderr).contains("is inside the case bank"),
+        "{in_bank:?}"
+    );
+    // The bank holds the cases and nothing that tells which were sealed.
+    let entries: Vec<PathBuf> = fs::read_dir(&out)
         .unwrap()
-        .filter_map(|entry| fs::read_to_string(entry.unwrap().path().join("case.toml")).ok())
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.join("case.toml").is_file()),
+        "{entries:?}"
+    );
+    assert!(state.join("mined.jsonl").is_file());
+    let cases: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| fs::read_to_string(entry.join("case.toml")).ok())
         .collect();
     assert_eq!(cases.len(), 2);
     let two = cases
@@ -169,6 +199,9 @@ fn cases_seal_moves_a_salted_share_outside_every_checkout_and_keeps_it_there() {
     let first = seal(&sealed);
     let again = seal(&sealed);
     let inside = seal(Path::new(env!("CARGO_TARGET_TMPDIR")));
+    let salt_mode = fs::metadata(&salt).unwrap().permissions().mode() & 0o777;
+    fs::remove_file(&salt).unwrap();
+    let lost = seal(&sealed);
 
     assert!(first.status.success(), "{first:?}");
     let moved = fs::read_dir(&sealed).unwrap().count();
@@ -185,7 +218,13 @@ fn cases_seal_moves_a_salted_share_outside_every_checkout_and_keeps_it_there() {
     );
     let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&sealed), 0o700);
-    assert_eq!(mode(&salt), 0o600);
+    assert_eq!(salt_mode, 0o600);
+    assert!(!lost.status.success(), "{lost:?}");
+    assert!(
+        String::from_utf8_lossy(&lost.stderr).contains("already holds sealed cases"),
+        "{lost:?}"
+    );
+    assert!(!salt.exists());
     assert!(!inside.status.success(), "{inside:?}");
     assert!(
         String::from_utf8_lossy(&inside.stderr).contains("is inside the git work tree"),

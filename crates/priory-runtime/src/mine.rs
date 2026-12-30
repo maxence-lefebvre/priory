@@ -9,9 +9,12 @@ pub mod seal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// The tests of one cargo target that a case hides.
@@ -44,12 +47,86 @@ pub struct Miner {
     pub timeout: Duration,
     /// How many times the hidden tests must pass at the commit.
     pub runs: usize,
+    /// Set when the miner must stop: its cargo and the tests cargo runs are killed.
+    pub stop: Arc<AtomicBool>,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+const STOPPED: &str = "stopped by a signal: cargo and its tests were killed";
+
+/// What a commit hides: the test hunks of each Rust file, and the targets whose tests they add.
+pub struct Selection {
+    pub hidden: Vec<(diff::File, Vec<diff::Hunk>)>,
+    pub targets: Vec<Target>,
+    /// True when a test the commit adds was already on the parent.
+    pub moved: bool,
+    /// The fixtures the commit changes, each with true when it deletes it.
+    pub fixtures: Vec<(String, bool)>,
+}
+
+/// A flag that SIGINT, SIGTERM and SIGHUP set, for [`Miner::stop`].
+pub fn stop_on_signals() -> Result<Arc<AtomicBool>, String> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGINT, SIGTERM, SIGHUP] {
+        signal_hook::flag::register(signal, stop.clone())
+            .map_err(|error| format!("cannot catch signal {signal}: {error}"))?;
+    }
+    Ok(stop)
+}
+
+/// `path` in full: its nearest folder that exists, with links resolved, then the rest as given.
+pub(crate) fn full(path: &Path) -> Result<PathBuf, String> {
+    let path = std::path::absolute(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut rest = Vec::new();
+    let mut at = path.as_path();
+    loop {
+        if let Ok(mut found) = fs::canonicalize(at) {
+            found.extend(rest.iter().rev());
+            return Ok(found);
+        }
+        let (Some(name), Some(parent)) = (at.file_name(), at.parent()) else {
+            return Ok(path.clone());
+        };
+        rest.push(name);
+        at = parent;
+    }
+}
+
+/// Refuses each of `paths` that sits in `bank`, so nothing in the bank tells which cases were
+/// sealed.
+pub fn outside(bank: &Path, paths: &[&Path]) -> Result<(), String> {
+    let whole = full(bank)?;
+    for path in paths {
+        if full(path)?.starts_with(&whole) {
+            return Err(format!(
+                "{} is inside the case bank {}: keep the miner's log, worktree and target outside it",
+                path.display(),
+                bank.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The file in the git folder of a worktree the miner made, which tells it apart from a checkout
+/// it must never check out or clean.
+const MARK: &str = "priory-cases-mine";
+
+/// The settings each diff needs, whatever the repository's config says.
+const DIFF: [&str; 7] = [
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-relative",
+    "--no-renames",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+];
+
+/// Git in `dir` with no hook and no file system monitor, and with names left unquoted.
+fn command(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let output = crate::runtime::git(dir)
+        .args(["-c", "core.quotePath=false"])
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -61,7 +138,71 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(output.stdout)
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    command(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// Makes `path`, a file of `work`, safe to write, or says why the commit is not a case: a folder
+/// on its way that is a link or a file. A link at the path itself is removed, never followed.
+fn writable(work: &Path, path: &str) -> Result<Result<PathBuf, String>, String> {
+    let parts: Vec<_> = Path::new(path).components().collect();
+    let Some((last, folders)) = parts.split_last() else {
+        return Ok(Err("a hidden file with no name".to_owned()));
+    };
+    let mut at = work.to_path_buf();
+    for part in folders {
+        let std::path::Component::Normal(name) = part else {
+            return Ok(Err("a hidden file outside the worktree".to_owned()));
+        };
+        at.push(name);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Ok(Err(
+                    "a symlink on the parent's path to a hidden file".to_owned()
+                ));
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Ok(Err(
+                    "a file on the parent's path to a hidden file".to_owned()
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&at).map_err(|error| format!("{}: {error}", at.display()))?;
+            }
+            Err(error) => return Err(format!("{}: {error}", at.display())),
+        }
+    }
+    let std::path::Component::Normal(name) = last else {
+        return Ok(Err("a hidden file outside the worktree".to_owned()));
+    };
+    at.push(name);
+    if fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        fs::remove_file(&at).map_err(|error| format!("{}: {error}", at.display()))?;
+    }
+    Ok(Ok(at))
+}
+
+/// Writes `bytes` to `path` without following a link there.
+fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    std::io::Write::write_all(&mut file, bytes)
+        .map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// True when `path` is a file the tests read rather than Rust: a non-`.rs` file under a `tests`
+/// folder.
+fn fixture(path: &str) -> bool {
+    !path.ends_with(".rs") && Path::new(path).iter().any(|part| part == "tests")
 }
 
 /// The cargo package that holds `path`, a file of the worktree, with the folder of its manifest.
@@ -118,21 +259,68 @@ impl Miner {
             .collect())
     }
 
+    /// The full SHA of the commit `rev` names in the repository.
+    pub fn resolve(&self, rev: &str) -> Result<String, String> {
+        let named = format!("{rev}^{{commit}}");
+        git(
+            &self.repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                "--end-of-options",
+                &named,
+            ],
+        )
+        .map(|sha| sha.trim().to_owned())
+        .map_err(|_| format!("{rev} names no commit in {}", self.repo.display()))
+    }
+
+    /// True when `work` is a worktree this miner made, by the mark in its git folder.
+    fn made(&self) -> bool {
+        self.work.join(".git").is_file()
+            && git(&self.work, &["rev-parse", "--absolute-git-dir"])
+                .is_ok_and(|dir| Path::new(dir.trim()).join(MARK).is_file())
+    }
+
     fn checkout(&self, commit: &str) -> Result<(), String> {
-        if !self.work.join(".git").exists() {
+        let shown = self.work.display();
+        let empty = match fs::read_dir(&self.work) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+            Err(error) => return Err(format!("{shown}: {error}")),
+        };
+        if empty {
             let work = self.work.to_string_lossy();
             git(&self.repo, &["worktree", "add", "--detach", &work, commit])?;
+            let dir = git(&self.work, &["rev-parse", "--absolute-git-dir"])?;
+            fs::write(Path::new(dir.trim()).join(MARK), "")
+                .map_err(|error| format!("{}: {error}", dir.trim()))?;
+        } else if !self.made() {
+            return Err(format!(
+                "{shown}: not a worktree priory cases mine made, so it is never checked out or \
+                 cleaned: give --work a new folder"
+            ));
+        }
+        if full(&self.target)?.starts_with(full(&self.work)?) {
+            return Err(format!(
+                "{}: the target folder is inside the worktree {shown}",
+                self.target.display()
+            ));
         }
         git(
             &self.work,
             &["checkout", "--quiet", "--detach", "--force", commit],
         )?;
-        git(&self.work, &["clean", "-fdq"])?;
+        git(&self.work, &["clean", "-ffdxq"])?;
         Ok(())
     }
 
     /// Runs one target's hidden tests, or None when the run passed the timeout.
     fn test(&self, target: &Target) -> Result<Option<cargo::Run>, String> {
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(STOPPED.to_owned());
+        }
         let log = self.target.join("mine.log");
         fs::create_dir_all(&self.target).map_err(|error| error.to_string())?;
         let out = fs::File::create(&log).map_err(|error| error.to_string())?;
@@ -162,6 +350,11 @@ impl Miner {
             {
                 break;
             }
+            if self.stop.load(Ordering::SeqCst) {
+                crate::script::kill(child.id());
+                let _ = child.wait();
+                return Err(STOPPED.to_owned());
+            }
             if started.elapsed() > self.timeout {
                 crate::script::kill(child.id());
                 let _ = child.wait();
@@ -173,25 +366,31 @@ impl Miner {
         Ok(Some(cargo::read(&String::from_utf8_lossy(&output))))
     }
 
-    /// Mines `commit`: the case, or why it is not one. An error is a fault of the miner's own work.
-    pub fn mine(&self, commit: &str) -> Result<Result<Found, String>, String> {
-        let parent = match git(&self.repo, &["rev-parse", &format!("{commit}^")]) {
-            Ok(parent) => parent.trim().to_owned(),
-            Err(_) => return Ok(Err("has no parent".to_owned())),
-        };
-        let text = git(
+    /// Checks out `commit` and picks the hunks it hides from `parent`.
+    pub fn select(&self, parent: &str, commit: &str) -> Result<Selection, String> {
+        let mut args = vec!["diff", "-U0"];
+        args.extend(DIFF);
+        args.extend([parent, commit, "--", "*.rs"]);
+        let text = git(&self.repo, &args)?;
+        let names = git(
             &self.repo,
             &[
                 "diff",
-                "-U0",
+                "--name-status",
                 "--no-renames",
-                "--no-color",
-                &parent,
+                "-z",
+                parent,
                 commit,
-                "--",
-                "*.rs",
             ],
         )?;
+        let words: Vec<&str> = names.split('\0').collect();
+        let fixtures = words
+            .chunks(2)
+            .filter_map(|pair| match pair {
+                [status, path] if fixture(path) => Some(((*path).to_owned(), *status == "D")),
+                _ => None,
+            })
+            .collect();
         self.checkout(commit)?;
         let mut hidden: Vec<(diff::File, Vec<diff::Hunk>)> = Vec::new();
         let mut groups: BTreeMap<(String, Vec<String>), BTreeSet<String>> = BTreeMap::new();
@@ -227,7 +426,7 @@ impl Miner {
                 let pattern = format!("fn {test}\\b");
                 let before = git(
                     &self.repo,
-                    &["grep", "-q", "-E", &pattern, &parent, "--", &crate_dir],
+                    &["grep", "-q", "-E", &pattern, parent, "--", &crate_dir],
                 );
                 if before.is_ok() {
                     moved = true;
@@ -248,6 +447,29 @@ impl Miner {
                 names: names.into_iter().collect(),
             })
             .collect();
+        Ok(Selection {
+            hidden,
+            targets,
+            moved,
+            fixtures,
+        })
+    }
+
+    /// Mines `commit`: the case, or why it is not one. An error is a fault of the miner's own work.
+    pub fn mine(&self, commit: &str) -> Result<Result<Found, String>, String> {
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(STOPPED.to_owned());
+        }
+        let parent = match git(&self.repo, &["rev-parse", &format!("{commit}^")]) {
+            Ok(parent) => parent.trim().to_owned(),
+            Err(_) => return Ok(Err("has no parent".to_owned())),
+        };
+        let Selection {
+            hidden,
+            targets,
+            moved,
+            fixtures,
+        } = self.select(&parent, commit)?;
         if targets.is_empty() {
             let why = match moved {
                 true => "only moves tests",
@@ -270,22 +492,46 @@ impl Miner {
         for (file, picked) in &hidden {
             let old = match file.added {
                 true => String::new(),
-                false => git(&self.repo, &["show", &format!("{parent}:{}", file.path)])?,
+                false => git(
+                    &self.repo,
+                    &["cat-file", "blob", &format!("{parent}:{}", file.path)],
+                )?,
             };
             let hunks: Vec<&diff::Hunk> = picked.iter().collect();
-            let path = self.work.join(&file.path);
-            if let Some(folder) = path.parent() {
-                fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            let path = match writable(&self.work, &file.path)? {
+                Ok(path) => path,
+                Err(why) => return Ok(Err(why)),
+            };
+            write(&path, diff::splice(&old, &hunks).as_bytes())?;
+        }
+        for (fixture, deleted) in &fixtures {
+            let path = match writable(&self.work, fixture)? {
+                Ok(path) => path,
+                Err(why) => return Ok(Err(why)),
+            };
+            if *deleted {
+                if fs::symlink_metadata(&path).is_ok() {
+                    fs::remove_file(&path)
+                        .map_err(|error| format!("{}: {error}", path.display()))?;
+                }
+                continue;
             }
-            fs::write(&path, diff::splice(&old, &hunks)).map_err(|error| error.to_string())?;
+            let blob = format!("{commit}:{fixture}");
+            write(&path, &command(&self.repo, &["cat-file", "blob", &blob])?)?;
         }
         git(&self.work, &["add", "-A"])?;
-        let patch = git(&self.work, &["diff", "--cached", "--no-color"])?;
+        let mut args = vec!["diff", "--cached", "--binary"];
+        args.extend(DIFF);
+        let patch = git(&self.work, &args)?;
         let mut kind = None;
         for target in &targets {
             let Some(result) = self.test(target)? else {
                 return Ok(Err("timeout".to_owned()));
             };
+            if result.early {
+                git(&self.work, &["reset", "--quiet"])?;
+                return Ok(Err(cargo::EARLY.to_owned()));
+            }
             if !result.compiled {
                 kind = Some("compile");
             } else if result.fails(&target.names) {
@@ -330,32 +576,4 @@ fn test_part(hunk: &diff::Hunk, inside: &dyn Fn(usize) -> bool) -> Option<diff::
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn added(new_start: usize, lines: &[&str]) -> diff::Hunk {
-        diff::Hunk {
-            old_start: 3,
-            old_len: 0,
-            new_start,
-            new_len: lines.len(),
-            added: lines.iter().map(|line| (*line).to_owned()).collect(),
-        }
-    }
-
-    #[test]
-    fn an_added_hunk_keeps_only_its_lines_inside_a_test_region() {
-        let hunk = added(
-            4,
-            &["", "pub fn two() {}", "", "#[cfg(test)]", "mod tests {}"],
-        );
-
-        let part = test_part(&hunk, &|line| line >= 7).unwrap();
-
-        assert_eq!(part, added(7, &["#[cfg(test)]", "mod tests {}"]));
-        assert_eq!(test_part(&hunk, &|_| true), Some(hunk.clone()));
-        assert_eq!(test_part(&hunk, &|_| false), None);
-        let changed = diff::Hunk { old_len: 1, ..hunk };
-        assert_eq!(test_part(&changed, &|line| line >= 7), None);
-    }
-}
+mod tests;

@@ -52,12 +52,19 @@ pub fn parse(diff: &str) -> Vec<File> {
         let Some(file) = files.last_mut() else {
             continue;
         };
-        if let Some(path) = line.strip_prefix("--- ") {
+        // Git ends a name that holds a space with a tab.
+        if let Some(path) = line
+            .strip_prefix("--- ")
+            .map(|path| path.trim_end_matches('\t'))
+        {
             file.added = path == "/dev/null";
             if let Some(path) = path.strip_prefix("a/") {
                 file.path = path.to_owned();
             }
-        } else if let Some(path) = line.strip_prefix("+++ ") {
+        } else if let Some(path) = line
+            .strip_prefix("+++ ")
+            .map(|path| path.trim_end_matches('\t'))
+        {
             file.deleted = path == "/dev/null";
             if let Some(path) = path.strip_prefix("b/") {
                 file.path = path.to_owned();

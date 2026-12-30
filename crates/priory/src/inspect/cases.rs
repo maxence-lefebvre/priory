@@ -50,11 +50,11 @@ pub(crate) fn cases(args: Vec<String>) -> ExitCode {
 }
 
 /// The log's lines, by commit.
-fn mined(out: &Path) -> Result<BTreeMap<String, Value>, String> {
-    let text = match fs::read_to_string(out.join(LOG)) {
+fn mined(state: &Path) -> Result<BTreeMap<String, Value>, String> {
+    let text = match fs::read_to_string(state.join(LOG)) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(format!("{}: {error}", out.join(LOG).display())),
+        Err(error) => return Err(format!("{}: {error}", state.join(LOG).display())),
     };
     Ok(text
         .lines()
@@ -103,6 +103,7 @@ fn one(flags: &Flags, name: &str) -> Option<String> {
 fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     let known = [
         "--out",
+        "--state",
         "--work",
         "--target",
         "--commit",
@@ -116,7 +117,10 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     if flags.keys().any(|flag| !known.contains(&flag.as_str())) {
         return usage();
     }
-    let Some(out) = one(&flags, "--out").map(PathBuf::from) else {
+    let (Some(out), Some(state)) = (
+        one(&flags, "--out").map(PathBuf::from),
+        one(&flags, "--state").map(PathBuf::from),
+    ) else {
         return usage();
     };
     let repo = match &words[..] {
@@ -135,28 +139,35 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     let done = (|| {
         fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
         let out = fs::canonicalize(&out).map_err(|error| error.to_string())?;
+        let state = std::path::absolute(&state).map_err(|error| error.to_string())?;
         let path = |name: &str, default: &str| {
-            one(&flags, name).map_or(out.join(default), |path| {
+            one(&flags, name).map_or(state.join(default), |path| {
                 std::path::absolute(path).unwrap_or_default()
             })
         };
         let miner = Miner {
             repo: fs::canonicalize(&repo)
                 .map_err(|error| format!("{}: {error}", repo.display()))?,
-            work: path("--work", ".work"),
-            target: path("--target", ".target"),
+            work: path("--work", "work"),
+            target: path("--target", "target"),
             timeout: Duration::from_secs(minutes * 60),
             runs: 3,
+            stop: mine::stop_on_signals()?,
         };
         let commits = match flags.get("--commit") {
-            Some(commits) => commits.clone(),
+            Some(commits) => commits
+                .iter()
+                .map(|commit| miner.resolve(commit))
+                .collect::<Result<_, _>>()?,
             None => miner.candidates(one(&flags, "--since").as_deref())?,
         };
-        let mut log = mined(&out)?;
+        mine::outside(&out, &[&state.join(LOG), &miner.work, &miner.target])?;
+        fs::create_dir_all(&state).map_err(|error| format!("{}: {error}", state.display()))?;
+        let mut log = mined(&state)?;
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(out.join(LOG))
+            .open(state.join(LOG))
             .map_err(|error| error.to_string())?;
         for commit in commits {
             let valid = log.values().filter(|line| line["kind"].is_string()).count() as u64;
@@ -170,6 +181,11 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                 Ok(found) => {
                     write_case(&out, &found, &flags)?;
                     json!({ "commit": commit, "kind": found.kind })
+                }
+                // Cargo stopped before any test, so the commit is tried again on the next run.
+                Err(why) if why == mine::cargo::EARLY => {
+                    eprintln!("{}", json!({ "commit": commit, "why": why }));
+                    continue;
                 }
                 Err(why) => json!({ "commit": commit, "why": why }),
             };
@@ -240,7 +256,7 @@ fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     let done = (|| {
         let bank = Path::new(bank);
         let sealed = seal::folder(Path::new(&sealed), bank)?;
-        let salt = seal::salt(Path::new(&salt))?;
+        let salt = seal::salt(Path::new(&salt), &sealed, bank)?;
         let (mut moved, mut open) = (0, 0);
         let mut entries: Vec<_> = fs::read_dir(bank)
             .map_err(|error| format!("{}: {error}", bank.display()))?
@@ -258,8 +274,15 @@ fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                 continue;
             }
             let name = folder.file_name().unwrap_or_default();
-            fs::rename(&folder, sealed.join(name))
-                .map_err(|error| format!("{}: {error}", folder.display()))?;
+            fs::rename(&folder, sealed.join(name)).map_err(|error| {
+                match error.kind() == std::io::ErrorKind::CrossesDevices {
+                    true => format!(
+                        "{}: the sealed folder must be on the bank's file system",
+                        folder.display()
+                    ),
+                    false => format!("{}: {error}", folder.display()),
+                }
+            })?;
             moved += 1;
         }
         let total = fs::read_dir(&sealed)

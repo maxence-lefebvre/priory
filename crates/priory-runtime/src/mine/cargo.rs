@@ -1,9 +1,15 @@
 //! What a `cargo test` run printed: whether it compiled, and how each test it ran ended.
 
+/// Why a run fails when cargo stops before it builds or runs any test, such as when it cannot
+/// fetch a dependency. The miner tries such a commit again on its next run.
+pub const EARLY: &str = "cargo failed before any test ran";
+
 /// One `cargo test` run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
     pub compiled: bool,
+    /// True when cargo stopped on an error before it built or ran any test.
+    pub early: bool,
     /// Each test it ran, by its path, with true when it passed.
     pub tests: Vec<(String, bool)>,
 }
@@ -13,11 +19,12 @@ pub fn read(output: &str) -> Run {
     let compiled = !output
         .lines()
         .any(|line| line.starts_with("error[E") || line.starts_with("error: could not compile"));
-    let tests = output
+    let tests: Vec<(String, bool)> = output
         .lines()
         .filter_map(|line| line.strip_prefix("test "))
         .filter_map(|rest| {
             let (path, status) = rest.rsplit_once(" ... ")?;
+            let path = path.strip_suffix(" - should panic").unwrap_or(path);
             match status.trim() {
                 "ok" => Some((path.to_owned(), true)),
                 "FAILED" => Some((path.to_owned(), false)),
@@ -25,7 +32,13 @@ pub fn read(output: &str) -> Run {
             }
         })
         .collect();
-    Run { compiled, tests }
+    let early =
+        compiled && tests.is_empty() && output.lines().any(|line| line.starts_with("error:"));
+    Run {
+        compiled,
+        early,
+        tests,
+    }
 }
 
 impl Run {
@@ -40,6 +53,9 @@ impl Run {
     pub fn refuses(&self, names: &[String]) -> Option<&'static str> {
         if !self.compiled {
             return Some("broken at the commit");
+        }
+        if self.early {
+            return Some(EARLY);
         }
         if self.tests.is_empty() {
             return Some("0 tests ran");
@@ -83,5 +99,19 @@ mod tests {
         );
         assert!(!broken.compiled);
         assert_eq!(broken.refuses(&names), Some("broken at the commit"));
+    }
+
+    #[test]
+    fn a_should_panic_test_reads_under_its_own_name() {
+        let run = read("running 1 test\ntest a::dies - should panic ... ok\n");
+
+        assert_eq!(run.refuses(&["dies".to_owned()]), None);
+    }
+
+    #[test]
+    fn a_cargo_error_before_any_test_is_its_own_reason() {
+        let run = read("error: failed to get `x` as a dependency of package `tiny v0.1.0`\n");
+
+        assert_eq!(run.refuses(&["two".to_owned()]), Some(EARLY));
     }
 }
