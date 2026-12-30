@@ -547,6 +547,10 @@ post with the highest revision of each runner's task. So `priory report list|sho
   newer revision comes.
 - A report over 512 KB travels in one post, with no sections and with `cut`, its size in bytes.
   Every other machine then says its sections are only on its runner.
+- A post carries the report's `writer`, `series`, `picks` and `comments_open`, outside its
+  sections, so a report too big for its sections keeps them. A post from a release before them
+  has no writer. Its series is `trigger/<name>` when its key is a schedule's firing,
+  `schedule:<name>@<time>`, and null otherwise.
 - The inbox keeps no report post, so a post read twice changes nothing.
 
 A runner that upgrades to a build with report posts treats every report its agent wrote before
