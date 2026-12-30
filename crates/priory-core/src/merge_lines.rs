@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The most merges one sweep counts, newest first, so a first sweep after the upgrade stays short.
 const CHUNK: i64 = 200;
@@ -77,10 +77,10 @@ pub(crate) fn count(home: &Path, state: &Path, budget: Duration) -> Vec<Counted>
             return Vec::new();
         }
     };
-    let until = Instant::now() + budget;
+    let until = priory_runtime::clock::stopwatch() + budget;
     let mut counted = Vec::new();
     for merge in merges {
-        if !counted.is_empty() && Instant::now() >= until {
+        if !counted.is_empty() && priory_runtime::clock::stopwatch() >= until {
             break;
         }
         let lines = match () {
@@ -204,7 +204,7 @@ fn generated(
         paths.push(0);
     }
     let mut stdin = child.stdin.take()?;
-    let written = std::thread::spawn(move || stdin.write_all(&paths));
+    let written = priory_runtime::clock::spawn(move || stdin.write_all(&paths));
     let output = child.wait_with_output().ok()?;
     written.join().ok()?.ok()?;
     output.status.success().then(|| marked(&output.stdout))

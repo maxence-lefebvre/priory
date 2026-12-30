@@ -19,7 +19,7 @@ fn served() -> Served {
 
 /// The tables the read of `path` uses on `db`.
 fn read_tables(db: &Result<rusqlite::Connection, String>, path: &str) -> BTreeSet<String> {
-    let request = Request::get(path, std::time::Instant::now());
+    let request = Request::get(path, priory_runtime::clock::stopwatch());
     let served = served();
     let (reply, tables) = tables::recorded(db.as_ref().unwrap(), || {
         route(db, Path::new("/nonexistent"), &served, false, &request)
@@ -318,7 +318,7 @@ fn kept_bodies_match_fresh_ones(steps: &[Step]) {
                 .unwrap();
         }
         for path in PATHS {
-            let request = Request::get(path, std::time::Instant::now());
+            let request = Request::get(path, priory_runtime::clock::stopwatch());
             let route = || route(&state, Path::new("/nonexistent"), &served, false, &request);
             let (key, kept) = shared_key(&request, now).unwrap();
             let kept = shared.read(server, &served, (&key, kept), &request, route);
@@ -364,7 +364,7 @@ fn a_write_to_a_table_the_asks_never_read_keeps_their_body_and_one_they_read_doe
     let now: jiff::Timestamp = "2026-12-28T10:00:00Z".parse().unwrap();
     let computed = std::sync::atomic::AtomicUsize::new(0);
     let read = || {
-        let request = Request::get("/api/asks", std::time::Instant::now());
+        let request = Request::get("/api/asks", priory_runtime::clock::stopwatch());
         let (key, kept) = shared_key(&request, now).unwrap();
         shared.read(db, &served, (&key, kept), &request, || {
             computed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -399,7 +399,7 @@ fn a_body_a_request_waited_for_keeps_its_own_revision_when_its_tables_moved_sinc
     let shared = crate::shared::Shared::default();
     let now: jiff::Timestamp = "2026-12-28T10:00:00Z".parse().unwrap();
     // Requests A and B arrive together and queue; A computes, then a write opens an ask.
-    let arrived = std::time::Instant::now();
+    let arrived = priory_runtime::clock::stopwatch();
     let read = || {
         let request = Request::get("/api/asks", arrived);
         let (key, kept) = shared_key(&request, now).unwrap();
@@ -436,7 +436,7 @@ fn a_body_a_request_waited_for_keeps_its_own_revision_when_its_tables_moved_sinc
 
 /// The asks a request arriving now gets.
 fn read_fresh(state: &Result<rusqlite::Connection, String>, served: &Served) -> String {
-    let request = Request::get("/api/asks", std::time::Instant::now());
+    let request = Request::get("/api/asks", priory_runtime::clock::stopwatch());
     String::from_utf8_lossy(&route(state, Path::new("/nonexistent"), served, false, &request).body)
         .into_owned()
 }
@@ -450,7 +450,7 @@ fn a_stall_the_daemon_records_as_an_alarm_is_one_on_the_kept_desk_in_the_same_mi
     let shared = crate::shared::Shared::default();
     let now: jiff::Timestamp = "2026-12-28T10:00:00Z".parse().unwrap();
     let stall = || {
-        let request = Request::get("/api/desk", std::time::Instant::now());
+        let request = Request::get("/api/desk", priory_runtime::clock::stopwatch());
         let (key, kept) = shared_key(&request, now).unwrap();
         let reply = shared.read(db, &served, (&key, kept), &request, || {
             route(&state, Path::new("/nonexistent"), &served, false, &request)
@@ -468,7 +468,7 @@ fn a_stall_the_daemon_records_as_an_alarm_is_one_on_the_kept_desk_in_the_same_mi
     // The daemon's pass five minutes on: the page reads again at the revision this moved.
     crate::stall::alarm(
         db,
-        jiff::Timestamp::now() + jiff::SignedDuration::from_mins(6),
+        priory_runtime::clock::wall() + jiff::SignedDuration::from_mins(6),
     )
     .unwrap();
     assert_eq!(stall(), "alarm");

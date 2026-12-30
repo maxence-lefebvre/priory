@@ -802,7 +802,7 @@ mod tests {
             "notify/desktop/4",
         );
         let tx = viewer.transaction().unwrap();
-        mirror(&tx, &copy, Timestamp::now()).unwrap();
+        mirror(&tx, &copy, priory_runtime::clock::wall()).unwrap();
         tx.commit().unwrap();
         let seq: i64 = viewer
             .query_row("SELECT max(seq) FROM inbox", [], |row| row.get(0))

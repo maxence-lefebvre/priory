@@ -56,7 +56,7 @@ pub(crate) const ALARM_AFTER: SignedDuration = SignedDuration::from_mins(5);
 
 /// The time a stall's age is measured at: `PRIORY_NOW` when set, so a test can stand at any time.
 pub(crate) fn clock() -> Timestamp {
-    priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now())
+    priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall())
 }
 
 /// The start a stall has when it turns an alarm at `now`, as `stalls.since` stores it.

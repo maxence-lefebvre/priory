@@ -492,10 +492,15 @@ fn pick(
 /// Each usage cap of the factory with its verdict now.
 pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
     let home = priory_runtime::runtime::home();
-    statuses(&caps(factory), &home, Timestamp::now(), &TimeZone::system())
-        .into_iter()
-        .map(|status| (status.window, status.verdict))
-        .collect()
+    statuses(
+        &caps(factory),
+        &home,
+        priory_runtime::clock::wall(),
+        &TimeZone::system(),
+    )
+    .into_iter()
+    .map(|status| (status.window, status.verdict))
+    .collect()
 }
 
 /// Each usage cap of the factory as `/api/queue`'s `usage_caps` gives it, at `now`.

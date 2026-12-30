@@ -505,7 +505,7 @@ mod tests {
             &mut pair.dbs[index],
             RUNNERS[index],
             &std::collections::BTreeSet::new(),
-            Timestamp::now(),
+            priory_runtime::clock::wall(),
             &mut crate::watches::Posted::default(),
         )
         .unwrap();

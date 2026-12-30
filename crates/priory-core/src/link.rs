@@ -21,7 +21,8 @@ pub(crate) struct Link {
 impl Link {
     /// Whether the log is worth a try now.
     pub(crate) fn due(&self) -> bool {
-        self.next.is_none_or(|next| Instant::now() >= next)
+        self.next
+            .is_none_or(|next| priory_runtime::clock::instant() >= next)
     }
 
     /// Records how a try on the log went. An unreachable log is no error: the daemon goes on with
@@ -39,7 +40,7 @@ impl Link {
             return Err(error);
         };
         self.wait = (self.wait * 2).clamp(FIRST, LONGEST);
-        self.next = Some(Instant::now() + self.wait);
+        self.next = Some(priory_runtime::clock::instant() + self.wait);
         eprintln!(
             "priory daemon: {error}; trying again in {}s",
             self.wait.as_secs()

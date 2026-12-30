@@ -26,7 +26,7 @@ pub fn until(span: Option<&str>, at: Option<&str>) -> Result<Option<String>, Str
             let span = span
                 .parse::<jiff::Span>()
                 .map_err(|error| format!("{span}: {error}"))?;
-            jiff::Zoned::now()
+            priory_runtime::clock::zoned()
                 .checked_add(span)
                 .map_err(|error| error.to_string())?
                 .timestamp()

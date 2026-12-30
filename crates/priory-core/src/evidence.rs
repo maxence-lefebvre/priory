@@ -607,7 +607,7 @@ pub(crate) fn tick(
             Ok(job) => {
                 records
                     .running
-                    .insert(run, std::thread::spawn(move || job.record()));
+                    .insert(run, priory_runtime::clock::spawn(move || job.record()));
             }
             Err(why) => ended(db, run, "failed", Some(&why))?,
         }

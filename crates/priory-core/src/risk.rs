@@ -597,12 +597,15 @@ pub fn kept(db: &Connection, now: Timestamp) -> Result<Arc<Risk>, String> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((read, risk)) = kept.get(file)
-        && read.elapsed() < KEPT
+        && priory_runtime::clock::since(*read) < KEPT
     {
         return Ok(Arc::clone(risk));
     }
     let risk = Arc::new(recent(db, &Gates::default(), now)?);
-    kept.insert(file.to_owned(), (Instant::now(), Arc::clone(&risk)));
+    kept.insert(
+        file.to_owned(),
+        (priory_runtime::clock::instant(), Arc::clone(&risk)),
+    );
     Ok(risk)
 }
 

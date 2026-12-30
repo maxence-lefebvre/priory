@@ -883,7 +883,7 @@ pub(crate) fn span(at: &str, now: Timestamp) -> String {
 
 /// The time the listings read `now` at: `PRIORY_NOW` when set.
 fn now() -> Timestamp {
-    priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now())
+    priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall())
 }
 
 /// The turn a row with no rule gets in a listing: a person's, saying why, so it shows.

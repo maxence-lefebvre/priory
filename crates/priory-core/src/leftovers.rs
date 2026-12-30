@@ -46,7 +46,7 @@ impl Host for System {
         slice::signal(unit, signal)
     }
     fn now(&self) -> Instant {
-        Instant::now()
+        priory_runtime::clock::instant()
     }
 }
 
@@ -263,7 +263,7 @@ impl Leftovers {
             );
         }
         let host = Arc::clone(&self.host);
-        let sent = std::thread::spawn(move || host.signal(&unit, signal));
+        let sent = priory_runtime::clock::spawn(move || host.signal(&unit, signal));
         ending.sending = Some((signal, sent));
     }
 }
@@ -313,7 +313,7 @@ mod tests {
         }
     }
 
-    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    static START: LazyLock<Instant> = LazyLock::new(priory_runtime::clock::stopwatch);
 
     impl Host for Fake {
         fn processes(&self, scope: &str) -> Option<Vec<u32>> {
@@ -565,9 +565,12 @@ mod tests {
         for _ in 0..3 {
             bench.tend(&[]);
         }
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(20);
         while bench.fake.state().blocked < 2 {
-            assert!(Instant::now() < deadline, "the signals never started");
+            assert!(
+                priory_runtime::clock::stopwatch() < deadline,
+                "the signals never started"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         bench.tend(&[]);

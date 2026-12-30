@@ -89,7 +89,13 @@ pub(crate) fn put(
     progress.extend(set);
     let progress = Value::Object(progress);
     if let Some(latest_change) = latest_change {
-        crate::doing::progressed(&tx, trace, put.task, &latest_change, jiff::Timestamp::now())?;
+        crate::doing::progressed(
+            &tx,
+            trace,
+            put.task,
+            &latest_change,
+            priory_runtime::clock::wall(),
+        )?;
     }
     tx.execute(
         "UPDATE tasks SET progress = ?2 WHERE id = ?1",

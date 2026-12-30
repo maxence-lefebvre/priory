@@ -119,7 +119,7 @@ pub fn apply(
     let arguments = &call.arguments;
     match tool {
         OutsideTool::Desk => {
-            let now = jiff::Timestamp::now();
+            let now = priory_runtime::clock::wall();
             Ok(Ok(listing::desk(db, home, false, now)?.to_string()))
         }
         OutsideTool::Asks => {

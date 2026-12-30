@@ -534,7 +534,7 @@ mod tests {
     use priory_factory::factory::Factory;
     use serde_json::{Value, json};
     use std::fs;
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
     /// A groom task whose groom run ended red a minute ago, with a worktree, ready at `approve-plan`.
     pub(super) struct Setup {
@@ -622,7 +622,7 @@ mod tests {
         pub(super) fn write(&self, file: &str, text: &str, seconds_ago: u64) {
             let path = self.worktree.join(".priory").join(file);
             fs::write(&path, text).unwrap();
-            let at = SystemTime::now() - Duration::from_secs(seconds_ago);
+            let at = priory_runtime::clock::system() - Duration::from_secs(seconds_ago);
             File::options()
                 .write(true)
                 .open(path)
@@ -1483,7 +1483,7 @@ mod tests {
                 &mut setup.db,
                 "server",
                 &setup.factory,
-                jiff::Timestamp::now(),
+                priory_runtime::clock::wall(),
                 &mut None,
             )
             .unwrap();

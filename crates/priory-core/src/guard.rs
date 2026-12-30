@@ -337,7 +337,7 @@ enum Span {
 
 /// The start of today on this machine's clock, as UTC for the trace's times.
 fn midnight() -> String {
-    let now = jiff::Zoned::now();
+    let now = priory_runtime::clock::zoned();
     now.start_of_day()
         .map_or_else(|_| now.timestamp(), |day| day.timestamp())
         .to_string()

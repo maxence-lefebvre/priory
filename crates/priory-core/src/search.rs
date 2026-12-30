@@ -387,7 +387,7 @@ pub(crate) fn answering(
     env: priory_runtime::script::Env,
 ) -> Sender<Asked> {
     let (sender, asked) = mpsc::channel::<Asked>();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let mut embedder = Lazy::new(&home, false, env);
         for (call, reply) in asked {
             let found = tool(&db, &call.session, &call.arguments, &mut embedder);

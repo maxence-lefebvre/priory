@@ -215,7 +215,7 @@ mod tests {
                    json_object('time', '{time}'), '[]', 'ignored');"
             )
         };
-        let now = jiff::Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let just = now.to_string();
         let earlier = (now - jiff::SignedDuration::from_secs(120)).to_string();
         db.execute_batch(&[checked(1, &just), checked(2, &earlier), checked(3, &just)].concat())

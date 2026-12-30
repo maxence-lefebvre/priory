@@ -29,7 +29,7 @@ pub fn start(db: &Connection, since: &str, now: &str) -> Result<String, String> 
                 return Err(refused());
             }
             let now = match now {
-                "now" => jiff::Timestamp::now(),
+                "now" => priory_runtime::clock::wall(),
                 now => now
                     .parse()
                     .map_err(|error| format!("now {now:?}: {error}"))?,

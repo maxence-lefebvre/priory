@@ -57,7 +57,7 @@ fn lists(db: &Connection, computed: &mut Option<Computed>) -> rusqlite::Result<L
     let marks = Marks::read(db)?;
     if let Some(kept) = computed
         .as_ref()
-        .filter(|kept| kept.at.elapsed() < RECOMPUTE && marks.stand(&kept.used))
+        .filter(|kept| priory_runtime::clock::since(kept.at) < RECOMPUTE && marks.stand(&kept.used))
     {
         return Ok(kept.lists.clone());
     }
@@ -77,7 +77,7 @@ fn lists(db: &Connection, computed: &mut Option<Computed>) -> rusqlite::Result<L
     *computed = used.map(|used| Computed {
         lists: lists.clone(),
         used,
-        at: Instant::now(),
+        at: priory_runtime::clock::instant(),
     });
     Ok(lists)
 }
@@ -95,7 +95,7 @@ pub(crate) fn post(
     if posted
         .last
         .as_ref()
-        .is_some_and(|(_, at)| at.elapsed() < SETTLE)
+        .is_some_and(|(_, at)| priory_runtime::clock::since(*at) < SETTLE)
     {
         return Ok(());
     }
@@ -112,7 +112,7 @@ pub(crate) fn post(
     let last = posted
         .last
         .as_ref()
-        .map(|(last, at)| (last.as_slice(), at.elapsed()));
+        .map(|(last, at)| (last.as_slice(), priory_runtime::clock::since(*at)));
     if !due(last, &watches) {
         return Ok(());
     }
@@ -134,7 +134,7 @@ pub(crate) fn post(
     let message = Message::new(WATCH_POSTED, data).subject(runner).time(now);
     crate::runners::send(&tx, &message)?;
     tx.commit()?;
-    posted.last = Some((watches, Instant::now()));
+    posted.last = Some((watches, priory_runtime::clock::instant()));
     Ok(())
 }
 
@@ -158,8 +158,22 @@ mod tests {
         };
 
         let runners = BTreeSet::new();
-        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
-        post(db, "a", &runners, Timestamp::now(), &mut posted).unwrap();
+        post(
+            db,
+            "a",
+            &runners,
+            priory_runtime::clock::wall(),
+            &mut posted,
+        )
+        .unwrap();
+        post(
+            db,
+            "a",
+            &runners,
+            priory_runtime::clock::wall(),
+            &mut posted,
+        )
+        .unwrap();
 
         assert_eq!(queued(db), 1);
     }
@@ -182,7 +196,14 @@ mod tests {
             rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
             Some(count),
         );
-        post(db, "a", &BTreeSet::new(), Timestamp::now(), posted).unwrap();
+        post(
+            db,
+            "a",
+            &BTreeSet::new(),
+            priory_runtime::clock::wall(),
+            posted,
+        )
+        .unwrap();
         db.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
         LIST_READS.get()
     }

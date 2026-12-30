@@ -481,7 +481,7 @@ impl Fetcher {
             mirror,
             home: home.to_path_buf(),
             current: None,
-            tried: Instant::now(),
+            tried: priory_runtime::clock::instant(),
             fetching: None,
             own,
         }))
@@ -495,7 +495,7 @@ impl Fetcher {
     /// Fetches the ref before any run starts. A failed fetch keeps the last good commit, which the
     /// state file holds, and says so on the desk.
     fn start(&mut self, db: &Connection) -> Result<(), Error> {
-        self.tried = Instant::now();
+        self.tried = priory_runtime::clock::instant();
         let fetched = fetch(&self.settings, &self.repo, &self.mirror, &self.home);
         if fetched.is_err() {
             let (table, column) = self.settings.table();
@@ -529,11 +529,13 @@ impl Fetcher {
                 .unwrap_or_else(|_| Err(format!("{}'s fetch panicked", self.settings.name())));
             return self.record(db, fetched);
         }
-        if self.fetching.is_none() && self.tried.elapsed() >= self.settings.every() {
-            self.tried = Instant::now();
+        if self.fetching.is_none()
+            && priory_runtime::clock::since(self.tried) >= self.settings.every()
+        {
+            self.tried = priory_runtime::clock::instant();
             let (settings, repo) = (self.settings.clone(), self.repo.clone());
             let (mirror, home) = (self.mirror.clone(), self.home.clone());
-            self.fetching = Some(std::thread::spawn(move || {
+            self.fetching = Some(priory_runtime::clock::spawn(move || {
                 fetch(&settings, &repo, &mirror, &home)
             }));
         }

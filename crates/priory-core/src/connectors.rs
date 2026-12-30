@@ -106,7 +106,7 @@ impl Probes {
                 return Before::Blocked(format!("agent {agent} {reason}"));
             }
             for name in check.connectors {
-                self.found.insert(name, Instant::now());
+                self.found.insert(name, priory_runtime::clock::instant());
             }
         }
         let unchecked: Vec<String> = connectors
@@ -114,7 +114,7 @@ impl Probes {
             .filter(|name| {
                 self.found
                     .get(*name)
-                    .is_none_or(|at| at.elapsed() >= FOUND_FOR)
+                    .is_none_or(|at| priory_runtime::clock::since(*at) >= FOUND_FOR)
             })
             .cloned()
             .collect();
@@ -124,7 +124,7 @@ impl Probes {
         let verdict = Arc::new(Mutex::new(None));
         let (filled, names, dir) = (verdict.clone(), unchecked.clone(), dir.to_path_buf());
         let (env, limits) = (env.clone(), self.limits);
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let found = check(&names, &dir, &env, limits);
             if let Ok(mut verdict) = filled.lock() {
                 *verdict = Some(found);

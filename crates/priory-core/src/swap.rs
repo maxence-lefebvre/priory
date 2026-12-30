@@ -17,7 +17,7 @@ use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How many upgrades keep their old binary and backups.
 const KEPT: usize = 3;
@@ -409,9 +409,9 @@ fn quiet(journal: &Journal, but: &[u32]) -> Result<(), Fault> {
         return Ok(());
     }
     // A verb in passing is gone in a moment.
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = priory_runtime::clock::stopwatch() + Duration::from_secs(5);
     while let Some(holder) = holder(&[&journal.state, &journal.bus], but)? {
-        if Instant::now() >= until {
+        if priory_runtime::clock::stopwatch() >= until {
             return Err(Fault::Machine(holder));
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -643,7 +643,7 @@ fn watch(home: &Path, journal: &Journal, daemon: &str, intake: Option<&str>) -> 
         watched.iter().map(pid).collect()
     };
     let first = pids()?;
-    let until = Instant::now() + Duration::from_secs(journal.watch);
+    let until = priory_runtime::clock::stopwatch() + Duration::from_secs(journal.watch);
     loop {
         for (unit, (before, now)) in watched.iter().zip(first.iter().zip(pids()?)) {
             if *before == now && now != "0" {
@@ -656,7 +656,7 @@ fn watch(home: &Path, journal: &Journal, daemon: &str, intake: Option<&str>) -> 
             // Asked while systemd still holds how it ended.
             return Err(ended(unit, "the daemon stopped after it answered")?);
         }
-        let left = until.saturating_duration_since(Instant::now());
+        let left = until.saturating_duration_since(priory_runtime::clock::stopwatch());
         if left.is_zero() {
             break;
         }
@@ -670,7 +670,7 @@ fn watch(home: &Path, journal: &Journal, daemon: &str, intake: Option<&str>) -> 
 fn answer(home: &Path, journal: &Journal) -> Result<String, Fault> {
     let daemon = &journal.units[0];
     let pid = journal::property(daemon, "MainPID")?;
-    let until = Instant::now() + Duration::from_secs(journal.answers_within);
+    let until = priory_runtime::clock::stopwatch() + Duration::from_secs(journal.answers_within);
     loop {
         let error = match journal::version(home) {
             Ok(version) => return Ok(version),
@@ -679,7 +679,7 @@ fn answer(home: &Path, journal: &Journal) -> Result<String, Fault> {
         if pid == "0" || journal::property(daemon, "MainPID")? != pid {
             return Err(ended(daemon, "the daemon stopped before it answered")?);
         }
-        if Instant::now() >= until {
+        if priory_runtime::clock::stopwatch() >= until {
             return Err(Fault::Machine(format!(
                 "the daemon did not answer within {} seconds: {error}",
                 journal.answers_within

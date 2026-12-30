@@ -288,7 +288,7 @@ impl Pending {
             .name("priory-metrics".to_owned())
             .spawn(move || {
                 loop {
-                    let at = Instant::now();
+                    let at = priory_runtime::clock::stopwatch();
                     exporter.send();
                     std::thread::sleep(every.saturating_sub(at.elapsed()));
                 }
@@ -333,7 +333,7 @@ pub fn prepare(factory: &Factory, service: &str, groups: Vec<String>) -> Result<
         .iter()
         .map(|(name, agent)| (name.clone(), agent.value.harness.name()))
         .collect();
-    let started = SystemTime::now();
+    let started = priory_runtime::clock::system();
     let backend = match factory.log().backend {
         Backend::HerdrBus => "herdr-bus",
         Backend::Postgres => "postgres",
@@ -358,7 +358,7 @@ pub fn prepare(factory: &Factory, service: &str, groups: Vec<String>) -> Result<
         seen: HashSet::new(),
         agents,
         home: home.clone(),
-        born: Instant::now(),
+        born: priory_runtime::clock::stopwatch(),
         sent: VecDeque::new(),
         dropped: BTreeMap::new(),
         histograms: BTreeMap::new(),
@@ -499,7 +499,7 @@ impl Histogram {
 impl Exporter {
     fn send(&mut self) {
         let points = self.sample();
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         while self
             .sent
             .front()
@@ -737,7 +737,7 @@ impl Exporter {
             let attributes = owned_attributes(&timed.attributes);
             self.observe("runs", runtime::PHASE, attributes, timed.seconds);
         }
-        let now = SystemTime::now()
+        let now = priory_runtime::clock::system()
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |now| now.as_secs_f64());
         let state = crate::state::read_only()
@@ -1088,7 +1088,7 @@ impl Exporter {
 
     /// One `ExportMetricsServiceRequest` holding `points` and `priory.metrics.dropped`.
     fn request(&self, points: &[Point]) -> Value {
-        let now = nanos(SystemTime::now()).to_string();
+        let now = nanos(priory_runtime::clock::system()).to_string();
         let started = self.started.to_string();
         let mut metrics: Vec<(&str, &str, Kind, Vec<Value>)> = Vec::new();
         for point in points {
