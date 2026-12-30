@@ -201,7 +201,7 @@ fn an_agents_message_is_never_carried_as_a_persons_say_and_its_sender_hears_it_s
     assert_eq!(says[0]["said"], "Read the design note first.");
 
     read_back(&tx);
-    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX, None).unwrap();
     assert_eq!(held_prompts(&tx, 1), 0, "both leave with the task");
     assert_eq!(
         notes(&tx),
@@ -225,7 +225,7 @@ fn an_ended_tasks_held_prompts_are_never_published_and_stay_for_a_revive() {
     assert_eq!(published_of_one(&tx), json!([]));
 
     read_back(&tx);
-    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX, None).unwrap();
     assert_eq!(held_prompts(&tx, 1), 1, "it stays for a revive");
     assert!(notes(&tx).is_empty());
 
@@ -260,7 +260,7 @@ fn each_say_past_the_newest_twenty_gets_a_note_when_its_task_moves() {
     assert_eq!(says[0]["said"], "Say 6.", "the newest twenty, oldest first");
 
     read_back(&tx);
-    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX, None).unwrap();
     assert_eq!(
         notes(&tx),
         vec![(1, "Your say to task 1 was not sent".to_owned()); 5]
@@ -317,7 +317,7 @@ fn a_persons_say_a_revive_queued_gets_a_note_when_its_task_moves() {
     .unwrap();
 
     read_back(&tx);
-    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX, None).unwrap();
 
     assert_eq!(
         notes(&tx),
@@ -374,7 +374,7 @@ fn an_agents_message_and_a_persons_answer_that_wait_together_each_keep_their_spe
         json!([]),
         "an answer's ask stays here"
     );
-    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX).unwrap();
+    left(&tx, &trace(&factory), "a", "cli:a", "b", 1, i64::MAX, None).unwrap();
     assert_eq!(
         notes(&tx),
         [

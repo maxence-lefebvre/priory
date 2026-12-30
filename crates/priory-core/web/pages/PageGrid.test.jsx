@@ -48,7 +48,7 @@ const later = (label) => `<div class="list" role="region" aria-label="${label}">
 
 test("a panel with only a page says it comes later, the retired ones draw History once, and a list loads beside its drawer", () => {
   const row = draw("/", { layout: placed({ row: [{ panel: "workflow" }, { panel: "costs" }, { panel: "reports" }] }) });
-  assert.ok(row.startsWith(`<div class="tree tree-row">${later("Flows")}<div class="list" role="region" aria-label="History">`), row);
+  assert.ok(row.startsWith(`<div class="tree tree-row">${later("Workflows")}<div class="list" role="region" aria-label="History">`), row);
   assert.equal(row.match(/aria-label="History"/g).length, 1);
   assert.match(draw("/work"), /^<div class="flat"><div class="work wide-board"><header class="titlebar whead"><div class="tbrow"><h1>Work<\/h1>/, "Work loads in its own place, under its title");
   assert.equal(draw("/"), DESK + DRAWER);
@@ -58,14 +58,14 @@ test("a panel with only a page says it comes later, the retired ones draw Histor
 test("a tree draws its wrappers, its tab strip and one element per panel", () => {
   const html = draw("/", { layout: TREE }).replace(/<svg.*?<\/svg>/g, "");
   assert.ok(html.startsWith(`<div class="tree tree-row">${DESK}<div class="tree tree-column"><div class="list" role="region" aria-label="History">`), html);
-  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Flows<\/a><\/nav><div class="flat"><div class="work wide-board">/);
+  assert.match(html, /<div class="tree-tabs"><nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Workflows<\/a><\/nav><div class="flat"><div class="work wide-board">/);
   assert.ok(html.endsWith(`</div></div></div>${DRAWER}`));
 });
 
 test("a tree's Tasks, Runs, Queue and Terminal tabs draw Work once, and the strip opens the first tab", () => {
   const layout = placed({ column: [{ panel: "desk" }, { tabs: [{ panel: "runs" }, { panel: "queue" }, { panel: "tasks" }, { panel: "terminal" }, { panel: "workflow" }] }] });
   const html = draw("/", { layout }).replace(/<svg.*?<\/svg>/g, "");
-  assert.match(html, /<nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Flows<\/a><\/nav>/);
+  assert.match(html, /<nav class="tabbar" aria-label="Tabs"><a href="\/work" aria-current="page">Work<\/a><a href="\/menu\/workflows" aria-current="false">Workflows<\/a><\/nav>/);
   assert.ok(!/href="\/(runs|queue|tasks|terminal)"/.test(html));
 });
 

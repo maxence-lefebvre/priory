@@ -22,6 +22,11 @@ A `held` message that repeats the hold its claim published, sent since the task'
 changed, has no action in the model. The trace leaves it out: its send, its place on the log and
 its read.
 
+A trace's config sets the switches of moves as the code has them, with `MaxOffers = 0`. A trace
+holds one runner, so it holds no move: the moves' orders are in `runners/moves/tests/races.rs` and
+the offer configs of [the claims model](claims-model.md). Its flush may land after messages the
+runner did not read, as the model allows since it holds a late flush.
+
 Each record also holds what the state file held after it, for each key: the claim's owner, its
 hold and what was published, and the state of the task that holds the key, as
 `ownership::HOLDER` picks it, and whether it ran. It holds the
@@ -29,8 +34,9 @@ number of the model's messages on the log, and how many the runner read.
 
 ## What it found
 
-The model allows every trace of the 24 fixed orders. 13 of them ran on a runner, with 1,324
-records in all, the longest 277. TLC checks each in 2 to 13 s on one worker, about 70 s in all.
+The model allows every trace of the 24 fixed orders. With the model's offers and its late flush,
+12 of them ran on a runner, with 1,050 records in all, the longest 277. TLC checks each in
+seconds on one worker.
 A trace with one record changed by hand, a claim's owner at its sixth record, is refused there.
 
 No fault. The repeated `held` messages are the one behavior of the runner that the model has no

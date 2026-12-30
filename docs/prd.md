@@ -99,6 +99,7 @@ The Warp column comes from Warp's public page and is blank where that page says 
 | Label      | A `key=value` pair a trigger or a request sets on a task                  |              |                  |
 | Runner filter | A runner's rule on labels, with optional days and hours, for the tasks it takes |       |                  |
 | Want       | A runner's message that it can start one more task now, with what it cannot start |       |                  |
+| Offer      | A runner's message that gives a task waiting for room to another runner's want |       |                  |
 | Diocese    | The always-on VM that holds the log, intake and traces every runner shares |              |                  |
 | Journal    | The entries and documents one trigger keeps between its runs, on the log |              |                  |
 | Abbot      | An unattended assistant that Priory wakes on its intakes, that acts on reversible work and asks before the rest, within its own spend caps |              |                  |

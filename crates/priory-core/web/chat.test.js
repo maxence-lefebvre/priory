@@ -71,3 +71,10 @@ test("a send that failed after the server heard it leaves once its heard entry, 
   assert.deepEqual(conversation({ needs: [] }, [], [], sentTo("bonjour")).map(({ state }) => state), ["failed"]);
   assert.deepEqual(conversation({ needs: [] }, [], heard, sentTo("bonjour")).map(({ id, state }) => [id, state ?? null]), [[failed.key, null]]);
 });
+
+test("a draft is kept on the device until it is sent", async () => {
+  draftTo("bonjour", "Is the report ready?");
+  assert.equal(localStorage.getItem("priory.drafts.talk"), JSON.stringify([["bonjour", "Is the report ready?"]]));
+  await sendTo("bonjour");
+  assert.equal(localStorage.getItem("priory.drafts.talk"), null);
+});
