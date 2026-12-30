@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   matchMedia: () => ({ matches: false, addEventListener() {} }),
 });
 const { client, keyOf } = await import("../queries.js");
-const { Work, boxSync, moveTask, moving, placed } = await import("./Work.jsx");
+const { Work, boxSync, menuPending, moveTask, moving, placed } = await import("./Work.jsx");
 const { Place } = await import("./place.js");
 
 const SINCE = "2026-11-25T10:00:00Z";
@@ -115,6 +115,21 @@ test("a pending move draws the row at its new place until the server's next read
   assert.deepEqual(ids(placed(groups, { id: 6, band: "now", index: 0 })), [["now", [6, 5]], ["later", [7]]]);
   assert.deepEqual(ids(placed(groups, { id: 5, band: "later", index: 1 })), [["now", [6]], ["later", [7, 5]]]);
   assert.equal(placed(groups, null), groups);
+});
+
+test("a move by menu draws at once where it goes, and each queued row's Behind line follows the new order", () => {
+  const queued = (id, why) => ({ id, key: `ENG-${id}`, band: "now", turn: { party: "room", why } });
+  const bands = [{ band: "now", tasks: [queued(1, "starts when a runner has room"), queued(2, "behind ENG-1"), queued(3, "behind ENG-2")] }, { band: "later", tasks: [{ ...queued(4, "behind ENG-3, band now"), band: "later" }] }];
+  const groups = bands.map((band) => ({ band: band.band, rows: band.tasks.map((task) => ({ task })) }));
+  const words = (list) => list.flatMap((group) => group.rows.map((row) => `${row.task.id} ${row.task.turn.why}`));
+  const down = menuPending(bands[0].tasks[1], { revision: 9, after: 3 }, { bands, revision: 9 });
+  assert.deepEqual(down, { id: 2, band: "now", index: 2, revision: 9 });
+  assert.deepEqual(words(placed(groups, down)), ["1 starts when a runner has room", "3 behind ENG-1", "2 behind ENG-3", "4 behind ENG-2, band now"]);
+  const top = menuPending(bands[0].tasks[2], { revision: 9, top: true }, { bands, revision: 9 });
+  assert.deepEqual(words(placed(groups, top)), ["3 starts when a runner has room", "1 behind ENG-3", "2 behind ENG-1", "4 behind ENG-2, band now"]);
+  const later = menuPending(bands[0].tasks[0], { revision: 9, band: "later" }, { bands, revision: 9 });
+  assert.deepEqual(later, { id: 1, band: "later", index: 1, revision: 9 });
+  assert.deepEqual(words(placed(groups, later)), ["2 starts when a runner has room", "3 behind ENG-2", "4 behind ENG-3, band now", "1 behind ENG-4"]);
 });
 
 const REMOTE = "desktop:linear%3AENG-264";

@@ -80,7 +80,7 @@ test("Workflows chain their steps and count the active tasks that use each; none
   const html = draw(t);
   assert.match(html, /<a href="\/menu\/workflows#flow-build">build<\/a><\/b><span class="setline">3 tasks use it now\.<\/span><\/div><div class="setctl"><span class="setchain" aria-label="Steps: code, then review, then merge">/);
   assert.match(html, /wake<\/a><\/b><span class="setline">No task uses it now\.<\/span>/);
-  assert.match(html, /<a class="setmore" href="\/menu\/workflows">Open the flows, drawn step by step/);
+  assert.match(html, /<a class="setmore" href="\/menu\/workflows">Open the workflows, drawn step by step/);
   assert.match(draw(t, { seed: { flows: { workflows: [], paths: [], irreversible: [] } } }), /<b>No workflow yet<\/b>/);
 });
 
@@ -113,7 +113,7 @@ test("a phone lists the groups, each with what it holds, and opens one at a time
 });
 
 test("the pages under Settings draw at their old addresses, a group's old path draws the group, and another is not found", (t) => {
-  assert.match(draw(t, { href: "/menu/workflows" }), /<h1>Flows<\/h1>/);
+  assert.match(draw(t, { href: "/menu/workflows" }), /<h1>Workflows<\/h1>/);
   assert.match(draw(t, { href: "/menu/memories" }), /<h1>Memory candidates<\/h1>/);
   assert.match(draw(t, { href: "/menu/journals" }), /<h1>Journals<\/h1>/);
   assert.match(draw(t, { href: "/menu/appearance", size: "compact" }), /<h1 id="set-group-h">Appearance<\/h1>/);

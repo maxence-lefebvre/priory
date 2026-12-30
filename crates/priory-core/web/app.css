@@ -432,7 +432,7 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .tacts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
 .tacts:not(:has(button, a, .note)) { display: none; }
 .tacts .task-acts { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.tacts .act:not(.armed) { padding: 0 6px; margin: 0 -6px; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
+.tacts .act:not(.armed, [id$="-resume"]) { padding: 0 6px; margin: 0 -6px; box-shadow: none; background: none; color: var(--text-2); font-weight: 500; }
 .tacts .act[id$="-cancel"]:not(.armed) { color: var(--danger-text); }
 .tacts > .acts-note, .tacts .acts-note { flex-basis: 100%; margin: 0; }
 .tpage h2:not(.sh) { margin: 0; font: 650 var(--type-read-h2) var(--font-ui); color: var(--text); }
@@ -1777,6 +1777,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
    page sits on the white ground; a wide page puts coverage, shares and tasks in a column beside it. */
 :is(.list, .panel):has(.hbody), :is(.list, .panel):has(.hbody) .titlebar, .scroll:has(> .hbody) { background: var(--surface); }
 .no-drawer > .list:has(.hbody) { flex: 1; }
+/* The feed holds its rows' screen-reader words, so they never stretch the page past its scroller. */
+.hbody { position: relative; }
 .htabs, .ctabs { display: flex; gap: 4px; height: auto; padding: 0; background: none; }
 .htabs button, .ctabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 11px; border-radius: var(--radius-md); font: 550 var(--type-small) var(--font-ui); color: var(--text); }
 .htabs button[aria-checked="true"], .ctabs button[aria-checked="true"] { background: var(--action-soft); color: var(--action-text); }
@@ -1921,6 +1923,8 @@ svg.mk.stopped path { stroke: var(--bg); stroke-width: 2; }
 .picked .wboard.onfloor { border-right: 1px solid var(--line); }
 .wpane { position: relative; min-width: 0; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
 .wpane > .wclose { position: absolute; top: 6px; right: 6px; z-index: 1; }
+/* The head's lines stop short of Close: its 6 px inset, its width and 6 px more. */
+.wpane > .ask.task { padding-right: calc(var(--control) + 12px); }
 .wpane .tstick { position: static; }
 .wacts { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; padding: 12px var(--gutter); }
 .wacts > .writeform { flex: 1 1 100%; }
