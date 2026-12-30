@@ -10,6 +10,7 @@ import { pathOf, searchOf, where } from "../frame.js";
 import { emptyDetail } from "../inbox.js";
 import { keyOf } from "../queries.js";
 import { go, history, hrefOf, replace, toHash } from "../router.js";
+import { keepDrafts, keptDrafts } from "../keptdrafts.js";
 import { keepOpen, keysHeld, plansHeldNote, unsent } from "../plandrafts.js";
 import { onSignOut, post, refuse, session } from "../session.js";
 import { answerWithout, broken, answeredWithout, failedPictures, fetching, fetchingPictures } from "../reads/pictures.js";
@@ -38,7 +39,10 @@ import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 // armed, { id, revision, text, at, timer }; each ask's draft, note and open write form; whether the
 // answer sheet is open.
 const EMPTY = () => ({ pending: null, armed: null, drafts: new Map(), notices: new Map(), writing: new Set(), sheet: false });
-export const answers = store(EMPTY());
+// A reload gives back each draft kept on the device, with its box open.
+const keptWords = keptDrafts("answers");
+export const answers = store({ ...EMPTY(), drafts: keptWords, writing: new Set(keptWords.keys()) });
+keepDrafts("answers", answers, (value) => value.drafts);
 const set = (part) => answers.set({ ...answers.get(), ...part });
 onSignOut(() => {
   clearTimeout(answers.get().armed?.timer);
@@ -512,12 +516,12 @@ export function asksHeld(event) {
   return true;
 }
 
-/** S snoozes the ask on screen for 1 h, T opens its task, Z undoes this tab's last held answer, 1 to 9 press its options. Never inside an input. */
+/** L puts the ask on screen off for 1 h, as Later on the Desk does, T opens its task, Z undoes this tab's last held answer, 1 to 9 press its options. Never inside an input. */
 export function asksKey(event) {
   const ask = onScreen.id !== null && onScreen.id === shownId() ? onScreen.ask : null;
   if (shownId() && (event.key === "z" || event.key === "Z")) {
     if (!event.repeat) undoLast();
-  } else if (event.key === "s" || event.key === "S") {
+  } else if (shownId() && (event.key === "l" || event.key === "L")) {
     const body = ask && !offline() && !answers.get().pending && snoozeShortcut(ask, Date.now());
     if (body) snooze(ask, { for: body.for });
   } else if (shownId() && (event.key === "t" || event.key === "T")) {
