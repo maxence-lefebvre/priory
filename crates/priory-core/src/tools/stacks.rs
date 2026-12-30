@@ -32,7 +32,9 @@ pub(crate) fn timed_out(
         } = gate;
         // GitHub decides before a person is asked: the intake may have missed a newer head.
         let mut moved_again = None;
-        if let Some(commit) = &commit
+        // A lower gate pins no commit: it reads the head it was judged at.
+        let judged = commit.as_ref().or(head.as_ref());
+        if let Some(judged) = judged
             && let Some(seq) = newest_check(tx, &resource)?
         {
             tx.execute(
@@ -47,7 +49,7 @@ pub(crate) fn timed_out(
                 params![wait, READ_BOUND.as_secs() as i64],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            let read = crate::head_reads::read(tx, &resource, (commit, seq, since), false)?;
+            let read = crate::head_reads::read(tx, &resource, (judged, seq, since), false)?;
             if read.is_none() && !overdue {
                 continue;
             }
@@ -57,9 +59,17 @@ pub(crate) fn timed_out(
             let moved = read
                 .as_ref()
                 .and_then(|read| read["head_sha"].as_str())
-                .filter(|head| head != commit);
+                .filter(|head| head != judged);
+            // A lower gate follows the head GitHub read, so its move asks nobody.
+            if commit.is_none() && moved.is_some() {
+                judge(tx, wait, factory)?;
+                let again = super::clocks::overdue(tx, timeout, Some(wait))?;
+                if again.is_empty() || !still_open(tx, wait)? {
+                    continue;
+                }
+            }
             // One wake for a moved head in a row: a second one asks a person.
-            if let Some(head) = moved
+            if let Some((head, commit)) = moved.zip(commit.as_ref())
                 && tx.execute(
                     "INSERT OR IGNORE INTO moved_wakes (task, resource) VALUES (?1, ?2)",
                     params![task, resource],
@@ -71,7 +81,7 @@ pub(crate) fn timed_out(
                 fire(tx, wait, task, &reason, None)?;
                 continue;
             }
-            moved_again = moved.map(str::to_owned);
+            moved_again = moved.filter(|_| commit.is_some()).map(str::to_owned);
         }
         let short = |sha: &str| format!(" at {}", sha.chars().take(7).collect::<String>());
         let at = commit.as_deref().map(short).unwrap_or_default();

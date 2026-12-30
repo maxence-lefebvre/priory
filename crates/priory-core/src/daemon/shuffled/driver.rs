@@ -143,6 +143,9 @@ pub(super) struct Shuffle {
     worktree: BTreeMap<String, String>,
     /// The branches the daemon cannot read at the next result.
     unread: BTreeSet<String>,
+    /// Each head GitHub answered a read with: how many messages were delivered before it, the
+    /// pull request's number and the head.
+    pub(super) reads: Vec<(usize, u64, String)>,
     /// Each start of a planned task's build, as a new run or the first prompt typed into a run
     /// that carried into it: the task and the hash of its `.priory/plan.md` then.
     pub(super) builds: Vec<(i64, Option<String>)>,
@@ -240,6 +243,7 @@ impl Shuffle {
             results: Vec::new(),
             worktree: BTreeMap::new(),
             unread: BTreeSet::new(),
+            reads: Vec::new(),
             builds: Vec::new(),
             built: BTreeSet::new(),
             plans: 0,
@@ -876,6 +880,10 @@ impl Shuffle {
                     .iter()
                     .find(|pull| pull.resource() == resource);
                 let sha = pull.map_or_else(|| head.clone(), |pull| pull.head().to_owned());
+                if let Some(pull) = pull {
+                    self.reads
+                        .push((self.delivered.len(), pull.number, sha.clone()));
+                }
                 let names: Vec<String> = super::github::CHECKS
                     .iter()
                     .filter(|name| {

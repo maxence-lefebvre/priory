@@ -365,3 +365,22 @@ pub(super) const SCHEMA_273: &str = concat!(
     "PRAGMA user_version = 273;
 "
 );
+
+// Each gate a person's `stop` on its breaker's ask ended, with the inbox's newest entry then: a new
+// head, a merge or a close after it reopens the gates (docs/daemon/waits.md#a-breakers-options).
+// An ended task forgets its rows.
+pub(super) const SCHEMA_274: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS stopped_watches (
+  wait INTEGER PRIMARY KEY,
+  ask  INTEGER NOT NULL,
+  mark INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_forgets_its_stopped_watches AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM stopped_watches WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+",
+    bumps!("stopped_watches"),
+    "PRAGMA user_version = 274;
+"
+);
