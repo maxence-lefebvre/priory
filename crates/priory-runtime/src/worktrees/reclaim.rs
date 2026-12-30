@@ -5,7 +5,7 @@ use crate::runtime::{git, run};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 /// Removes the checkout `path` of `clone`, whatever it holds but a mount. One whose folder is gone
 /// loses its entry.
@@ -45,7 +45,7 @@ pub fn reclaim_folder(home: &Path) -> Result<PathBuf, String> {
 
 /// A path in `home/reclaim` for a folder of `task`, as the sweep names what it deletes there.
 pub fn reclaim_path(home: &Path, task: i64) -> Result<PathBuf, String> {
-    let stamp = SystemTime::now()
+    let stamp = crate::clock::system()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     Ok(reclaim_folder(home)?.join(format!("{task}-{stamp:018}")))
@@ -82,7 +82,7 @@ pub(super) fn discard_aside(home: &Path, path: &Path) {
     };
     // Its own link would keep the sweep from deleting what a stopped daemon leaves.
     let _ = fs::remove_file(aside.join(".git"));
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         if unmounted(&aside, &mountinfo).is_ok() {
             let _ = discard(&aside);
         }

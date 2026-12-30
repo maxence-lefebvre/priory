@@ -6,14 +6,13 @@ use crate::runtime::{ORPHAN_WAITS, fed_raw_within, loop_left, move_aside};
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 /// As `no_repository` for a worktree without its gitdir, whose own `.git` does not count.
 fn orphan_without_repository(path: &Path) -> Result<(), String> {
-    let deadline = Instant::now() + WALK;
+    let deadline = crate::clock::stopwatch() + WALK;
     let unread = |error| format!("cannot read {}: {error}", path.display());
     for entry in fs::read_dir(path).map_err(unread)? {
-        if Instant::now() >= deadline {
+        if crate::clock::stopwatch() >= deadline {
             return Err(slow_walk(path));
         }
         let entry = entry.map_err(unread)?;

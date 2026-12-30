@@ -162,7 +162,7 @@ fn repository_in(
     while let Some(folder) = folders.pop() {
         let scratch = scratch(root, &folder);
         for (entry, is_folder) in entries(&folder, &mut failed) {
-            if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            if deadline.is_some_and(|deadline| crate::clock::stopwatch() >= deadline) {
                 return Err(slow_walk(path));
             }
             if entry.file_name() == ".git" || entry.file_name() == "HEAD" && bare(&folder) {
@@ -388,7 +388,7 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     #[test]
     fn a_removal_keeps_a_worktree_whose_ignored_files_hold_a_repository() {
@@ -726,7 +726,7 @@ mod tests {
     fn a_run_start_gives_up_on_a_walk_past_its_deadline() {
         let (_home, found) = Home::new("slow-walk");
         fs::create_dir_all(found.path.join("target/deep")).unwrap();
-        let now = Some(Instant::now());
+        let now = Some(crate::clock::stopwatch());
 
         let refused = no_repository(&found.path.join("target"), None, now).unwrap_err();
 
