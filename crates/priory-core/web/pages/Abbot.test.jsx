@@ -442,3 +442,12 @@ test("a failed send says so on Talk while another view shows", (t) => {
   assert.match(html, /role="radio" aria-checked="false" tabindex="-1"><svg[^>]*>.*?<\/svg>Talk<span class="t-danger">, not sent<\/span><\/button>/);
   assert.doesNotMatch(draw(t, FULL, SAID, { heard: HEARD, size: "compact", href: "/abbots/bonjour#plan" }), /not sent/);
 });
+
+test("Watching's journal shows its newest entry's age apart from its words, which open that entry", (t) => {
+  const note = { id: "n13", kind: "note", body: "Wake 14: tasks 212 and 219 still open, cursor 9005 seen.\n\n## Open\n\n- `ENG-212`", task: "abbot:bonjour", task_id: null, runner: null, count: 1, written: ASK.since };
+  cache.setQueryData(journalEntries("abbot-bonjour", null).queryKey, page([note]));
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: 13, documents: 0, bytes: 10, limit: 8388608, written: ASK.since, keep: 200, reads: [] }] });
+  const html = draw(t, ASLEEP, [], { href: "/abbots/bonjour#watching" });
+  assert.match(html, /<p class="ajnewest"><time dateTime="[^"]+" title="[^"]*">[^<]+<\/time><a href="\/abbots\/bonjour#entry-n13">Wake 14: tasks 212 and 219 still open, cursor 9005 seen\.<\/a><\/p>/);
+  assert.match(html, /<a href="\/abbots\/bonjour#journal">Open the journal, 13 entries/);
+});

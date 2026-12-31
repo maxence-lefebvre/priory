@@ -93,14 +93,23 @@ impl Room {
 
     /// The files the other asks of ask `ask`'s task show and still keep.
     fn of_task(tx: &Transaction, ask: i64) -> rusqlite::Result<Self> {
+        let task: Option<i64> =
+            tx.query_row("SELECT task FROM asks WHERE id = ?1", [ask], |row| {
+                row.get(0)
+            })?;
+        Self::held(tx, task, ask)
+    }
+
+    /// The files the asks of `task` other than `except` show and still keep.
+    fn held(tx: &Transaction, task: Option<i64>, except: i64) -> rusqlite::Result<Self> {
         let held = tx
             .prepare(
                 "SELECT DISTINCT shown.sha256, shown.bytes FROM ask_pictures shown
                  JOIN asks other ON other.id = shown.ask
-                 WHERE other.task = (SELECT task FROM asks WHERE id = ?1) AND shown.ask != ?1
+                 WHERE other.task = ?1 AND shown.ask != ?2
                    AND shown.sha256 IS NOT NULL AND shown.reason IS NULL",
             )?
-            .query_map([ask], |row| {
+            .query_map(params![task, except], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -461,6 +470,17 @@ impl Pictures {
         Self::read_in(folder, texts, Room::ask())
     }
 
+    /// Reads each local picture `texts` name, beneath `.priory/` of `folder`, for an ask of `task`
+    /// not stored yet, within what the task's asks leave of the limits.
+    pub(crate) fn read_for_task<'a>(
+        tx: &Transaction,
+        task: i64,
+        folder: Option<&Path>,
+        texts: impl IntoIterator<Item = Text<'a>>,
+    ) -> rusqlite::Result<Self> {
+        Ok(Self::read_in(folder, texts, Room::held(tx, Some(task), 0)?))
+    }
+
     fn read_in<'a>(
         folder: Option<&Path>,
         texts: impl IntoIterator<Item = Text<'a>>,
@@ -508,6 +528,21 @@ impl Pictures {
             .iter()
             .filter_map(|item| {
                 let why = item.found.as_ref().err()?;
+                Some(format!("{} shows no picture: {why}", item.path))
+            })
+            .collect()
+    }
+
+    /// A line per picture its own file keeps from showing, which the asker can fix: none when
+    /// there is no folder to read from, and none for a picture only the shared limits refuse.
+    pub(crate) fn unfit(&self) -> Vec<String> {
+        if self.folder.is_none() {
+            return Vec::new();
+        }
+        self.items
+            .iter()
+            .filter_map(|item| {
+                let why = item.found.as_ref().err().filter(|why| !weighed(why))?;
                 Some(format!("{} shows no picture: {why}", item.path))
             })
             .collect()
@@ -758,6 +793,8 @@ pub(crate) fn sweep(db: &Connection) -> rusqlite::Result<()> {
 
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod refusals_tests;
 
 #[cfg(test)]
 mod tests {

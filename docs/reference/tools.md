@@ -241,9 +241,10 @@ An ask whose question, title or text names a local Markdown file, by absolute pa
 pass it in `plans`.
 
 The ask's text, and any plan it shows, can show pictures and videos beneath `.priory/` as Markdown
-images, such as `![Before: 12 rows](.priory/before.png)`. The reply ends with `<path> shows no
-picture: <why>` for each one Priory refused, and the ask is stored all the same (see [Pictures in
-an ask](../daemon/asks.md#pictures-in-an-ask)).
+images, such as `![Before: 12 rows](.priory/before.png)`. When a picture's own file keeps it from
+showing, the ask is refused and stores nothing: the reply says `<path> shows no picture: <why>` for
+each such picture. A picture only the shared limits refuse is listed the same way in the reply of
+a stored ask (see [Pictures in an ask](../daemon/asks.md#pictures-in-an-ask)).
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry

@@ -276,16 +276,28 @@ A file shows when all of these hold, or the ask shows its caption and why in its
 4. Its first bytes are a PNG, JPEG, WebP, GIF, MP4 or WebM file, whatever its name. An SVG or an
    HTML file is refused, since it can carry script.
 
-The ask is stored all the same. The `ask` tool's reply, and `priory ask` on stderr, says `<path>
-shows no picture: <why>` for each file refused. An image on the web, an image inside a code fence
-and a path Markdown does not mark as an image stay text and are not read. Past 20 pictures, one
-more row says that it and the rest are not shown, and Priory reads no further names.
+When a rule from 1, 2 or 4, or the 10 MB of one file, keeps a picture from showing, the ask is
+refused and stores nothing. The `ask` tool's reply, and `priory ask` on stderr with exit 1, says
+`<path> shows no picture: <why>` for each such picture, then: put each file in place, or take the
+picture out of the text, then ask again. A refused call opens no ask, ends no turn, wakes no lead
+and sends no push. The same ask again is refused the same way until its files are fixed, and an
+outside ask's earlier revision stays as it was.
+
+A picture that only the shared limits refuse, the 20 files or the 50 MB of a task or an outside
+ask, does not refuse the ask. Nor does an ask with no folder to read from. Such an ask is stored
+with each refused picture's caption and reason in its place, and the reply lists them the same
+way. An image on the web, an image inside a code fence and a path Markdown does not mark as an
+image stay text and are not read, so quote a Markdown image in a fenced block. Past 20 pictures,
+one more row says that it and the rest are not shown, and Priory reads no further names.
 
 A reason names no machine path. It names the folder the file belongs in, such as `there is no file
 shot.png in .priory/shots/` or `put the file itself in .priory/, not a symlink or a file outside
-.priory/`. The `ask` tool's reply then tells the agent to fix each picture before it ends its
-turn. The run cannot ask again while it waits, but the person's answer reads the pictures again
-and asks again with the ones that now show.
+.priory/`. An asker that attaches a committed document whose images lie outside `.priory/`
+attaches a copy in `.priory/` with its images beside it.
+
+Only an agent's `ask` and an outside ask are refused. The asks Priory opens itself, such as an
+approval step's or the next revision an answer asks, are stored with their refused pictures in
+place, as above.
 
 An answer checks the pictures as it checks a plan. When one changed, went or can no longer be
 read, Priory refuses the answer and asks again as the next revision, with the new bytes. When a

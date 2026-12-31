@@ -64,12 +64,12 @@ const WakesNext = memo(function WakesNext({ panel }) {
   const now = useMinute() * 60000;
   const wake = nextWake(panel);
   const awake = panel.state === "awake" ? "Awake now. " : "";
-  if (!wake) return <><h2 className="ah">Wakes next</h2><p className="anext-why">{`${awake}No wake is set. A message in Talk or a trigger's event wakes it.`}</p></>;
+  if (!wake) return <><h2 className="ah" tabIndex={-1}>Wakes next</h2><p className="anext-why">{`${awake}No wake is set. A message in Talk or a trigger's event wakes it.`}</p></>;
   const until = untilWords(wake.at, now);
   const why = wake.trigger ? <><span className="mono">{wake.trigger}</span>{wake.when ? `: ${wake.when}` : ""}</> : `${wake.project}'s daily wake`;
   return (
     <>
-      <h2 className="ah">Wakes next</h2>
+      <h2 className="ah" tabIndex={-1}>Wakes next</h2>
       <p className="anext"><b className="num">{nextLabel(wake.at)}</b>{until || awake ? <span>{`${awake}${until ?? ""}`}</span> : null}</p>
       <p className="anext-why">{why}</p>
     </>
@@ -142,7 +142,7 @@ const Latest = memo(function Latest({ panel }) {
   return (
     <>
       <h2 className="ah">Journal</h2>
-      {entry ? <p className="alatest"><Time iso={entry.written} />{` ${summary(entry.body)}`}</p> : read.data ? <p className="empty">Its journal holds no entry yet. Each wake writes one.</p> : null}
+      {entry ? <p className="ajnewest"><Time iso={entry.written} /><a href={abbotJournal(panel.id, panel.journal, `entry-${entry.id}`)}>{summary(entry.body)}</a></p> : read.data ? <p className="empty">Its journal holds no entry yet. Each wake writes one.</p> : null}
       <p className="alatest"><a href={abbotJournal(panel.id, panel.journal)}>{count ? `Open the journal, ${count} ${count === 1 ? "entry" : "entries"}` : "Open the journal"}<Icon name="chevron-right" size="s15" /></a></p>
     </>
   );
@@ -162,6 +162,7 @@ const AbbotJournal = memo(function AbbotJournal({ panel, journal, hash }) {
   return (
     <>
       <p className="aback"><a href={`/abbots/${encodeURIComponent(panel.id)}#watching`}><Icon name="chevron-left" size="s15" />Watching</a></p>
+      <h2 className="ah" tabIndex={-1}>Journal</h2>
       <JournalReader key={shown} trigger={shown} documents={hash === "#documents"} target={entryIn(hash)} journals={menu} />
     </>
   );

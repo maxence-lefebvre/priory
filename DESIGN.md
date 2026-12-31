@@ -2845,7 +2845,7 @@ like the task page.
   Under them, a string body draws as [Markdown](#markdown) on `--raised`. An object body stays its
   JSON in a `pre` block. Either clips to 64 px when it runs
   past four lines.
-  "Show the whole entry" opens it. "Show older entries" reads the next 50.
+  "Show the whole entry" opens it in full, with no scroll of its own. "Show older entries" reads the next 50.
 - **Documents** (`/menu/journals/NAME/documents` arrives at them, as `#documents` does on an abbot's page): one row per document, its name, who put it, when
   and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
@@ -2995,7 +2995,9 @@ the Desk's rows do. The page sits on `--surface`.
     its face and name, from the `triage` entry of the same wake. With no sentence, Priory says the
     outcome in `--text-3`: "It acted.", "It wrote a note.", "It went back to sleep." or "It asked
     you.". The cost sits at the right. Each row opens its task.
-  - **Caps**, the meter below, then **Journal** with its newest entry.
+  - **Caps**, the meter below, then **Journal** with its newest entry: its age on a line of its
+    own in `--text-3`, then its summary cut at 3 lines, a link to that entry in the journal. Under
+    it, "Open the journal, N entries".
   - On a view-only machine one line replaces the wake log and the caps: "Spend, workers and wakes
     show on the machine that runs this abbot." Once another runner's post is 10 minutes old, the
     head says "From desktop, 2 h ago. It may still run there." once, as a `.warnline` with
@@ -3003,7 +3005,11 @@ the Desk's rows do. The page sits on `--surface`.
 - **Journal**: under Watching, with a link back to it, the journal as the [Journals
   panel](#journals-panel) draws it, with a Journal menu of each journal it owns that holds anything,
   its own first, when it owns two or more. The address's `?journal=NAME` picks one, and a name it
-  does not own opens its own.
+  does not own opens its own. Its "Journal" heading follows the back link, and its rows start at
+  the view's edge, with no gutter of their own.
+- **Moving between them**: a link, Back or the Journal menu that moves between Watching and a
+  journal shows the top of what it opened and gives its heading the focus. A pick in the views
+  keeps the focus on the views.
 - **States** each say themselves once, in words:
 
   | State | What the page says |
