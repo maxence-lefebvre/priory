@@ -86,6 +86,8 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
   });
   await hooked("a comment, a reply, a resolve and a reopen each send their verb", "/reports/21", READY, { reply: refused }, async () => {
     await sleep(1500);
+    // The row's thread folds behind its disclosure, with the row's Comment button after it.
+    await evaluate(`${ROW("ENG-250")}.querySelector("details.rthreads").open = true`);
     await evaluate(`[...${ROW("ENG-250")}.querySelectorAll("button")].find((each) => each.textContent === "Comment").click()`);
     await until('document.activeElement?.id === "report-draft"', "the comment field");
     await page("Input.insertText", { text: "hello" });
