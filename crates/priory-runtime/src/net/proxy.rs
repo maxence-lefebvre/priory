@@ -55,7 +55,8 @@ pub struct Refusal {
 pub struct Proxy {
     pub allow: Allow,
     pub net: Arc<dyn Net>,
-    /// Called once per refused connection, on the connection's thread.
+    /// Called once per refused connection, on the connection's thread. A refusal the proxy
+    /// answers is recorded after its reply, so a slow record never delays the client.
     pub refused: Box<dyn Fn(Refusal) + Send + Sync>,
 }
 
