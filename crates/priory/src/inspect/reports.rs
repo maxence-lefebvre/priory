@@ -401,14 +401,43 @@ fn report_sent(
     }
 }
 
-/// Sends `priory report comment ROW --expected REVISION TEXT`, `reply COMMENT TEXT`,
+/// The anchor, revision and text of `KIND [--section SECTION] [--label LABEL] [--index N]
+/// --expected REVISION TEXT`, after `comment --anchor`.
+fn anchored(args: &[String]) -> Option<(sections::anchors::Anchor, i64, &String)> {
+    let (kind, rest) = args.split_first()?;
+    let (text, flags) = rest.split_last()?;
+    let mut anchor = serde_json::json!({ "kind": kind });
+    let mut expected = None;
+    for pair in flags.chunks(2) {
+        let [flag, value] = pair else { return None };
+        match flag.as_str() {
+            "--section" => anchor["section"] = value.as_str().into(),
+            "--label" => anchor["label"] = value.as_str().into(),
+            "--index" => anchor["index"] = value.parse::<u64>().ok()?.into(),
+            "--expected" => expected = Some(value.parse().ok()?),
+            _ => return None,
+        }
+    }
+    Some((serde_json::from_value(anchor).ok()?, expected?, text))
+}
+
+/// Sends `priory report comment ROW --expected REVISION TEXT`, `comment --anchor KIND ...`,
+/// `reply COMMENT TEXT`,
 /// `resolve COMMENT` or `reopen COMMENT` to the daemon. A run's pane sets `PRIORY_SESSION`, which
 /// tells the daemon an agent wrote it.
 fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     let Some((args, report)) = report_named(args) else {
         return usage();
     };
+    let (mut anchor, none) = (None, String::new());
     let (remark, on, text, expected) = match (verb, &args[..]) {
+        ("comment", [flag, ..]) if flag == "--anchor" => {
+            let Some((parsed, expected, text)) = anchored(&args[1..]) else {
+                return usage();
+            };
+            anchor = Some(parsed);
+            (sections::Remark::Comment, &none, Some(text), Some(expected))
+        }
         ("comment", [row, flag, expected, text]) if flag == "--expected" => {
             let Ok(expected) = expected.parse() else {
                 return usage();
@@ -423,6 +452,7 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     let comment = sections::Comment {
         comment: remark,
         on: on.clone(),
+        anchor,
         text: text.cloned(),
         expected,
         session: std::env::var("PRIORY_SESSION")
@@ -557,9 +587,49 @@ fn report_show(args: &[String]) -> ExitCode {
                 state::emit(&format!("  {}{choice}", listing::shown(&row["text"])));
             }
         }
+        let threads = report["comments"].as_array().into_iter().flatten();
+        for (at, thread) in threads.enumerate() {
+            if at == 0 {
+                state::emit("Comments");
+            }
+            let resolved = if thread["resolved"] == true {
+                ", resolved"
+            } else {
+                ""
+            };
+            state::emit(&format!(
+                "  on {} ({}{resolved})",
+                part(&thread["anchor"]),
+                listing::shown(&thread["part"])
+            ));
+            if let Some(quote) = thread["quote"].as_str() {
+                state::emit(&format!("    > {}", listing::visible(quote)));
+            }
+            let replies = thread["replies"].as_array().into_iter().flatten();
+            for comment in std::iter::once(thread).chain(replies) {
+                state::emit(&format!(
+                    "    {} {}: {}",
+                    listing::shown(&comment["id"]),
+                    listing::shown(&comment["author"]),
+                    listing::shown(&comment["text"])
+                ));
+            }
+        }
         Ok(())
     });
     exit("report show", shown)
+}
+
+/// The part an anchor names, as `report show` prints it.
+fn part(anchor: &Value) -> String {
+    let field = |name: &str| listing::shown(&anchor[name]);
+    let kind = field("kind");
+    match (&anchor["row"], &anchor["label"], &anchor["index"]) {
+        (Value::String(_), ..) => format!("row {}", field("row")),
+        (_, Value::String(_), _) => format!("{kind} {} in {}", field("label"), field("section")),
+        (_, _, Value::Number(index)) => format!("{kind} {index} in {}", field("section")),
+        _ => kind,
+    }
 }
 
 /// Why `series` has no report of `date`: it has none at all, or the nearest dates it has.

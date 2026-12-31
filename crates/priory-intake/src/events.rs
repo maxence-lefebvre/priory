@@ -2508,10 +2508,15 @@ pub struct ReportCommented {
     pub runner: String,
     /// The report's task, by its number on that runner.
     pub task: i64,
-    /// `comment`, `reply`, `resolve` or `reopen`.
+    /// `comment`, `reply`, `resolve` or `reopen`, or `anchor` for a comment on a part that is
+    /// no row named by its id or key, which a runner on a release before anchors refuses.
     pub comment: String,
-    /// The row's id or key for `comment`, else the comment's number on that runner.
+    /// The row's id or key for `comment`, the comment's number on that runner for the others, and
+    /// empty for `anchor`.
     pub on: String,
+    /// With `anchor`: the part, as `POST /api/reports/comment` takes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<serde_json::Value>,
     /// The text of a comment or a reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,

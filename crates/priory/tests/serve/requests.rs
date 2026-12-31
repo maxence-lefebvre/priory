@@ -312,10 +312,34 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
             "/api/reports/comment",
             r#"{"comment": 1, "text": "Hi", "revision": 5}"#,
         ),
+        (
+            "/api/reports/comment",
+            r#"{"row": "eng-2409", "anchor": {"kind": "headline"}, "text": "Hi", "revision": 5}"#,
+        ),
     ] {
         let (status, reply) = post(&address, path, "", body);
         assert_eq!(status, 400, "{path} {body}: {reply}");
     }
+    assert_eq!(
+        ok(
+            "/api/reports/comment",
+            r#"{"anchor": {"kind": "headline"}, "text": "Title?", "revision": 5, "report": "1"}"#
+        ),
+        "comment 3 on headline at revision 6"
+    );
+    let threads = api(&address, "/api/reports/latest")["report"]["comments"].clone();
+    assert_eq!(
+        [
+            &threads[1]["anchor"],
+            &threads[1]["part"],
+            &threads[1]["text"]
+        ],
+        [
+            &json!({ "kind": "headline" }),
+            &json!("here"),
+            &json!("Title?")
+        ]
+    );
     let thread =
         api(&address, "/api/reports/latest")["report"]["sections"][0]["rows"][0]["comments"][0]
             .clone();

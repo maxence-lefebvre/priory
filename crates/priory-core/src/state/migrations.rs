@@ -777,3 +777,48 @@ fn a_file_at_275_gains_the_headline_and_line_of_each_report_it_holds_and_keeps_t
         ]
     );
 }
+
+#[test]
+fn a_file_at_279_keeps_its_threads_and_replies_as_they_read_and_the_release_before_opens_it() {
+    let mut db = at(279);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (1, 'k', 'w', 'write', 'done', 'cli', 'e');
+           INSERT INTO row_comments (id, task, row, reply_to, author, text, created, resolved) VALUES
+             (1, 1, 'a', NULL, 'person', 'Why?', '2026-11-20T08:00:00Z', 0),
+             (2, 1, 'a', 1, 'agent', 'Because', '2026-11-20T08:01:00Z', 0),
+             (3, 1, 'gone', NULL, 'person', 'Old', '2026-11-20T08:02:00Z', 0);
+           INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{"date":"2026-11-20",
+             "since":"2026-11-19T18:00:00Z","greeting":"Hi","sections":[{"id":"s","title":"S",
+             "rows":[{"id":"a","text":"Ship"}]}]}', 'now');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(279, 230),
+        230,
+        "280 keeps the oldest schema that opens it"
+    );
+    let report = crate::sections::show_local(&db, Some(1)).unwrap().unwrap();
+    let thread = serde_json::json!({
+        "id": 1, "author": "person", "text": "Why?", "created": "2026-11-20T08:00:00Z",
+        "resolved": false,
+        "replies": [{ "id": 2, "author": "agent", "text": "Because", "created": "2026-11-20T08:01:00Z" }],
+    });
+    assert_eq!(
+        report["sections"][0]["rows"][0]["comments"],
+        serde_json::json!([thread])
+    );
+    let mut listed = thread;
+    listed["anchor"] = serde_json::json!({ "kind": "row", "row": "a" });
+    listed["quote"] = serde_json::Value::Null;
+    listed["part"] = serde_json::json!("here");
+    assert_eq!(
+        report["comments"],
+        serde_json::json!([listed]),
+        "a thread on a gone row stays hidden"
+    );
+    assert_eq!(report["comments_open"], 1);
+}

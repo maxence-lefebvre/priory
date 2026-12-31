@@ -346,11 +346,13 @@ struct PickBody {
     report: Option<String>,
 }
 
-/// A comment endpoint's body: `row` for a new thread, else `comment`; `revision` as `--expected`.
+/// A comment endpoint's body: `row` or `anchor` for a new thread, else `comment`; `revision` as
+/// `--expected`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CommentBody {
     row: Option<String>,
+    anchor: Option<sections::anchors::Anchor>,
     comment: Option<SnoozeId>,
     text: Option<String>,
     revision: Option<i64>,
@@ -363,12 +365,23 @@ pub(super) fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<section
     let body: CommentBody =
         serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
     let new = remark == sections::Remark::Comment;
-    let on = match (new, body.row, body.comment) {
-        (true, Some(row), None) => row,
-        (false, None, Some(SnoozeId::Number(comment))) => comment.to_string(),
-        (false, None, Some(SnoozeId::Name(comment))) => comment,
-        (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
-        (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
+    let (on, anchor) = match (new, body.row, body.anchor, body.comment) {
+        (true, Some(row), None, None) => (row, None),
+        (true, None, Some(anchor), None) => (String::new(), Some(anchor)),
+        (false, None, None, Some(SnoozeId::Number(comment))) => (comment.to_string(), None),
+        (false, None, None, Some(SnoozeId::Name(comment))) => (comment, None),
+        (true, ..) => {
+            return Err(Reply::error(
+                400,
+                "send the row or the anchor, not both, and no comment",
+            ));
+        }
+        (false, ..) => {
+            return Err(Reply::error(
+                400,
+                "send the comment, not a row or an anchor",
+            ));
+        }
     };
     if new != body.revision.is_some() {
         return Err(Reply::error(400, "send revision with a new comment only"));
@@ -383,6 +396,7 @@ pub(super) fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<section
     Ok(sections::Comment {
         comment: remark,
         on,
+        anchor,
         text: body.text,
         expected: body.revision,
         session: None,

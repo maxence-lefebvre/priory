@@ -71,14 +71,23 @@ pub(super) fn show(db: &Connection, runner: &str, task: i64) -> rusqlite::Result
     super::heads::headed(db, Some(runner), task, report).map(Some)
 }
 
-/// Every thread of every row of `report`.
+/// Every thread of every row of `report`, then every thread of the report's parts.
 fn threads(report: &mut Value) -> impl Iterator<Item = &mut Value> {
-    report["sections"]
-        .as_array_mut()
+    let fields = report
+        .as_object_mut()
         .into_iter()
-        .flatten()
-        .flat_map(|section| section["rows"].as_array_mut().into_iter().flatten())
-        .flat_map(|row| row["comments"].as_array_mut().into_iter().flatten())
+        .flat_map(|fields| fields.iter_mut());
+    fields.flat_map(|(field, value)| match field.as_str() {
+        "sections" => {
+            let sections = value.as_array_mut().into_iter().flatten();
+            let rows =
+                sections.flat_map(|section| section["rows"].as_array_mut().into_iter().flatten());
+            let threads = rows.flat_map(|row| row["comments"].as_array_mut().into_iter().flatten());
+            Box::new(threads) as Box<dyn Iterator<Item = &mut Value>>
+        }
+        "comments" => Box::new(value.as_array_mut().into_iter().flatten()),
+        _ => Box::new(std::iter::empty()),
+    })
 }
 
 /// A write this machine sent to another runner's report.
@@ -184,6 +193,41 @@ pub fn comment(
     comment: &Comment,
     by: &str,
 ) -> Option<Result<Sent, Refused>> {
+    // A row named in an anchor takes the row form, which a runner on an older release takes too.
+    let row_named = comment
+        .anchor
+        .as_ref()
+        .and_then(super::anchors::Anchor::row_named);
+    let row = row_named.unwrap_or(comment.on.as_str());
+    let anchor = comment.anchor.as_ref().filter(|_| row_named.is_none());
+    if let (Remark::Comment, Some(anchor)) = (comment.comment, anchor) {
+        let (runner, task) = match named(comment.report.as_deref()) {
+            Named::Report(runner, task) => (runner, task),
+            Named::Unknown(why) => return Some(Err(Refused::Gone(why))),
+            Named::Any | Named::Local => return None,
+        };
+        let found = db
+            .query_row(
+                "SELECT runner, task, revision, written, report FROM remote_reports
+                 WHERE runner = ?1 AND task = ?2",
+                params![runner, task],
+                found,
+            )
+            .optional()
+            .ok()?;
+        let Some(found) = found else {
+            return Some(Err(Refused::Gone(format!(
+                "there is no report {runner}:{task}"
+            ))));
+        };
+        return Some(sent(
+            log,
+            comment,
+            found,
+            by,
+            json!({ "comment": "anchor", "on": "", "anchor": anchor }),
+        ));
+    }
     let (found, on) = match comment.comment {
         Remark::Comment => {
             // A row is named by its id, or by its key when it has an id to take comments.
@@ -201,9 +245,9 @@ pub fn comment(
                      ORDER BY json_extract(row.value, '$.id') = ?1 DESC, put DESC, runner,
                        task DESC"
                 ),
-                &comment.on,
+                row,
                 comment.report.as_deref(),
-                &format!("the row {}", comment.on),
+                &format!("the row {row}"),
                 |row| Ok((row.get(0)?, (found(row)?, row.get::<_, String>(5)?))),
             )?;
             match found {
@@ -267,14 +311,27 @@ pub fn comment(
             (found, id.to_string())
         }
     };
+    let named = json!({ "comment": comment.comment, "on": on });
+    Some(sent(log, comment, found, by, named))
+}
+
+/// Sends `comment` to the runner of `found`, its report, once its revision and text pass, naming
+/// what it is on with the fields of `named`.
+fn sent(
+    log: impl FnOnce() -> Result<EventLog, String>,
+    comment: &Comment,
+    found: Found,
+    by: &str,
+    named: Value,
+) -> Result<Sent, Refused> {
     if let Some(expected) = comment
         .expected
         .filter(|expected| *expected != found.revision)
     {
-        return Some(Err(Refused::Stale(format!(
+        return Err(Refused::Stale(format!(
             "task {}'s report is at revision {}, not {expected}",
             found.task, found.revision
-        ))));
+        )));
     }
     let writes = matches!(comment.comment, Remark::Comment | Remark::Reply);
     if writes
@@ -283,13 +340,15 @@ pub fn comment(
             .as_deref()
             .is_none_or(|text| text.trim().is_empty())
     {
-        return Some(Err(Refused::Other("a comment needs a text".to_owned())));
+        return Err(Refused::Other("a comment needs a text".to_owned()));
     }
-    let data = json!({
-        "task": found.task, "comment": comment.comment, "on": on, "text": comment.text,
-        "expected": comment.expected, "by": by,
+    let mut data = json!({
+        "task": found.task, "text": comment.text, "expected": comment.expected, "by": by,
     });
-    Some(send(log, REPORT_COMMENTED, &found, data))
+    for (field, value) in named.as_object().into_iter().flatten() {
+        data[field] = value.clone();
+    }
+    send(log, REPORT_COMMENTED, &found, data)
 }
 
 /// Which report a write names.

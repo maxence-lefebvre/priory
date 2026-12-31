@@ -136,6 +136,56 @@ fn a_comment_from_a_view_only_machine_goes_to_the_runner_which_refuses_it_as_its
 }
 
 #[test]
+fn a_comment_on_a_number_from_a_view_only_machine_reaches_the_runner_through_its_checks() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("view-only-report-anchor");
+    let mut written = report(&ask, "Ship the cache today?");
+    written["sections"].as_array_mut().unwrap().push(json!({
+        "id": "numbers", "title": "Numbers", "kind": "stats",
+        "stats": [{ "label": "Orders", "value": 41 }]
+    }));
+    put(&a, &written);
+    viewed(&address, |report| report["revision"] == 1);
+    let anchor = [
+        "--anchor",
+        "stat",
+        "--section",
+        "numbers",
+        "--label",
+        "Orders",
+    ];
+    let comment = |task: &str| {
+        let mut args = vec!["report", "comment"];
+        args.extend(anchor);
+        args.extend(["--expected", "1", "Why?", "--task", task]);
+        args.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+
+    // As for a row, the approve step runs no agent, so the runner refuses what would wake it.
+    let (status, body) = post(
+        &address,
+        "/api/reports/comment",
+        json!({ "anchor": { "kind": "stat", "section": "numbers", "label": "Orders" },
+                "text": "Why?", "revision": 1, "report": "a:1" }),
+    );
+    let on_a = a.priory(&comment("1").iter().map(String::as_str).collect::<Vec<_>>());
+    let sent = laptop
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_FACTORY", laptop.dir.join("factory"))
+        .env("PRIORY_NOW", T0)
+        .args(comment("a:1"))
+        .output()
+        .unwrap();
+
+    let refused = stderr(&on_a);
+    assert!(
+        refused.starts_with("priory report comment: section numbers, number Orders: "),
+        "{refused}"
+    );
+    assert_eq!((status, &body["sent"]), (202, &json!("a")), "{body}");
+    assert_eq!(stderr(&sent), refused);
+}
+
+#[test]
 fn a_pick_from_a_view_only_machine_at_an_old_revision_is_refused_with_the_runners_error() {
     let (a, laptop, ask, address) = asked_on_a_viewed("view-only-report-conflict");
     put(&a, &report(&ask, "Ship the cache today?"));

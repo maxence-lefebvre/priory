@@ -246,6 +246,7 @@ fn picks_and_comments_move_the_counts_and_the_lists_revision() {
     let remark = |comment, on: &str, text: Option<&str>| Comment {
         comment,
         on: on.into(),
+        anchor: None,
         text: text.map(str::to_owned),
         expected: None,
         session: None,

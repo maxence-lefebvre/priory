@@ -676,3 +676,50 @@ pub(super) const SCHEMA_279: &str = concat!(
     "PRAGMA user_version = 279;
 "
 );
+
+// What finds the part of a report each comment thread is on, and its quote, by comment, and each
+// report's open threads on every part (docs/daemon/reports.md#comment-on-a-part). A release before
+// it keeps `report_heads.comments_open`, which counts the threads on rows only.
+macro_rules! open_threads {
+    () => {
+        "(SELECT count(*) FROM row_comments AS thread
+   WHERE thread.task = NEW.task AND thread.reply_to IS NULL AND NOT thread.resolved
+     AND (EXISTS (SELECT 1 FROM report_comment_anchors AS anchor WHERE anchor.comment = thread.id)
+       OR thread.row IN (SELECT json_extract(row.value, '$.id')
+         FROM json_each(NEW.report, '$.sections') AS section,
+           json_each(section.value, '$.rows') AS row)))"
+    };
+}
+
+pub(super) const SCHEMA_280: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_comment_anchors (
+  comment    INTEGER PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  section    TEXT,
+  key        TEXT,
+  quote      TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  occurrence INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS report_comment_counts (
+  task INTEGER PRIMARY KEY,
+  open INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_comment_counts (task, open) SELECT NEW.task, ",
+    open_threads!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET open = excluded.open;
+END;
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_comment_counts (task, open) SELECT NEW.task, ",
+    open_threads!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET open = excluded.open;
+END;
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_comment_counts WHERE task = OLD.task;
+END;
+PRAGMA user_version = 280;
+"
+);
