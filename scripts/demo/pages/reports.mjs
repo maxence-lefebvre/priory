@@ -1,6 +1,7 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/history?report=21", "/api/desk /api/reports /api/reports/21 /api/tasks"],
+  ["/reports", "/api/desk /api/reports /api/reports/21 /api/tasks"],
+  ["/reports/21", "/api/desk /api/reports /api/reports/21 /api/tasks"],
 ];
 
 const refused = { error: "refused by the check" };
@@ -11,7 +12,7 @@ const ROW = (key) => `[...document.querySelectorAll("#app .rrow")].find((row) =>
 
 export async function check({ hooked, page, evaluate, until, sleep, change, screen }) {
   await screen(1440, 900);
-  await hooked("offline, Reports reads what main read and offers no pick", "/history?report=21", READY, {}, async () => {
+  await hooked("offline, Reports reads what main read and offers no pick", "/reports/21", READY, {}, async () => {
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/reports", "/api/reports/21", "/api/tasks"]; reads.length = 0');
     change();
@@ -28,7 +29,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await until("reads.length", "a read after the move");
     await sleep(1500);
   };
-  await hooked("Reports keeps the search field and a comment draft, their focus and text, through a refresh", "/history?report=21", READY, {}, async () => {
+  await hooked("Reports keeps the search field and a comment draft, their focus and text, through a refresh", "/reports/21", READY, {}, async () => {
     await sleep(1500);
     await evaluate('document.querySelector("[aria-label=\\"Search this report\\"]").click()');
     await until('document.activeElement?.id === "report-query"', "the search field's focus");
@@ -47,7 +48,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await evaluate(CLICK("Cancel"));
     return search && draft ? true : { search, draft };
   });
-  await hooked("a pick waits out its Undo and Undo sends nothing; a refused pick says why under its row", "/history?report=21", READY, { reply: refused }, async () => {
+  await hooked("a pick waits out its Undo and Undo sends nothing; a refused pick says why under its row", "/reports/21", READY, { reply: refused }, async () => {
     await sleep(1500);
     await evaluate(`${ROW("ENG-250")}.querySelector(".rpick button:nth-child(2)").click()`);
     const waiting = await evaluate(`${ROW("ENG-250")}.querySelector(".rpending")?.innerText`);
@@ -60,7 +61,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     const sent = JSON.stringify(found.posts) === JSON.stringify([["/api/reports/pick", { pick: "demo_agree_eng-250", option: "Drop", revision: 2, report: "21" }]]);
     return waiting?.includes('Picking "Later"') && undone && sent && found.note === "Drop: Not sent: refused by the check." ? true : { waiting, undone, ...found };
   });
-  await hooked("Change reopens an agreed pick and Keep closes it; Next pick reaches the open one; Every report lists the older one, which opens", "/history?report=21", READY, {}, async () => {
+  await hooked("Change reopens an agreed pick and Keep closes it; Next pick reaches the open one; J opens the shelf's older report, and [ its earlier week", "/reports/21", READY, {}, async () => {
     await sleep(1500);
     await evaluate(CLICK("Change"));
     const reopened = await evaluate(`${ROW("ENG-252")}.querySelectorAll(".rpick button").length === 3`);
@@ -70,15 +71,23 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await sleep(800);
     const reached = await evaluate(`${ROW("ENG-250")}.querySelector(".rpick").contains(document.activeElement)`);
     const newest = await evaluate('document.querySelector("#app .rdate").textContent');
-    await evaluate('document.querySelector("[aria-label=\\"Every report\\"]").click()');
-    await until('location.search === "?kind=report" && document.querySelector("#app .hrow[data-href=\\"/history?report=20\\"] a")', "every report");
-    await evaluate('reads.length = 0; document.querySelector("#app .hrow[data-href=\\"/history?report=20\\"] a").click()');
-    await until(`document.querySelector("#app .rdate")?.textContent && document.querySelector("#app .rdate").textContent !== "${newest}"`, "the older report");
-    const older = await evaluate("reads.includes('/api/reports/20')");
-    return reopened && kept && reached && older ? true : { reopened, kept, reached, older };
+    await evaluate('reads.length = 0; document.activeElement.blur()');
+    const key = async (name, code) => {
+      await page("Input.dispatchKeyEvent", { type: "keyDown", key: name, code, text: name });
+      await page("Input.dispatchKeyEvent", { type: "keyUp", key: name, code });
+    };
+    await key("j", "KeyJ");
+    await until(`location.pathname === "/reports/20" && document.querySelector("#app .rdate")?.textContent !== "${newest}"`, "the older report");
+    const older = await evaluate("reads.includes('/api/reports/20') && document.querySelector('#app .srow[aria-current=page]')?.getAttribute('href') === '/reports/20'");
+    await key("[", "BracketLeft");
+    await until('location.pathname === "/reports/20" && new URLSearchParams(location.search).has("week")', "the earlier week");
+    const earlier = await evaluate('document.querySelectorAll("#app .wstrip li").length === 7 && Boolean(document.querySelector("#app .wstrip [data-step=later]"))');
+    return reopened && kept && reached && older && earlier ? true : { reopened, kept, reached, older, earlier };
   });
-  await hooked("a comment, a reply, a resolve and a reopen each send their verb", "/history?report=21", READY, { reply: refused }, async () => {
+  await hooked("a comment, a reply, a resolve and a reopen each send their verb", "/reports/21", READY, { reply: refused }, async () => {
     await sleep(1500);
+    // The row's thread folds behind its disclosure, with the row's Comment button after it.
+    await evaluate(`${ROW("ENG-250")}.querySelector("details.rthreads").open = true`);
     await evaluate(`[...${ROW("ENG-250")}.querySelectorAll("button")].find((each) => each.textContent === "Comment").click()`);
     await until('document.activeElement?.id === "report-draft"', "the comment field");
     await page("Input.insertText", { text: "hello" });

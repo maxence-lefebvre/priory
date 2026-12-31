@@ -77,9 +77,8 @@ option { background: var(--surface); color: var(--text); }
 .top { height: var(--top-bar); flex: none; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 var(--gutter); border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 2; }
 .top h1 { font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.3px; }
 .tabbar { flex: none; height: var(--tab-bar); background: var(--bar); border-top: 1px solid var(--line); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px 4px env(safe-area-inset-bottom); position: relative; z-index: 2; }
-.tabbar :is(a, .add) { height: 51px; border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 530 var(--type-tab) var(--font-ui); color: var(--text-2); position: relative; }
+.tabbar a { height: 51px; border-radius: var(--radius-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font: 530 var(--type-tab) var(--font-ui); color: var(--text-2); position: relative; }
 .tabbar a[aria-current="page"] { color: var(--action-text); }
-.tabbar .add { color: var(--text); }
 .badge { min-width: 18px; height: 18px; padding: 0 3px; color: var(--count); font: 500 11px/18px var(--font-mono); font-variant-numeric: tabular-nums; text-align: center; }
 .tabbar .badge, .wtop .places .badge { min-width: 0; height: auto; padding: 0 4px; border-radius: var(--radius-sm); background: var(--badge); color: var(--on-badge); font: 600 12px/18px var(--font-ui); }
 .tabbar .badge { position: absolute; top: 1px; left: calc(50% + 6px); line-height: 16px; padding: 0 3px; }
@@ -741,14 +740,16 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .wtop .add { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px 0 10px; margin-left: 6px; border-radius: var(--radius-md); background: var(--action); color: var(--on-action); font: 560 var(--type-small) var(--font-ui); white-space: nowrap; }
 .wtop .iconbtn { color: var(--text-2); }
 .wtop .iconbtn[aria-current="page"] { background: var(--action-soft); color: var(--action-text); }
-@media (max-width: 1100px) { .wtop .places a .ico { display: none; } .wtop .srchbtn kbd { display: none; } }
-/* With the plan usage meters, Search and Add give up their words sooner, so the bar stays one line in every theme. */
+/* Five places, Search and Add stay one line in every theme: the places drop their icons, Search its
+   key, then its words, and Add its word. While the plan usage meters show, each step comes sooner. */
 .wtop .srchbtn { flex: none; white-space: nowrap; }
-@media (max-width: 1359px) { .wtop .places:has(~ .usage) a .ico, .wtop:has(.usage) .srchbtn kbd { display: none; } }
+@media (max-width: 1239px) { .wtop .places a .ico { display: none; } .wtop .srchbtn kbd { display: none; } }
+@media (max-width: 1479px) { .wtop .places:has(~ .usage) a .ico, .wtop:has(.usage) .srchbtn kbd { display: none; } }
 @media (max-width: 1279px) { .wtop:has(.usage) .srchbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop:has(.usage) .srchbtn { width: var(--control); padding: 0; justify-content: center; box-shadow: none; background: none; } }
-@media (max-width: 1100px) { .wtop:has(.usage) .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop:has(.usage) .add { width: var(--control); padding: 0; justify-content: center; } }
-@media (max-width: 760px) { .wtop .add { display: none; } }
-@media (max-width: 930px) { .wtop { padding-left: 16px; } .brand { font-size: 19px; } .wtop .srchbtn kbd { display: none; } .wtop .srchbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop .srchbtn { width: var(--control); padding: 0; justify-content: center; box-shadow: none; background: none; } .wtop .places a { padding: 0 7px; } }
+@media (max-width: 1199px) { .wtop:has(.usage) .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop:has(.usage) .add { width: var(--control); padding: 0; justify-content: center; } }
+@media (max-width: 1099px) { .wtop:has(.usage) { padding-left: 16px; } .wtop .places:has(~ .usage) { margin-left: 12px; gap: 2px; } .wtop .places:has(~ .usage) a { padding: 0 7px; } }
+@media (max-width: 1023px) { .wtop { padding-left: 16px; } .brand { font-size: 19px; } .wtop .srchbtn kbd { display: none; } .wtop .srchbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop .srchbtn { width: var(--control); padding: 0; justify-content: center; box-shadow: none; background: none; } .wtop .places { margin-left: 12px; gap: 2px; } .wtop .places a { padding: 0 7px; } }
+@media (max-width: 860px) { .wtop .add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } .wtop .add { width: var(--control); padding: 0; justify-content: center; } }
 /* Below 1280 px the drawer gives up width so the list keeps room for its questions. */
 .wide { --gutter: 20px; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) min(var(--drawer), 50vw); }
 .medium { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); }
@@ -1014,7 +1015,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbar .iconbtn { color: var(--text-2); }
 .rbar .iconbtn[aria-disabled="true"] { color: var(--text-3); opacity: 0.5; }
 .rbar .iconbtn[aria-pressed="true"] { background: var(--action-soft); color: var(--action-text); }
-.rdate { min-width: 56px; text-align: center; font: 600 var(--type-small) var(--font-ui); font-variant-numeric: tabular-nums; }
+.rdate { padding-right: 8px; font: 600 var(--type-small) var(--font-ui); font-variant-numeric: tabular-nums; }
 .rbar .btn { margin-right: 4px; }
 .rsearch { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
 .rsearch input { flex: 1; min-width: 0; height: var(--control); padding: 0 12px; font: 400 16px/1 var(--font-ui); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-md); }
@@ -1077,7 +1078,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
   .rrow > .rpick { grid-column: 2; grid-row: 1 / span 2; justify-self: end; align-self: start; }
   .rrow > .rpick + .rpending { grid-column: 2; justify-self: end; }
 }
-@media (min-width: 1024px) {
+/* Beside the shelf, the reader takes the sections' column once it has the room for it. */
+@container (min-width: 720px) {
   .rbody { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: start; }
   .report .rbody .jump { flex-direction: column; top: 0; border: 0; border-right: 1px solid var(--line); padding: 8px 12px; overflow: visible; }
   .report .rbody .jump a { justify-content: space-between; border-radius: var(--radius-md); }
@@ -1086,6 +1088,39 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
   .rpick { gap: 8px; }
   .rpick button { min-height: var(--control); }
 }
+
+/* Reports (DESIGN.md, Reports): the shelf beside the reader, from 600 px. */
+.reports { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(272px, 30vw, 368px) minmax(0, 1fr); }
+.reports > .list { min-width: 0; }
+.rread { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.wstrip { flex: none; padding: 4px 8px 8px; border-bottom: 1px solid var(--line); }
+.wstrip nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.wstrip ol { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+/* A shelf narrower than at 1280 px puts the week's arrows above its days, so each day keeps its width. */
+@media (min-width: 600px) and (max-width: 1279px) {
+  .wstrip nav { grid-template-columns: auto 1fr auto; }
+  .wstrip nav > :first-child { grid-area: 1 / 1; }
+  .wstrip nav > :last-child { grid-area: 1 / 3; }
+  .wstrip ol { grid-area: 2 / 1 / 3 / 4; }
+}
+.wstrip li a { display: grid; justify-items: center; gap: 1px; padding: 5px 0 4px; border-radius: var(--radius-md); color: var(--text); }
+.wstrip li a:hover { background: var(--raised); }
+.wstrip .wd { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.wstrip b { font: 650 17px/22px var(--font-ui); }
+.wstrip .cnt { min-height: 14px; font: 400 12px/14px var(--font-ui); color: var(--text-3); }
+.wstrip a.today b { color: var(--action-text); }
+.wstrip li a[aria-current="date"] { background: var(--emph); }
+.wstrip li a[aria-current="date"] :is(.wd, b, .cnt) { color: var(--on-emph); }
+.wstrip .iconbtn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; background: none; }
+.wstrip .wall { display: inline-block; margin: 6px 0 0 calc(var(--control) + 4px); font: 500 var(--type-small) var(--font-ui); color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; }
+.srow { display: grid; gap: 3px; padding: 11px var(--gutter); border-top: 1px solid var(--line); color: var(--text); }
+.srow:hover { background: var(--raised); }
+.srow[aria-current="page"] { background: var(--action-soft); box-shadow: inset 0 0 0 1px var(--action); }
+.sl1 { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.sl1 b { flex: 1; min-width: 0; font: 600 var(--type-body) var(--font-ui); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sl1 time { flex: none; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sl2 { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sl3 { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
 
 /* Flows */
 .fkey { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-2) var(--space-4); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }

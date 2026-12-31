@@ -50,10 +50,10 @@ test("the head says since when, counts what landed, and the foot says what anoth
   assert.match(html, /<p class="note hfoot">Another runner&#x27;s answers, failures and posted notes stay on that runner/);
 });
 
-test("with no older page to load, a report older than every row still joins its group", (t) => {
+test("a report has a place of its own and no row in the feed", (t) => {
   const html = draw(t, { reports: [{ task: 21, date: "2026-12-25", greeting: "Good morning", put: ago(90), runner: null }] });
-  assert.match(html, /<h2 class="gh">Reports and journals<span class="count">1<\/span><\/h2><div class="row hrow" data-href="\/history\?report=21">/);
-  assert.ok(!html.includes(">Earlier<"));
+  assert.ok(!html.includes("Good morning"));
+  assert.ok(!html.includes("report"), "no row, filter or link names a report");
 });
 
 test("an older page's rows go under the groups, with a button for the next", (t) => {
@@ -65,7 +65,7 @@ test("an older page's rows go under the groups, with a button for the next", (t)
 });
 
 test("nothing since the visit says what shows here; a read not answered yet draws nothing for 300 ms", (t) => {
-  assert.match(draw(t, { pages: [page([])] }), /<p class="empty">Nothing happened for you since \d\d:\d\d[^.]*\. Merges, answers made for you, failures, reports and journal entries show here\.<\/p>/);
+  assert.match(draw(t, { pages: [page([])] }), /<p class="empty">Nothing happened for you since \d\d:\d\d[^.]*\. Merges, answers made for you, failures, notes and journal entries show here\.<\/p>/);
   assert.match(draw(t, { pages: null }), /<div class="scroll"><div class="hbody"><div class="hfeed"><header class="hhead"><div><h2>Since I looked<\/h2><\/div><div class="seg" role="radiogroup" aria-label="Count from">.*<\/header><\/div><\/div><\/div><\/div>$/, "the head, then nothing for 300 ms");
 });
 
@@ -102,8 +102,6 @@ test("each filter lives in the address and marks its chip, and a lens opens the 
   assert.deepEqual(chips("/history?kind=snoozed"), ["/history?kind=snoozed"]);
   assert.deepEqual([tab("/history"), tab("/history?kind=asks"), tab("/history?lens=costs"), tab("/history?lens=attention")], ["Feed", "Feed", "Costs", "Costs"]);
   assert.deepEqual(chips("/history?lens=attention"), [], "Costs has no filter chips");
-  assert.match(draw(t, { href: "/history?kind=report", reports: [{ task: 21, date: "2026-12-25", greeting: "Good morning", put: ago(60), runner: "laptop" }] }), /<div class="row hrow" data-href="\/history\?report=21"><svg class="ico s15".*<a href="\/history\?report=21">Good morning<\/a>.*<span>on laptop<\/span>/);
-  assert.match(draw(t, { href: "/history?report=21" }), /<h1>Report<\/h1>/);
 });
 
 test("the Asks filter lists every ask by section, and its facets in the address narrow them", (t) => {

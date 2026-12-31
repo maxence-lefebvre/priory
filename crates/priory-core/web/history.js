@@ -3,15 +3,15 @@ import { taskHref } from "./tasks.js";
 import { clock, date } from "./times.js";
 import { plural } from "./desk.js";
 
-const KINDS = ["report", "answered", "snoozed", "asks", "ended", "unrouted"];
+const KINDS = ["answered", "snoozed", "asks", "ended", "unrouted"];
 const LENSES = ["costs", "attention"];
 export const RANGES = ["looked", "today", "week"];
 
-/** What `/history?...` shows: a filter, the Costs tab as `lens`, a report, the range the feed counts from, and the machine Costs reads. */
+/** What `/history?...` shows: a filter, the Costs tab as `lens`, the range the feed counts from, and the machine Costs reads. */
 export function historyAt(search) {
   const query = new URLSearchParams(search);
   const pick = (name, list) => (list.includes(query.get(name)) ? query.get(name) : null);
-  return { kind: pick("kind", KINDS), lens: pick("lens", LENSES), report: query.get("report") || null, range: pick("range", RANGES) ?? "looked", machine: query.get("machine") || null };
+  return { kind: pick("kind", KINDS), lens: pick("lens", LENSES), range: pick("range", RANGES) ?? "looked", machine: query.get("machine") || null };
 }
 
 /**
@@ -27,16 +27,11 @@ export function sinceOf(range, now) {
 }
 
 const ANSWERS = ["autopilot", "auto", "lead"];
-const GROUPS = [["failed", "Went wrong"], ["answers", "Answered for you"], ["merge", "Landed"], ["notes", "Reports and journals"]];
+const GROUPS = [["failed", "Went wrong"], ["answers", "Answered for you"], ["merge", "Landed"], ["notes", "Notes and journals"]];
 const groupOf = (item) => (ANSWERS.includes(item.kind) ? "answers" : ["failed", "merge"].includes(item.kind) ? item.kind : "notes");
 
 /** Who answered for the person, as the double chevron names it. */
 const answerer = (item) => ({ autopilot: "autopilot", auto: "its auto level" }[item.kind] ?? "a lead");
-
-/** One feed item of each report `/api/reports` lists, written at or after `since`. */
-export const reportItems = (reports, since) => (reports ?? [])
-  .filter((report) => !since || Date.parse(report.put) >= Date.parse(since))
-  .map((report) => ({ kind: "dossier", at: report.put, line: report.greeting, date: report.date, task: report.task, key: report.key, runner: report.runner }));
 
 /** An item's identity, which stays the same from one read to the next. */
 export const itemKey = (item) => `${item.kind} ${item.ask ?? item.report ?? item.entry ?? item.pull_request ?? item.task} ${item.kind === "failed" ? "" : item.at}`;
@@ -104,7 +99,6 @@ export function rowOf(item) {
   switch (item.kind) {
     case "failed": return { mark: "stopped", label: "Failed", title: item.line, parts: [item.times > 1 ? `failed ${item.times} times` : "failed"], href: task };
     case "merge": return { mark: "done", label: "Merged", title: item.line, parts: on(item), href: task };
-    case "dossier": return { icon: "reports", title: item.line, parts: [item.date, ...on(item)].filter(Boolean), href: `/history?report=${encodeURIComponent(item.task)}` };
     case "report": return { icon: "message-text", title: item.line, parts: [item.read ? "read" : "unread"], href: task };
     case "journal": return { icon: "journal", title: item.line, parts: [item.trigger], href: `/journals/${encodeURIComponent(item.trigger)}#entry-${encodeURIComponent(item.entry)}` };
     default: return { mark: "auto", label: `Answered by ${answerer(item)}`, title: item.line, parts: [`Answered “${item.answer}” by ${answerer(item)}`, item.why].filter(Boolean), href: `/asks/${item.ask}` };

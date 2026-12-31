@@ -1,12 +1,12 @@
 // History (DESIGN.md, History): two tabs. Feed says what happened since the person was last here,
-// with the filters that took the Reports list, the Asks list, Unrouted events and the Changed view.
+// with the filters that took the Asks list, Unrouted events and the Changed view.
 // Costs says what it cost. Machine coverage sits beside both.
 import { memo, useEffect } from "react";
 import { askGroups } from "../asks.js";
 import { money } from "../costs.js";
 import { asked } from "../data.js";
 import { pathOf, searchOf, where } from "../frame.js";
-import { RANGES, feed, groupNote, hiddenFailures, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "../history.js";
+import { RANGES, feed, groupNote, hiddenFailures, historyAt, itemKey, rowOf, sinceOf, sinceWords, tally } from "../history.js";
 import { go, replace } from "../router.js";
 import { failureWords } from "../session.js";
 import { filtered, taskViews } from "../tasks.js";
@@ -19,17 +19,16 @@ import { Segmented } from "../components/Segmented.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, Key } from "../components/Turn.jsx";
-import { useAsks, useDesk, useReports, useStore, useTasks } from "../hooks/useData.js";
+import { useAsks, useDesk, useStore, useTasks } from "../hooks/useData.js";
 import { useHistory } from "../hooks/useHistory.js";
 import { useOlder } from "../hooks/useOlder.js";
 import { useMinute, useWidth } from "../hooks/useScreen.js";
 import { AskRow, facetsOf } from "./Asks.jsx";
 import { CostsTab, Coverage } from "./Costs.jsx";
 import { UnroutedRows } from "./Inbox.jsx";
-import { ReportDetail } from "./Reports.jsx";
 import { usePlace } from "./place.js";
 
-const FILTERS = [[null, "All"], ["report", "Reports"], ["answered", "Answered"], ["snoozed", "Snoozed"], ["asks", "Asks"], ["ended", "Ended"], ["unrouted", "Unrouted"]];
+const FILTERS = [[null, "All"], ["answered", "Answered"], ["snoozed", "Snoozed"], ["asks", "Asks"], ["ended", "Ended"], ["unrouted", "Unrouted"]];
 const TABS = [["feed", "Feed", "tasks"], ["costs", "Costs", "costs"]];
 const SPANS = [["looked", "Since I looked"], ["today", "Today"], ["week", "This week"]];
 const rangeHref = (range) => (range === "looked" ? "/history" : `/history?range=${range}`);
@@ -39,13 +38,13 @@ const EMPTY = {
   asks: "No asks yet. Agents ask here when they need you.",
   ended: "No task ended in the last 7 days. A task shows here once it is done, failed or dropped.",
 };
-const FOOT = "Another runner's answers, failures and posted notes stay on that runner: only its merges, reports and journal entries reach here.";
+const FOOT = "Another runner's answers, failures and posted notes stay on that runner: only its merges and journal entries reach here.";
 
 /** The 1, 2 and 3 keys pick the feed's range. */
 export function historyKey(event) {
   const range = RANGES[["1", "2", "3"].indexOf(event.key)];
-  const { kind, lens, report } = historyAt(location.search);
-  if (!range || where(location.pathname).here !== "history" || kind || lens || report) return false;
+  const { kind, lens } = historyAt(location.search);
+  if (!range || where(location.pathname).here !== "history" || kind || lens) return false;
   replace(rangeHref(range));
   return true;
 }
@@ -84,35 +83,23 @@ const Feed = memo(function Feed({ range, wide, compact }) {
   const now = useMinute() * 60000;
   const since = sinceOf(range, now);
   const read = useHistory(since);
-  const reports = useReports().data;
   if (!read.data) return <div className="hfeed"><Head range={range} /><PageState what="the history" error={read.error} onRetry={() => read.refetch()} /></div>;
   const [first] = read.data.pages;
-  const items = new Map(read.data.pages.flatMap((page) => page.items).map((item) => [itemKey(item), item]));
-  const loaded = [...items.values()];
+  const loaded = [...new Map(read.data.pages.flatMap((page) => page.items).map((item) => [itemKey(item), item])).values()];
   const oldest = (list) => list.map((item) => item.at).sort().at(0);
   if (!read.isPlaceholderData && read.data.pages.length > 1 && !bounds.has(since)) bounds.set(since, oldest(first.items));
-  // A report older than the rows loaded waits for its page, so it never lands above a row read already.
-  const from = read.hasNextPage ? oldest(loaded) : first.since;
-  for (const item of reportItems(reports, from)) items.set(itemKey(item), item);
-  const { groups, older } = feed([...items.values()], bounds.get(since), first.failures);
+  const { groups, older } = feed(loaded, bounds.get(since), first.failures);
   const words = sinceWords(first.since, now);
   const head = <Head range={range} words={words} counts={[...tally(loaded, read.hasNextPage, first.failed), [money(first.spend?.usd), "spent"]]} />;
   const rows = groups.length || older.length
     ? <>{groups.map((group) => <section key={group.id}><GroupHeader title={group.title} count={groupNote(group, read.hasNextPage, first.failed)} />{group.items.map((item) => <FeedRow key={itemKey(item)} item={item} />)}{hiddenFailures(group, first.failed) ? <p className="note hfoot">{hiddenFailures(group, first.failed)}</p> : null}</section>)}
       {older.length ? <section><GroupHeader title="Earlier" count={older.length} />{older.map((item) => <FeedRow key={itemKey(item)} item={item} />)}</section> : null}</>
-    : <p className="empty">{`Nothing happened for you ${words.title.toLowerCase()}. Merges, answers made for you, failures, reports and journal entries show here.`}</p>;
+    : <p className="empty">{`Nothing happened for you ${words.title.toLowerCase()}. Merges, answers made for you, failures, notes and journal entries show here.`}</p>;
   const more = read.isFetchingNextPage ? <p className="empty" role="status">Loading older entries…</p>
     : read.hasNextPage ? <button type="button" className="btn secondary hmore" onClick={() => read.fetchNextPage()}>Show older entries</button> : null;
   const failed = read.error ? <p className="note warn" role="alert"><Icon name="circle-x" size="s15" /><span>{`Could not read the history again: ${failureWords(read.error)}. This is its last read.`}</span><button type="button" className="ghost" onClick={() => read.refetch()}>Retry</button></p> : null;
   if (wide) return <div className="hgrid"><div className="hfeed">{failed}{head}{rows}{more}</div><aside className="haside" aria-label="Machine coverage"><Coverage feed foot={FOOT} /></aside></div>;
   return <div className="hfeed"><Coverage feed compact={compact} />{failed}{head}{rows}{more}<p className="note hfoot">{FOOT}</p></div>;
-});
-
-const ReportList = memo(function ReportList() {
-  const { data, error } = useReports();
-  if (!data) return <PageState what="the reports" error={error} />;
-  if (!data.length) return <p className="empty">No report yet. A workflow writes one with the <code>report</code> tool or <code>priory report put</code>.</p>;
-  return reportItems(data, null).map((item) => <FeedRow key={itemKey(item)} item={item} />);
 });
 
 const SECTIONS = [["open", "Open"], ["snoozed", "Snoozed"], ["today", "Answered today"], ["earlier", "Answered earlier"], ["withdrawn", "Withdrawn"]];
@@ -173,16 +160,14 @@ export const History = memo(function History({ opens = null }) {
   const { size, href } = usePlace();
   const own = where(pathOf(href)).here === "history";
   const at = historyAt(own ? searchOf(href) : opens ? `?kind=${opens}` : "");
-  const { kind, lens, report, range, machine } = at;
+  const { kind, lens, range, machine } = at;
   const [measured, wide] = useWidth(SIDE, size === "wide");
   // Leaving History drops the rows' pins, so the next visit draws its pages in their groups.
   useEffect(() => () => bounds.clear(), []);
-  if (report) return <ReportDetail id={report} />;
   const compact = size === "compact";
   let body = <Feed range={range} wide={wide} compact={compact} />;
   if (lens) body = <CostsTab machine={machine} wide={wide} compact={compact} attention={lens === "attention"} />;
   else if (kind === "unrouted") body = <UnroutedRows record />;
-  else if (kind === "report") body = <ReportList />;
   else if (kind === "ended") body = <Ended />;
   else if (kind) body = <AskList kind={kind} href={href} />;
   const tabs = <Tabs costs={Boolean(lens)} />;
