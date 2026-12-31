@@ -1,5 +1,8 @@
 use super::*;
 
+mod fixtures;
+mod phases;
+
 fn added(new_start: usize, lines: &[&str]) -> diff::Hunk {
     diff::Hunk {
         old_start: 3,
@@ -74,9 +77,23 @@ fn miner(repo: &Repo) -> Miner {
         repo: repo.repo.clone(),
         work: repo.dir.join("state/work"),
         target: repo.dir.join("state/target"),
-        timeout: Duration::from_secs(240),
+        state: repo.dir.join("state"),
+        began: Instant::now(),
+        limit: Duration::from_secs(240),
+        tries: 3,
         runs: 1,
         stop: Arc::new(AtomicBool::new(false)),
+        worked: AtomicBool::new(false),
+        held: Default::default(),
+    }
+}
+
+/// The verdict of a run that settled the commit.
+fn settled(mined: Result<Mined, String>) -> Result<Found, String> {
+    match mined.unwrap() {
+        Mined::Case { found, .. } => Ok(found),
+        Mined::Not { why, .. } => Err(why),
+        again => panic!("not settled: {again:?}"),
     }
 }
 
@@ -127,16 +144,13 @@ fn the_miners_own_worktree_loses_the_files_git_ignores_between_commits() {
     let third = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change a");
     let miner = miner(&repo);
     assert_eq!(
-        miner.mine(&second).unwrap(),
+        settled(miner.mine(&second)),
         Err("adds no Rust test".to_owned())
     );
     fs::create_dir_all(miner.work.join("junk")).unwrap();
     fs::write(miner.work.join("junk/left"), "by a test\n").unwrap();
 
-    assert_eq!(
-        miner.mine(&third).unwrap(),
-        Err("adds no Rust test".to_owned())
-    );
+    miner.checkout(&third, &BTreeSet::new()).unwrap();
 
     assert!(!miner.work.join("junk").exists());
 }
@@ -180,7 +194,7 @@ fn the_miner_runs_no_hook_of_the_repository() {
     let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
 
     assert_eq!(
-        miner(&repo).mine(&second).unwrap(),
+        settled(miner(&repo).mine(&second)),
         Err("adds no Rust test".to_owned())
     );
 
@@ -266,8 +280,8 @@ fn a_symlink_of_the_parent_is_never_written_through() {
         "Test in a real folder",
     );
 
-    let through_file = miner(&repo).mine(&file).unwrap();
-    let through_folder = miner(&other).mine(&linked).unwrap();
+    let through_file = settled(miner(&repo).mine(&file));
+    let through_folder = settled(miner(&other).mine(&linked));
 
     assert_eq!(fs::read_to_string(&outside).unwrap(), "// outside\n");
     assert_eq!(through_file, Err("passes on the parent".to_owned()));
@@ -314,10 +328,10 @@ fn a_test_that_needs_a_new_fixture_is_a_case_only_with_the_fixture() {
     let miner = miner(&repo);
 
     assert_eq!(
-        miner.mine(&only).unwrap(),
+        settled(miner.mine(&only)),
         Err("passes on the parent".to_owned())
     );
-    let found = miner.mine(&changed).unwrap().unwrap();
+    let found = settled(miner.mine(&changed)).unwrap();
     assert_eq!(found.kind, "fails");
     let patch = String::from_utf8_lossy(&found.patch);
     assert!(patch.contains("b/tests/two.txt"), "{patch}");
@@ -389,7 +403,11 @@ fn git_and_cargo_take_no_repository_from_the_environment() {
         names: vec!["a".to_owned()],
     };
 
-    for command in [crate::runtime::git(&repo.repo), miner(&repo).cargo(&target)] {
+    for command in [
+        crate::runtime::git(&repo.repo),
+        crate::runtime::gh(),
+        miner(&repo).cargo("commit", &target, false),
+    ] {
         let removed = removed(&command);
         for name in [
             "GIT_DIR",
@@ -446,7 +464,7 @@ fn a_fixture_reaches_the_patch_with_its_mode_its_link_and_its_bytes() {
         ],
     );
 
-    let found = miner(&repo).mine(&commit).unwrap().unwrap();
+    let found = settled(miner(&repo).mine(&commit)).unwrap();
 
     fs::write(repo.dir.join("hidden.patch"), &found.patch).unwrap();
     run_git(
@@ -464,28 +482,6 @@ fn a_fixture_reaches_the_patch_with_its_mode_its_link_and_its_bytes() {
     assert_eq!(
         left, "",
         "the patch leaves these tests files unlike the commit"
-    );
-}
-
-#[test]
-fn a_fixture_outside_a_tests_folder_is_its_own_reason() {
-    let repo = repo("fixture-outside");
-    start(&repo);
-    let two = "pub fn one() -> u32 {\n    2\n}\n";
-    let test = "#[test]\nfn one_is_two() {\n    assert_eq!(tiny::one(), 2);\n}\n";
-    let commit = commit(
-        &repo.repo,
-        &[
-            ("src/lib.rs", Some(two)),
-            ("tests/two.rs", Some(test)),
-            ("examples/n.txt", Some("2\n")),
-        ],
-        "Make one two, with an example",
-    );
-
-    assert_eq!(
-        miner(&repo).mine(&commit).unwrap(),
-        Err(OUTSIDE_TESTS.to_owned())
     );
 }
 
@@ -571,7 +567,96 @@ fn a_test_moved_in_the_root_package_only_moves_tests() {
     );
 
     assert_eq!(
-        miner(&repo).mine(&moved).unwrap(),
+        settled(miner(&repo).mine(&moved)),
         Err("only moves tests".to_owned())
+    );
+}
+
+#[test]
+fn a_bank_inside_the_worktree_or_the_target_is_refused() {
+    let repo = repo("bank-in-work");
+    let miner = miner(&repo);
+
+    for bank in [miner.work.join("bank"), miner.target.join("bank")] {
+        let refused = state(
+            &repo.dir.join("state"),
+            &bank,
+            &[&miner.work, &miner.target],
+        );
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.contains("keep it outside the miner's worktree")),
+            "{bank:?}: {refused:?}"
+        );
+    }
+}
+
+#[test]
+fn a_removed_worktree_folder_is_made_again() {
+    let repo = repo("removed-work");
+    commit(&repo.repo, &[("a.txt", Some("one\n"))], "Start");
+    let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
+    let miner = miner(&repo);
+    miner.checkout(&second, &BTreeSet::new()).unwrap();
+    fs::remove_dir_all(&miner.work).unwrap();
+
+    miner.checkout(&second, &BTreeSet::new()).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(miner.work.join("a.txt")).unwrap(),
+        "two\n"
+    );
+}
+
+#[test]
+fn a_worktree_at_its_commit_keeps_the_miners_own_files_and_loses_the_others() {
+    let repo = repo("kept");
+    commit(&repo.repo, &[("a.txt", Some("one\n"))], "Start");
+    let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
+    let miner = miner(&repo);
+    let own: BTreeSet<String> = ["Cargo.lock".to_owned()].into();
+    miner.checkout(&second, &own).unwrap();
+    fs::write(miner.work.join("Cargo.lock"), "built\n").unwrap();
+
+    miner.checkout(&second, &own).unwrap();
+    let kept = miner.work.join("Cargo.lock").exists();
+    fs::write(miner.work.join("junk.txt"), "left\n").unwrap();
+    miner.checkout(&second, &own).unwrap();
+
+    assert!(kept);
+    assert!(!miner.work.join("junk.txt").exists());
+    assert!(!miner.work.join("Cargo.lock").exists());
+}
+
+#[test]
+fn a_second_miner_on_the_same_state_or_worktree_is_refused() {
+    let repo = repo("locks");
+    commit(&repo.repo, &[("a.txt", Some("one\n"))], "Start");
+    let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
+    let first = miner(&repo);
+    assert_eq!(
+        settled(first.mine(&second)),
+        Err("adds no Rust test".to_owned())
+    );
+    let same_state = miner(&repo);
+    let same_work = Miner {
+        state: repo.dir.join("other-state"),
+        ..miner(&repo)
+    };
+
+    let refused = [same_state.mine(&second), same_work.mine(&second)];
+
+    assert!(
+        refused[0]
+            .as_ref()
+            .is_err_and(|error| error.contains("uses this state folder")),
+        "{refused:?}"
+    );
+    assert!(
+        refused[1]
+            .as_ref()
+            .is_err_and(|error| error.contains("uses this worktree")),
+        "{refused:?}"
     );
 }

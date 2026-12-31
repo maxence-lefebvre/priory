@@ -33,6 +33,9 @@ pub fn git(dir: &Path) -> Command {
 /// names, are a run's own on the daemon's socket, as with [`git`].
 pub fn gh() -> Command {
     let mut command = Command::new("gh");
+    for name in ANOTHER_REPOSITORY {
+        command.env_remove(name);
+    }
     command.env(crate::peer::COMMAND, "gh");
     command
 }

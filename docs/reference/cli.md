@@ -1529,12 +1529,12 @@ See [Benchmark cases](../daemon/bench.md).
 
 ### `priory cases`
 
-- `priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]`
+- `priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--tries N] [--sealed DIR] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]`
 - `priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]`
 
 Mines cases from a repository's past commits, and seals a share of them.
 
-`mine` tries each commit that is not a merge or a release, newest first. A commit whose added Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and prints how many it tried, the valid cases by kind and the others by reason. A signal stops it, with cargo and the tests cargo runs.
+`mine` tries each commit that is not a merge or a release, newest first. A commit whose added Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it makes and the cargo target, outside the case bank and every git checkout. It builds and tests in four phases: the commit, then the parent with the hidden files, each in its own target folder. Each run works for `--minutes` and resumes the phases an earlier run left. It skips the commits already logged and the cases in `--sealed`, and prints how many it tried, the valid cases by kind and the others by reason. It exits 75 when a commit is left to try again: run it again, as with `priory memory acquire`. A signal stops it, with cargo and the tests cargo runs.
 
 `seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default, from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree. It makes the salt FILE with mode 600 when it is missing, refuses a salt inside the bank or a git work tree, and makes no new salt once DIR holds a sealed case. Seal a bank before you commit it.
 
@@ -1544,14 +1544,15 @@ Mines cases from a repository's past commits, and seals a share of them.
 | `--state DIR` | Where the log, the worktree and the target go, outside the bank |
 | `--commit REV` | A commit to try, instead of the history |
 | `--since REV` | Try only the commits after REV |
-| `--stop-at N` | Stop once DIR holds N valid cases |
-| `--minutes N` | How long one cargo test may run, 20 by default |
+| `--stop-at N` | Stop once DIR and the `--sealed` folder hold N cases |
+| `--minutes N` | How long one run works, 9 by default, so it ends inside a 10 minute memory grant |
+| `--tries N` | The tries a commit gets before a timeout or a fault is its verdict, 3 by default |
 | `--work DIR` | A new folder for the worktree to build in, STATE/work by default |
 | `--target DIR` | The cargo target folder, STATE/target by default |
 | `--workflow NAME` | The workflow a case names, implement by default |
 | `--ends-at STEP` | The step a replay ends at, open-pr by default |
 | `--repo OWNER/NAME` | The repository a case names |
-| `--sealed DIR` | Where the sealed cases go |
+| `--sealed DIR` | Where the sealed cases go. `mine` skips the commits whose case is there |
 | `--salt FILE` | The salt of the hash |
 | `--share FRACTION` | The share of cases to seal, 0.3 by default |
 

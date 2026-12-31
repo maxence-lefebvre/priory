@@ -486,9 +486,7 @@ fn io(path: &Path) -> impl Fn(std::io::Error) -> String + '_ {
 
 /// Runs git in `dir` and returns what it printed, trimmed.
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+    let output = priory_runtime::runtime::git(dir)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -516,9 +514,7 @@ impl Drop for Scratch {
 /// Writes the files of `commit` of the repository `top` into the new folder `into`.
 fn export(top: &Path, commit: &str, into: &Path) -> Result<(), String> {
     fs::create_dir_all(into).map_err(io(into))?;
-    let mut archive = Command::new("git")
-        .arg("-C")
-        .arg(top)
+    let mut archive = priory_runtime::runtime::git(top)
         .args(["archive", "--format=tar", commit])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

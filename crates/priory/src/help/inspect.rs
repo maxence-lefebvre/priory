@@ -296,7 +296,7 @@ compares two commits of the factory on a benchmark."#,
         verb: "cases",
         summary: "Mines cases from a repository's past commits, and seals a share of them",
         usage: &[
-            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
+            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--tries N] [--sealed DIR] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
             "priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]",
         ],
         about: r#"Mines cases from a repository's past commits, and seals a share of them.
@@ -306,9 +306,12 @@ Rust tests pass 3 times at the commit, and fail or do not compile on its parent 
 tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they
 read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It
 logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it
-makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and
-prints how many it tried, the valid cases by kind and the others by reason. A signal stops it,
-with cargo and the tests cargo runs.
+makes and the cargo target, outside the case bank and every git checkout. It builds and tests in
+four phases: the commit, then the parent with the hidden files, each in its own target folder.
+Each run works for `--minutes` and resumes the phases an earlier run left. It skips the commits
+already logged and the cases in `--sealed`, and prints how many it tried, the valid cases by kind
+and the others by reason. It exits 75 when a commit is left to try again: run it again, as with
+`priory memory acquire`. A signal stops it, with cargo and the tests cargo runs.
 
 `seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
 from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree.
@@ -324,10 +327,17 @@ it."#,
             ),
             ("--commit REV", "a commit to try, instead of the history"),
             ("--since REV", "try only the commits after REV"),
-            ("--stop-at N", "stop once DIR holds N valid cases"),
+            (
+                "--stop-at N",
+                "stop once DIR and the `--sealed` folder hold N cases",
+            ),
             (
                 "--minutes N",
-                "how long one cargo test may run, 20 by default",
+                "how long one run works, 9 by default, so it ends inside a 10 minute memory grant",
+            ),
+            (
+                "--tries N",
+                "the tries a commit gets before a timeout or a fault is its verdict, 3 by default",
             ),
             (
                 "--work DIR",
@@ -346,7 +356,10 @@ it."#,
                 "the step a replay ends at, open-pr by default",
             ),
             ("--repo OWNER/NAME", "the repository a case names"),
-            ("--sealed DIR", "where the sealed cases go"),
+            (
+                "--sealed DIR",
+                "where the sealed cases go. `mine` skips the commits whose case is there",
+            ),
             ("--salt FILE", "the salt of the hash"),
             (
                 "--share FRACTION",

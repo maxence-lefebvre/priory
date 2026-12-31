@@ -22,9 +22,20 @@ pub struct Run {
 
 /// Reads `cargo test` output, its stdout and stderr together.
 pub fn read(output: &str) -> Run {
-    let compiled = !output
+    // Only a compiler error says that the code does not build: a linker or a compiler that the
+    // machine killed says "could not compile" too. A warning's span is no error.
+    let lines: Vec<&str> = output.lines().collect();
+    let diagnostic = lines.iter().enumerate().any(|(at, line)| {
+        line.starts_with("error[E")
+            || line.starts_with("error:")
+                && lines.get(at + 1).is_some_and(|next| {
+                    next.trim_start().starts_with("--> ") && next.contains(".rs:")
+                })
+    });
+    let could_not = output
         .lines()
-        .any(|line| line.starts_with("error[E") || line.starts_with("error: could not compile"));
+        .any(|line| line.starts_with("error: could not compile"));
+    let compiled = !diagnostic && !could_not;
     let tests: Vec<(String, bool)> = output
         .lines()
         .filter_map(|line| line.strip_prefix("test "))
@@ -38,12 +49,18 @@ pub fn read(output: &str) -> Run {
             }
         })
         .collect();
-    let early =
-        compiled && tests.is_empty() && output.lines().any(|line| line.starts_with("error:"));
-    let fault = output.lines().any(|line| {
-        line.contains("process didn't exit successfully") && line.contains("(signal: ")
-            || line.contains("No space left on device")
-    });
+    // A test binary that started and then died, such as on an abort, is no early error.
+    let early = compiled
+        && tests.is_empty()
+        && !output.lines().any(|line| line.starts_with("running "))
+        && output.lines().any(|line| line.starts_with("error:"));
+    let fault = could_not && !diagnostic
+        || output.lines().any(|line| {
+            line.contains("process didn't exit successfully") && line.contains("(signal: ")
+                || line.contains("terminated with signal")
+                || line.contains("No space left on device")
+                || line.contains("Cannot allocate memory")
+        });
     Run {
         compiled,
         early,
@@ -140,5 +157,49 @@ mod tests {
 
         assert_eq!(killed.refuses(&["a".to_owned()]), Some(FAULT));
         assert_eq!(full.refuses(&["a".to_owned()]), Some(FAULT));
+    }
+
+    #[test]
+    fn a_linker_the_machine_killed_is_a_fault_and_not_a_compile_case() {
+        let killed = read(
+            "   Compiling tiny v0.1.0\nerror: linking with `cc` failed: exit status: 1\n  |\n  = note: collect2: fatal error: ld terminated with signal 9 [Killed]\n\nerror: could not compile `tiny` (test \"two\") due to 1 previous error\n",
+        );
+        let unexplained = read("error: could not compile `tiny` (lib)\n");
+        let code = read(
+            "error[E0425]: cannot find function `two` in crate `tiny`\n --> tests/two.rs:3:22\n\nerror: could not compile `tiny` (test \"two\") due to 1 previous error\n",
+        );
+
+        assert!(
+            killed.fault && unexplained.fault,
+            "{killed:?} {unexplained:?}"
+        );
+        assert!(!code.fault && !code.compiled, "{code:?}");
+    }
+
+    #[test]
+    fn a_warning_is_no_compile_error() {
+        let warned = "warning: unused variable: `x`\n --> src/lib.rs:2:9\n  |\n2 |     let x = 1;\n  |         ^\n\nwarning: `tiny` (lib) generated 1 warning\n";
+        let passed = read(&format!("{warned}running 1 test\ntest a ... ok\n"));
+        let killed = read(&format!(
+            "{warned}error: linking with `cc` failed: exit status: 1\n  = note: collect2: fatal error: ld terminated with signal 9 [Killed]\n\nerror: could not compile `tiny` (test \"a\") due to 1 previous error\n"
+        ));
+        let syntax = read(
+            "error: expected one of `!` or `::`, found `x`\n --> tests/a.rs:1:5\n  |\n\nerror: could not compile `tiny` (test \"a\") due to 1 previous error\n",
+        );
+
+        assert!(passed.compiled && !passed.fault, "{passed:?}");
+        assert_eq!(passed.refuses(&["a".to_owned()]), None);
+        assert!(killed.fault, "{killed:?}");
+        assert!(!syntax.compiled && !syntax.fault, "{syntax:?}");
+    }
+
+    #[test]
+    fn a_test_binary_that_aborts_is_no_early_cargo_error() {
+        let aborted = read(
+            "running 1 test\nerror: test failed, to rerun pass `--lib`\n\nCaused by:\n  process didn't exit successfully: `/t/deps/tiny-1` (signal: 6, SIGABRT: process abort signal)\n",
+        );
+
+        assert!(!aborted.early);
+        assert_eq!(aborted.refuses(&["a".to_owned()]), Some(FAULT));
     }
 }
