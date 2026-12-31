@@ -18,6 +18,7 @@ decides = "human"
 effect = "none"
 question = "Lookout is unsure about this wake. Should it act?"
 options = ["act", "ignore"]
+rationale = "Lookout was unsure, so a person decides"
 next = { act = "act", ignore = "done" }
 
 [[steps]]

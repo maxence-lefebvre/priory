@@ -6,6 +6,7 @@ use super::*;
 mod acts;
 mod audit;
 mod autopilot;
+mod daemon_asks;
 mod decision;
 mod overturn;
 mod plan;
@@ -186,8 +187,8 @@ fn a_medium_ask_is_answered_under_medium() {
 }
 
 #[test]
-fn an_ask_without_a_confidence_goes_to_the_desk_on_a_task_with_a_level() {
-    let mut setup = auto_answering("auto-no-confidence", WORKFLOW, "medium", "");
+fn an_ask_with_no_preference_goes_to_the_desk_on_a_task_with_a_level_and_autopilot_leaves_it() {
+    let mut setup = auto_answering("auto-no-confidence", WORKFLOW, "high", "");
     setup.calls(&[ask()]);
     setup.publish(&requested(42));
 
@@ -195,8 +196,21 @@ fn an_ask_without_a_confidence_goes_to_the_desk_on_a_task_with_a_level() {
 
     let ask = waits_for_a_person(&setup);
     assert_eq!(
-        [&ask["confidence"], &ask["recommendation"]],
-        [&json!(null), &json!("sqlite: one file")]
+        [
+            &ask["confidence"],
+            &ask["recommendation"],
+            &ask["rationale"]
+        ],
+        [
+            &json!(null),
+            &json!("sqlite: one file"),
+            &json!("I cannot tell how large the cache grows")
+        ]
+    );
+    setup.autopilot_on(&["--for", "1h", "--level", "medium"]);
+    assert_eq!(
+        autopilot::left(&setup, "1"),
+        "its agent stated no confidence"
     );
 }
 
@@ -320,6 +334,13 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
     let unknown = confident_ask("certain");
     let mut long = confident_ask("high");
     long["arguments"]["rationale"] = json!("x".repeat(201));
+    let mut unstated = ask();
+    unstated["arguments"]
+        .as_object_mut()
+        .unwrap()
+        .remove("rationale");
+    let mut unnamed = unstated.clone();
+    unnamed["arguments"]["recommendation"] = json!("");
     setup.calls(&[json!([
         no_rationale,
         two_lines,
@@ -329,6 +350,8 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
         no_options,
         unknown,
         long,
+        unstated,
+        unnamed,
         result("passed")
     ])]);
     setup.publish(&requested(42));
@@ -338,9 +361,10 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "done")
     });
-    let refused: Vec<(String, bool)> = setup.replies().iter().take(8).map(reply).collect();
+    let refused: Vec<(String, bool)> = setup.replies().iter().take(10).map(reply).collect();
     let error = |text: &str| (text.to_owned(), true);
     let off = "a confidence needs a recommendation that is one of the options, word for word";
+    let unstated = "an ask with options needs a confidence: add confidence (high, medium or low) and a one-line rationale on why. With no preference, leave confidence out, and say why in rationale";
     assert_eq!(
         refused,
         [
@@ -354,6 +378,8 @@ fn an_ask_with_a_bad_confidence_is_refused_with_its_reason() {
             error("a confidence needs options: leave confidence out of an ask with no options"),
             error("confidence must be high, medium or low"),
             error("rationale must be at most 200 characters"),
+            error(unstated),
+            error(unstated),
         ]
     );
     assert!(asks_json(&setup)["asks"].as_array().unwrap().is_empty());

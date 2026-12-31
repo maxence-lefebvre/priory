@@ -355,6 +355,20 @@
             "null"
           ]
         },
+        "rationale": {
+          "description": "Human steps only: one line on why the step recommends its option, or on why it recommends\nnone. `priory check` warns about a step with `options` and neither key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recommendation": {
+          "description": "Human steps only: the option the step's ask recommends, one of `options` word for word. The\nask states no confidence, so no automatic answer takes it. None when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "record": {
           "description": "Model steps only: the factory's command that records evidence after the step's result,\nrelative to the factory folder. It must be an executable file inside the folder. The daemon\nruns it in a checkout of the result's commit, and admits the files it writes as the result's\nitems. Nothing records evidence when unset.",
           "type": [

@@ -75,6 +75,8 @@ Each `[[steps]]` entry takes these keys.
 | `prompt` | string | no | What a model step tells its agent. A model step needs it. |
 | `proof` | table | no | Model steps only: the proof the daemon checks before it accepts an outcome, by outcome. `gate-passed`: the factory's `gate` passed at the head of the task's branch. Such as `{ passed = "gate-passed" }`. Without it, every outcome is the agent's word. |
 | `question` | string | no | What a human step's ask says, the step's id when unset. It may name fields of the task's event, as `{pull_request}` does, and as `command` does. |
+| `rationale` | string | no | Human steps only: one line on why the step recommends its option, or on why it recommends none. `priory check` warns about a step with `options` and neither key. |
+| `recommendation` | string | no | Human steps only: the option the step's ask recommends, one of `options` word for word. The ask states no confidence, so no automatic answer takes it. None when unset. |
 | `record` | string | no | Model steps only: the factory's command that records evidence after the step's result, relative to the factory folder. It must be an executable file inside the folder. The daemon runs it in a checkout of the result's commit, and admits the files it writes as the result's items. Nothing records evidence when unset. |
 | `record_before` | boolean | no | Steps with `record` only: whether the `record` command also runs before the change, in a checkout of the merge-base of the result's commit and the repository's default branch. Each item it makes there is the before of the item of the same file name at the result's commit. The task's worktree is never used. False when unset. |
 | `run` | string | no | The command a `run` action runs with `sh -c`. A `run` action needs it. |
@@ -151,6 +153,7 @@ id = "approve-plan"
 decides = "human"              # a person picks one of the options
 effect = "none"
 options = ["approved", "rejected"]
+rationale = "The plan was graded red, so a person reads it first"  # why it recommends no option
 next = { approved = "implement", rejected = "stop" }
 
 [[steps]]
@@ -168,6 +171,7 @@ decides = "human"
 effect = "none"
 approves = ["open-pr"]         # the irreversible step this answer approves
 options = ["open", "stop"]
+recommendation = "open"        # the option its ask recommends; it states no confidence
 next = { open = "open-pr", stop = "stop" }
 
 [[steps]]
@@ -463,6 +467,8 @@ Errors about one step start with `` step `<id>`: `` and point at the step's line
 | `` only a human step has a `command` `` | `command` on a model or code step |
 | `` only a human step has a `question` `` | `question` on a model or code step |
 | ``question names `{<name>}`, which is not a field of the task's event: use {repo}, {pull_request}, {head_sha} or {base_branch}`` | A `question` names another field |
+| `` `recommendation` is `<option>`, which is not one of its options `` | A human step's `recommendation` is not one of its `options`, word for word |
+| `` `rationale` needs one line of at most 200 characters `` | An empty `rationale`, one with a line break, or one over 200 characters |
 | ``command argv names `{<name>}`, which is not a field of the task's event: use {repo}, {pull_request}, {head_sha} or {base_branch}`` | A command's `argv` names another field |
 | `command argv must start with a program` | A `command` with an empty `argv` or an empty first word |
 | `` command target `<target>` is not worktree nor a name in [asks.targets] `` | A `command` names a target the factory lacks |

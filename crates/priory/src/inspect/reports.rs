@@ -301,7 +301,11 @@ fn report_put(args: &[String]) -> ExitCode {
         })
         .and_then(|report| with_links(report, &links))
         .and_then(|report| sections::checked(&report, &known_secrets("report put", &report)))
-        .and_then(|report| state::open().and_then(|mut db| sections::put(&mut db, task, report)))
+        .and_then(|report| {
+            let named = factory::named_folder(None);
+            let factory = named.and_then(|dir| priory_factory::rules::validated(&dir).ok());
+            state::open().and_then(|mut db| sections::put(&mut db, task, report, factory.as_ref()))
+        })
         .map(|done| println!("{done}"));
     exit("report put", put)
 }
@@ -507,15 +511,28 @@ fn named(task: &Value) -> String {
     listing::shown(task)
 }
 
-/// Prints every task's report, newest first: `priory report list [--json]`.
+/// Prints every task's report, newest first, of one series or abbot:
+/// `priory report list [--series SERIES] [--abbot ABBOT] [--json]`.
 fn report_list(args: &[String]) -> ExitCode {
-    let json = match args {
-        [] => false,
-        [flag] if flag == "--json" => true,
-        _ => return usage(),
-    };
+    let (mut json, mut filter) = (false, sections::Filter::default());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--json" => {
+                json = true;
+                continue;
+            }
+            "--series" => &mut filter.series,
+            "--abbot" => &mut filter.abbot,
+            _ => return usage(),
+        };
+        match args.next() {
+            Some(value) => *slot = Some(value.clone()),
+            None => return usage(),
+        }
+    }
     let listed = state::open().and_then(|db| {
-        let listed = listing::revised(&db, "reports", |db| sections::list(db).map(Some))
+        let listed = listing::revised(&db, "reports", |db| sections::list(db, &filter).map(Some))
             .map_err(|error| error.to_string())?
             .expect("a list is always some");
         if json {

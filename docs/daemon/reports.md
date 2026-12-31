@@ -58,6 +58,41 @@ Each write replaces the task's report and raises its revision by one. A write ke
 already made on each pick, by pick id, whatever `chosen` it carries, and keeps its `applied` when
 the write leaves `applied` empty.
 
+## Who wrote a report, and its series
+
+Each report carries its `writer`, its `series` and its counts, in `priory report list` and in a
+report read in full. The list reads them from a head that each write keeps, never from the reports
+themselves, so a list of a thousand reports parses none of them.
+
+- **`writer`.** The abbot that wrote it, by its id and name, then its task's trigger, the trigger's
+  `source` (such as `schedule`, or `cli` for a request by hand) and its workflow. The abbot is the
+  task's `abbot` label, or the abbot that owns the task's trigger. A report with no abbot has a null
+  `abbot`: a schedule, a script or a one-off task writes many. Priory never guesses one.
+- **`series`.** A name that every report of one job carries, day after day:
+  - a task a trigger started: `trigger/<trigger>`, such as `trigger/morning`;
+  - a request by hand whose key holds a date: `cli/<workflow>/<key>`, with each `YYYY-MM-DD` of the
+    key as `*`, such as `cli/digest/cli:digest-*`;
+  - any other request by hand: null, since it is a one-off.
+
+  Trigger names are unique in a factory, and the two prefixes never meet, so two jobs never share a
+  series.
+- **`picks`.** `open`, the picks with no choice yet, and `total`. **`comments_open`** counts the
+  unresolved threads on the rows the report shows.
+
+A report read in full also carries `older` and `newer`: the task of the report before and after it
+in its series, by `date` and then by when it was written, on any runner, or null. A missing day
+leaves no gap: the report before it is the one of the day before that.
+
+The report's first write takes its writer and series from the factory as it is then, and later
+writes keep them. So a renamed trigger, or an abbot renamed or given another trigger, leaves the
+reports already written where they were. A report written before Priory kept heads has a writer
+from its task alone: its abbot has no `name` and its trigger no `source`, and a request by hand has
+no series. A report that a release before this one writes first has no writer and no series.
+
+`priory report list --series SERIES` and `--abbot ABBOT`, or `GET /api/reports?series=&abbot=`,
+keep the reports of one series or one abbot. Each pick and each comment verb raises the report's
+revision, so the list's `revision` moves with its counts on every machine that shows the report.
+
 ## Pick an option
 
 `priory report pick PICK OPTION --expected REVISION`, or `POST /api/reports/pick` from the web
