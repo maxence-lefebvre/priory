@@ -127,14 +127,28 @@ fn report_list_names_every_report_newest_first_as_its_endpoint_returns_them() {
                 head["task"].clone(),
                 head["date"].clone(),
                 head["greeting"].clone(),
+                head["headline"].clone(),
+                head["line"].clone(),
             )
         })
         .collect();
     assert_eq!(
         heads,
         [
-            (json!(1), json!("2026-11-21"), json!("Later")),
-            (json!(2), json!("2026-11-20"), json!("Bonjour, Sam")),
+            (
+                json!(1),
+                json!("2026-11-21"),
+                json!("Later"),
+                json!("Later"),
+                Value::Null
+            ),
+            (
+                json!(2),
+                json!("2026-11-20"),
+                json!("Bonjour, Sam"),
+                json!("Bonjour, Sam"),
+                Value::Null
+            ),
         ]
     );
     assert!(listed["revision"].is_i64());
@@ -307,4 +321,97 @@ fn report_list_of_a_series_names_its_runs_that_wrote_no_report_as_its_endpoint_d
         all.as_object().unwrap().keys().collect::<Vec<_>>(),
         ["reports", "revision"]
     );
+}
+
+#[test]
+fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline() {
+    let setup = Setup::new("report-blocks", SERVE);
+    setup.seed();
+    let mut blocks = report();
+    blocks["headline"] = json!("Two fixes ship today");
+    blocks["line"] = json!("CI is green and one pick waits");
+    blocks["sections"] = json!([
+        { "id": "n", "title": "Numbers", "kind": "stats",
+          "stats": [{ "label": "Open PRs", "value": 41, "previous": 35, "better": "down" }] },
+        { "id": "c", "title": "CI", "kind": "chart",
+          "chart": { "form": "line", "labels": ["Mon", "Tue"], "values": [3, 4.5], "unit": "min" } },
+        { "id": "t", "title": "Spend", "kind": "table",
+          "table": { "columns": [{ "title": "Repo" }, { "title": "Cost", "align": "right" }],
+                     "cells": [["web", "$12"], ["api", "$3.50"]] } },
+        { "id": "p", "title": "Notes", "kind": "prose", "text": "Ship the cache.\nThen rest." }
+    ]);
+    succeeded(&setup.put("1", &blocks));
+
+    let shown = setup.priory(&["report", "show", "1"]);
+    let json = setup.shown(&["1"]);
+    let listed = setup.priory(&["report", "list", "--json"]);
+
+    succeeded(&shown);
+    assert_eq!(
+        String::from_utf8_lossy(&shown.stdout)
+            .lines()
+            .skip(1)
+            .collect::<Vec<_>>(),
+        [
+            "Two fixes ship today",
+            "CI is green and one pick waits",
+            "Numbers",
+            "  Open PRs: 41 (was 35)",
+            "CI",
+            "  Mon: 3 min",
+            "  Tue: 4.5 min",
+            "Spend",
+            "  Repo   Cost",
+            "  web     $12",
+            "  api   $3.50",
+            "Notes",
+            "  Ship the cache.",
+            "  Then rest.",
+        ]
+    );
+    let rows: Vec<_> = json["report"]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|section| section["rows"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(rows, [1, 2, 3, 1]);
+    assert_eq!(
+        json["report"]["sections"][2]["rows"][0]["text"],
+        "Repo · Cost"
+    );
+    let mut read_back = json["report"].clone();
+    for added in [
+        "task",
+        "revision",
+        "writer",
+        "series",
+        "picks",
+        "comments_open",
+        "older",
+        "newer",
+    ] {
+        read_back.as_object_mut().unwrap().remove(added);
+    }
+    read_back["sections"][0]["stats"][0]["value"] = json!(42);
+    succeeded(&setup.put("1", &read_back));
+    let rewritten = setup.shown(&["1"])["report"]["sections"].clone();
+    let (rewritten, read) = (rewritten.as_array().unwrap(), sections_of(&json));
+    assert_eq!(rewritten[0]["rows"][0]["text"], "Open PRs: 42 (was 35)");
+    assert_eq!(rewritten[1..], read[1..]);
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(
+        [
+            &listed["reports"][0]["headline"],
+            &listed["reports"][0]["line"]
+        ],
+        [
+            &json!("Two fixes ship today"),
+            &json!("CI is green and one pick waits")
+        ]
+    );
+}
+
+fn sections_of(shown: &Value) -> &Vec<Value> {
+    shown["report"]["sections"].as_array().unwrap()
 }

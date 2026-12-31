@@ -1415,7 +1415,7 @@ See [Memories: priory recap](memories.md#priory-recap).
 
 Stores and reads the reports workflows write, acts on their picks and comments, or measures steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series` and `--abbot` keep the reports of one series or one abbot, and `list --series` also lists the runs of that series that wrote no report, under `missing`. `show --series` prints the series' newest report, or with `--date` the last one written of that date, and fails naming the nearest dates when that date has none.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series` and `--abbot` keep the reports of one series or one abbot, and `list --series` also lists the runs of that series that wrote no report, under `missing`. `show --series` prints the series' newest report, or with `--date` the last one written of that date, and fails naming the nearest dates when that date has none. `show` prints a section's block as text: each number or chart point on a line, a table in aligned columns, and prose line by line.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log. A run cannot write on another runner's report.
 

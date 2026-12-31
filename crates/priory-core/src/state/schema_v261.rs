@@ -575,3 +575,56 @@ END;
 PRAGMA user_version = 275;
 "
 );
+
+// A report's headline and line, which the reports list shows without reading the report, kept
+// by triggers beside the report heads (docs/daemon/reports.md).
+pub(super) const SCHEMA_276: &str = "CREATE TABLE IF NOT EXISTS report_titles (
+  task     INTEGER PRIMARY KEY,
+  headline TEXT,
+  line     TEXT
+);
+CREATE TABLE IF NOT EXISTS remote_report_titles (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  headline TEXT,
+  line     TEXT,
+  PRIMARY KEY (runner, task)
+) WITHOUT ROWID;
+INSERT INTO report_titles (task, headline, line)
+  SELECT task, json_extract(report, '$.headline'), json_extract(report, '$.line') FROM reports
+  WHERE true ON CONFLICT DO NOTHING;
+INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT runner, task, json_extract(report, '$.headline'), json_extract(report, '$.line')
+  FROM remote_reports WHERE true ON CONFLICT DO NOTHING;
+CREATE TRIGGER IF NOT EXISTS report_titles_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_titles WHERE task = OLD.task;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_insert AFTER INSERT ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_update AFTER UPDATE ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_delete AFTER DELETE ON remote_reports BEGIN
+  DELETE FROM remote_report_titles WHERE runner = OLD.runner AND task = OLD.task;
+END;
+PRAGMA user_version = 276;
+";
