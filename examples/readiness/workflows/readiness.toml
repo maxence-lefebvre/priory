@@ -16,6 +16,7 @@ decides = "human"
 effect = "none"
 approves = ["file-issues"]
 options = ["file", "skip"]
+rationale = "Its answer files issues that notify people, so a person reads them first"
 next = { file = "file-issues", skip = "done" }
 
 # A filed issue notifies everyone who watches the repository, and its label starts a fix task.

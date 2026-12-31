@@ -222,6 +222,11 @@ pub(super) fn result(
         crate::stack::relink(tx, run.task, &own)?;
     }
     moved_heads(tx, run, commit.as_deref(), branches.as_deref(), head)?;
+    // A new result's gates replace the ones a person stopped.
+    tx.execute(
+        "DELETE FROM stopped_watches WHERE wait IN (SELECT id FROM waits WHERE task = ?1)",
+        [run.task],
+    )?;
     if next == "done" && crate::plan::waits_for_approval(&summary) {
         unseen_plan(tx, run.task)?;
     }

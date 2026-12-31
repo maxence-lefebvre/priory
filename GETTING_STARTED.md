@@ -28,7 +28,7 @@ curl -fsSL https://raw.githubusercontent.com/maxence-lefebvre/priory/main/instal
 priory --version
 ```
 
-The last command prints the version, such as `priory 1.3.161`. When `~/.local/bin` is not on your
+The last command prints the version, such as `priory 1.3.162`. When `~/.local/bin` is not on your
 `PATH`, the script says so. [How to install Priory](docs/installing-a-release.md) adds it, and
 also shows a build with Nix and a build from a clone.
 
@@ -92,6 +92,7 @@ decides = "human"
 effect = "none"
 approves = ["open-pr"]
 options = ["open", "stop"]
+rationale = "Its answer opens a pull request, so a person reads the work first"
 next = { open = "open-pr", stop = "stop" }
 
 [[steps]]

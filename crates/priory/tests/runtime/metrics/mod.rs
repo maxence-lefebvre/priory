@@ -782,6 +782,8 @@ fn an_intake_counts_the_events_its_poll_publishes_and_those_a_webhook_should_hav
             &event("github", "poll", "published"),
         )
         .is_some()
+            // A poll counts `published` and then `missed`, so a request can fall between the two.
+            && point(request, "priory.intake.poll.missed", &github).is_some()
             && point(request, "priory.intake.poll.age", &github).is_some()
     };
     let requests = collector.until(&setup, |requests| requests.iter().any(polled));
@@ -1080,14 +1082,29 @@ fn a_daemon_counts_the_tokens_and_cost_of_the_steps_that_ended_since_it_started(
         json!({ "priory.workflow": "implement", "gen_ai.agent.name": "implementer",
                 "gen_ai.request.model": "claude-fake-5", "gen_ai.token.type": kind })
     };
-    let counted = |request: &Value| point(request, "priory.tokens", &step("input")).is_some();
+    let input = |request: &Value| point(request, "priory.tokens", &step("input"));
+    // The fake's turn 3 gives 103 input tokens and turn 4 gives 104. An export between the second
+    // task's two step ends carries 103, so the test waits for two exports in a row with both.
+    let both = |sent: &[&Value]| {
+        sent.windows(2)
+            .position(|pair| pair.iter().all(|request| input(request) >= Some(207.0)))
+    };
     let requests = collector.until(&setup, |requests| {
-        requests.iter().filter(|request| counted(request)).count() >= 2
+        let sent: Vec<&Value> = requests.iter().filter(|r| input(r).is_some()).collect();
+        both(&sent).is_some()
     });
-    let sent: Vec<&Value> = requests.iter().filter(|request| counted(request)).collect();
+    let sent: Vec<&Value> = requests.iter().filter(|r| input(r).is_some()).collect();
+    for kind in ["input", "output", "cache_read", "cache_write"] {
+        let counts: Vec<Option<f64>> = sent
+            .iter()
+            .map(|request| point(request, "priory.tokens", &step(kind)))
+            .collect();
+        assert!(counts.is_sorted(), "{kind} fell: {counts:?}");
+    }
+    let at = both(&sent).unwrap();
     // Only the second task's two steps, the fake's turns 3 and 4, count: the first task's ended
     // before the daemon started.
-    for request in &sent[sent.len() - 2..] {
+    for request in &sent[at..at + 2] {
         for (kind, tokens) in [
             ("input", 207.0),
             ("output", 27.0),

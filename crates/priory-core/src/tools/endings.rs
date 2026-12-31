@@ -1,20 +1,7 @@
 use super::*;
 
-/// Fails the blocked task of `run`, then makes it ready with the cause in its prompt when `repair` allows.
-pub(crate) fn fail(
-    db: &mut Connection,
-    trace: &Trace,
-    task: i64,
-    run: i64,
-    reason: &str,
-    repair: Option<&Repair>,
-) -> rusqlite::Result<()> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    fail_in(&tx, trace, task, run, reason, repair)?;
-    tx.commit()
-}
-
-/// [`fail`] inside `tx`, for a caller that blocks the task in the same transaction.
+/// Fails the blocked task of `run` inside `tx`, the transaction that blocked it, then makes it ready
+/// with the cause in its prompt when `repair` allows.
 pub(crate) fn fail_in(
     tx: &Transaction,
     trace: &Trace,
