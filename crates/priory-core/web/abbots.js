@@ -1,10 +1,34 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its views, whose turn it is, when it
-// wakes, its plan as rungs, and the conversation built from its journal notes and asks.
+// wakes, its plan as rungs, its reports, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
+import { writtenWords } from "./shelf.js";
 import { clock, date, today } from "./times.js";
 
-/** An abbot's three views, each `[name, words, icon]`. */
-export const VIEWS = [["talk", "Talk", "message-text"], ["watching", "Watching", "clock"], ["plan", "Plan", "clipboard-list"]];
+/** An abbot's four views, each `[name, words, icon]`. */
+export const VIEWS = [["talk", "Talk", "message-text"], ["reports", "Reports", "reports"], ["watching", "Watching", "clock"], ["plan", "Plan", "clipboard-list"]];
+
+/** The address of abbot `id`'s page with its report of task `task` open, or its Reports view with none. */
+export const reportHref = (id, task = null) => `/abbots/${encodeURIComponent(id)}${task == null ? "" : `?report=${encodeURIComponent(task)}`}#reports`;
+
+/**
+ * An abbot's reports as `/api/reports?abbot=` lists them, newest first: each its task, when it is
+ * for and was written, its headline, its line when that says more, its open picks in words, and
+ * the runner of another runner's report.
+ */
+export function reportRows(reports, now) {
+  return (reports ?? []).map((report) => {
+    const headline = report.headline || report.greeting || "Report";
+    const open = report.picks?.open ?? 0;
+    return {
+      task: report.task,
+      when: writtenWords(report, now),
+      headline,
+      line: report.line && report.line !== headline ? report.line : null,
+      picks: open ? `${open} ${open === 1 ? "pick" : "picks"} open` : null,
+      runner: report.runner ?? null,
+    };
+  });
+}
 
 /**
  * The view an address's `hash` opens, and whether it opens the journal under Watching. The older
@@ -14,6 +38,7 @@ export function viewOf(hash) {
   const name = String(hash ?? "").replace(/^#/, "");
   if (name === "journal" || name === "documents" || name.startsWith("entry-")) return { view: "watching", journal: true };
   if (name === "watching") return { view: "watching", journal: false };
+  if (name === "reports") return { view: "reports", journal: false };
   if (name === "plan" || name === "work") return { view: "plan", journal: false };
   return { view: "talk", journal: false };
 }

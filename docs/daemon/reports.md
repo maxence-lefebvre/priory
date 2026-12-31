@@ -103,6 +103,22 @@ no series. A report that a release before this one writes first has no writer an
 keep the reports of one series or one abbot. Each pick and each comment verb raises the report's
 revision, so the list's `revision` moves with its counts on every machine that shows the report.
 
+## An abbot's reports
+
+`--abbot ABBOT` and `?abbot=ABBOT` keep a report by one of two rules, and each report's `matched`
+names the rule that kept it:
+
+- `writer`: its writer is that abbot.
+- `series`: its writer is unknown, and its series is `trigger/<name>` for a trigger the abbot owns
+  in the factory now. A report that a release before this one wrote first has no writer, so this
+  rule finds an abbot's older reports, on this machine and on every other runner.
+
+A report whose writer is known never matches by its series, so a report of another abbot, or of a
+trigger that had no abbot then, stays out. Priory reads the triggers from the factory the server or
+the command loaded, and never writes a writer into a stored report. So when a trigger moves to
+another abbot, its older reports with no writer move with it. The command reads the factory that
+`PRIORY_FACTORY` names; without one it keeps the `writer` rule only.
+
 ## Read one report of a series
 
 `priory report show --series SERIES` prints the newest report of the series, by `date` and then by

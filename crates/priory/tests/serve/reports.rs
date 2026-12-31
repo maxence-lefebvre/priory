@@ -198,6 +198,41 @@ fn report_list_keeps_one_series_or_one_abbot_as_its_endpoint_does() {
 }
 
 #[test]
+fn an_abbots_list_keeps_an_older_report_of_a_trigger_it_owns_and_says_which_rule_kept_it() {
+    let mut setup = super::abbots::with_abbot("report-list-owned");
+    setup.seed();
+    setup
+        .db()
+        .execute("UPDATE tasks SET trigger = 'standup' WHERE id = 2", [])
+        .unwrap();
+    succeeded(&setup.put("2", &report()));
+    // As a release before the writer was kept left it.
+    setup
+        .db()
+        .execute("UPDATE report_heads SET writer = NULL, abbot = NULL", [])
+        .unwrap();
+    let address = setup.start(&["serve", &setup.factory()]);
+    let listed = setup
+        .command()
+        .env("PRIORY_FACTORY", setup.factory())
+        .args(["report", "list", "--json", "--abbot", "bonjour"])
+        .output()
+        .unwrap();
+    succeeded(&listed);
+    let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
+
+    let reports = listed["reports"].as_array().unwrap();
+    assert_eq!(
+        reports
+            .iter()
+            .map(|head| (head["task"].clone(), head["matched"].clone()))
+            .collect::<Vec<_>>(),
+        [(json!(2), json!("series"))]
+    );
+    assert_eq!(api(&address, "/api/reports?abbot=bonjour"), listed);
+}
+
+#[test]
 fn a_report_whose_pick_another_tasks_report_has_is_refused() {
     let setup = Setup::new("report-shared-pick", SERVE);
     setup.seed();

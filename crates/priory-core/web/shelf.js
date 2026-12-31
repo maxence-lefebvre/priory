@@ -23,6 +23,12 @@ const clock = (/** @type {string} */ iso) => new Date(iso).toLocaleTimeString("e
 /** "Tue 29 Dec", with its year when that is not this year's. */
 const dayWords = (/** @type {string} */ day, /** @type {string} */ today) => dateOf(day).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) }).replace(",", "");
 
+/** When a report is for and was written, "Tue 29 Dec, 07:02", as its shelf row and day say it. */
+export function writtenWords(report, now) {
+  const words = dayWords(dayOf(report), dayText(new Date(now)));
+  return report.put ? `${words}, ${clock(report.put)}` : words;
+}
+
 /** The end of the strip that holds `day`: today, or a whole number of weeks before it. */
 const weekEnd = (/** @type {string} */ day, /** @type {string} */ today) => shift(today, -7 * Math.max(0, Math.floor(daysBetween(day, today) / 7)));
 

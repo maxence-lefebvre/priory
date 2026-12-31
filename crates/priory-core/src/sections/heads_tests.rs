@@ -346,6 +346,62 @@ fn an_older_runners_post_has_no_writer_and_a_series_only_from_a_firings_key() {
 }
 
 #[test]
+fn an_abbots_list_keeps_a_report_with_no_writer_whose_series_is_a_trigger_it_owns_now() {
+    let mut db = crate::state::memory();
+    let factory = factory();
+    task(&db, 1, "morning", "schedule:a", Some(r#"{"abbot":"wren"}"#));
+    task(&db, 2, "wake", "schedule:b", None);
+    task(&db, 3, "wake", "schedule:c", Some(r#"{"abbot":"otter"}"#));
+    for id in 1..=3 {
+        put(&mut db, id, "2026-11-20", &[], &factory);
+    }
+    // As a release before the writer was kept left it.
+    db.execute(
+        "UPDATE report_heads SET writer = NULL, abbot = NULL WHERE task = 2",
+        [],
+    )
+    .unwrap();
+    let old = serde_json::to_value(report("2026-11-19", &[])).unwrap();
+    mirrored(
+        &mut db,
+        7,
+        "schedule:wake@2026-11-19T09:00:00Z",
+        1,
+        old.clone(),
+    );
+    mirrored(&mut db, 8, "schedule:morning@2026-11-19T09:00:00Z", 1, old);
+    let kept = |owned: &[&str]| {
+        let filter = Filter {
+            abbot: Some("wren".into()),
+            owned: owned.iter().map(|name| name.to_string()).collect(),
+            ..Filter::default()
+        };
+        let mut kept: Vec<(String, Value)> = listed(&db, &filter)
+            .iter()
+            .map(|head| {
+                (
+                    crate::listing::shown(&head["task"]),
+                    head["matched"].clone(),
+                )
+            })
+            .collect();
+        kept.sort_by(|a, b| a.0.cmp(&b.0));
+        kept
+    };
+
+    assert_eq!(
+        kept(&["wake"]),
+        [
+            ("1".to_owned(), json!("writer")),
+            ("2".to_owned(), json!("series")),
+            ("a:7".to_owned(), json!("series"))
+        ]
+    );
+    assert_eq!(kept(&[]), [("1".to_owned(), json!("writer"))]);
+    assert!(listed(&db, &Filter::default())[0].get("matched").is_none());
+}
+
+#[test]
 fn a_post_whose_counts_are_no_integers_counts_from_its_sections_and_the_list_still_reads() {
     let mut db = crate::state::memory();
     let mut post = serde_json::to_value(report("2026-11-20", &["a", "b"])).unwrap();

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars } from "./abbots.js";
+import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -67,6 +67,7 @@ test("an address opens its view, and the older parts still land", () => {
   assert.deepEqual(viewOf(""), { view: "talk", journal: false });
   assert.deepEqual(viewOf("#watching"), { view: "watching", journal: false });
   assert.deepEqual(viewOf("#plan"), { view: "plan", journal: false });
+  assert.deepEqual(viewOf("#reports"), { view: "reports", journal: false });
   assert.deepEqual(viewOf("#work"), { view: "plan", journal: false }, "Work held the projects, workers and closed items");
   for (const hash of ["#journal", "#documents", "#entry-j9"]) assert.deepEqual(viewOf(hash), { view: "watching", journal: true }, hash);
   assert.deepEqual(viewOf("#ask-4"), { view: "talk", journal: false });
@@ -169,4 +170,22 @@ test("For you lists each stopped task before each ask, and calls a breaker's ask
     ["C paused itself", "Post it?", "/abbots/c?ask=9"],
     ["A asks", "Post it?", "/abbots/a?ask=4"],
   ]);
+});
+
+test("an abbot's report row says when it is for, its headline, a line only when it says more, and its open picks", () => {
+  const now = Date.parse("2026-12-31T12:00:00Z");
+  const rows = reportRows([
+    { task: "a:7", date: "2026-12-29", put: "2026-12-29T12:02:00Z", greeting: "Good morning", headline: "A calm night", line: "41 orders.", picks: { open: 4, total: 5 }, runner: "a" },
+    { task: 3, date: "2026-12-28", put: "2026-12-28T12:02:00Z", greeting: "Good morning", headline: "Good morning", line: "Good morning", picks: { open: 1, total: 1 }, runner: null },
+    { task: 2, date: "2026-12-27", put: null, greeting: "", headline: null, line: null, picks: { open: 0, total: 0 }, runner: null },
+  ], now);
+  assert.match(rows[0].when, /^Tue 29 Dec, \d\d:\d\d$/);
+  assert.deepEqual(rows.map(({ headline, line, picks, runner }) => [headline, line, picks, runner]), [
+    ["A calm night", "41 orders.", "4 picks open", "a"],
+    ["Good morning", null, "1 pick open", null],
+    ["Report", null, null, null],
+  ]);
+  assert.equal(rows[2].when, "Sun 27 Dec");
+  assert.equal(reportHref("lark", "a:7"), "/abbots/lark?report=a%3A7#reports");
+  assert.equal(reportHref("lark"), "/abbots/lark#reports");
 });

@@ -603,6 +603,14 @@ fn report_list(args: &[String]) -> ExitCode {
             None => return usage(),
         }
     }
+    if let Some(abbot) = &filter.abbot {
+        let named = factory::named_folder(None);
+        let factory = named.and_then(|dir| priory_factory::rules::validated(&dir).ok());
+        let owner = factory
+            .as_ref()
+            .and_then(|factory| factory.abbots.get(abbot));
+        filter.owned = owner.map_or_else(Vec::new, |owner| owner.value.triggers.clone());
+    }
     let listed = state::open().and_then(|db| {
         let listed = listing::revised(&db, "reports", |db| sections::listed(db, &filter).map(Some))
             .map_err(|error| error.to_string())?
