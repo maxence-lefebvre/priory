@@ -376,13 +376,13 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
         let repo = red.data["repo"].as_str().unwrap_or_default();
         let base = red.data["base_branch"].as_str().unwrap_or_default();
         let names = red_names(&seen, &commit, i64::MAX);
-        match crate::red_base::judge(tx, wait, repo, base, &names)? {
-            crate::red_base::Base::Red(shared) => {
-                crate::red_base::park(tx, wait, task, repo, base, &shared)?;
+        match crate::red_base::judge(tx, factory, wait, repo, base, &names)? {
+            crate::red_base::Base::Red { branch, checks } => {
+                crate::red_base::park(tx, wait, task, repo, &branch, &checks)?;
                 return Ok((false, None));
             }
-            crate::red_base::Base::Green { sha, seq } => {
-                let line = crate::red_base::green_line(wait, repo, base, &sha);
+            crate::red_base::Base::Green { branch, sha, seq } => {
+                let line = crate::red_base::green_line(wait, repo, &branch, &sha);
                 fire(tx, wait, task, &line, Some(seq))?;
                 return Ok((true, None));
             }
@@ -725,6 +725,37 @@ pub(crate) const CHECK_LINES: &str = "The red checks follow, with error lines th
 /// The longest list of red checks a `ci-fix-exhausted` ask holds, in characters.
 const FAILED_LIMIT: usize = 2_000;
 
+/// The longest summary of the worker's that a CI ask quotes, in characters.
+const SAID_LIMIT: usize = 1_000;
+
+/// The question of a CI ask about `task`'s red checks `failed` at `commit`: `question`, then the
+/// summary of the task's newest result about that commit, marked as the worker's, then the checks.
+pub(crate) fn ci_question(
+    tx: &Transaction,
+    task: i64,
+    commit: &str,
+    question: &str,
+    failed: &str,
+) -> rusqlite::Result<String> {
+    let said: Option<String> = tx
+        .query_row(
+            "SELECT summary FROM results WHERE task = ?1 AND commit_sha = ?2 AND summary != ''
+             ORDER BY run DESC LIMIT 1",
+            params![task, commit],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let short: String = commit.chars().take(7).collect();
+    Ok(match said {
+        None => format!("{question} {CHECK_LINES}\n{failed}"),
+        Some(said) => format!(
+            "{question}\nThe worker's latest result at {short} said, in the worker's words:\n{}\n\
+             {CHECK_LINES}\n{failed}",
+            crate::judge::cut(said.trim(), SAID_LIMIT)
+        ),
+    })
+}
+
 /// Stops the fix loop of `task` when its gate `wait` turns red at `commit` with the signature of
 /// the red check that fired its previous gate on `resource`: asks a person instead of waking the
 /// agent again, and says whether it asked. An answer ends the streak, since it withdraws the gate.
@@ -771,10 +802,11 @@ fn repeated(
     let short = |sha: &str| sha.chars().take(7).collect::<String>();
     let question = format!(
         "The worker's fix at {} failed the same checks as {} before it. What should the worker \
-         do? {CHECK_LINES}\n{failed}",
+         do?",
         short(commit),
         short(&fired.head)
     );
+    let question = ci_question(tx, task, commit, &question, &failed)?;
     let name = format!("ci-fix-exhausted-{task}-{wait}");
     let title = crate::judge::cut(&format!("ci-fix-exhausted: {}", now.join(", ")), 120);
     let ask = crate::breaker::Ask {

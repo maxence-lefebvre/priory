@@ -489,6 +489,14 @@ Or until the pull request closes or a Linear blocker is Done, whichever comes fi
 ] }
 ```
 
+When red checks come from outside the pull request, such as a broken base branch that another pull
+request repairs, the agent waits on that pull request instead of sending its result again. Every
+red-check wake line says so. The close of #9, merged or not, wakes it:
+
+```json
+{ "on": { "type": "pull_request", "repo": "owner/name", "pull_request": 9 } }
+```
+
 [waits.md](../daemon/waits.md) lists every condition.
 
 ## `subscribe(on)` and `unsubscribe(on)`

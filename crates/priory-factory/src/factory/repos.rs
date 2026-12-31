@@ -37,6 +37,13 @@ pub struct Repo {
     /// GitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks.
     #[serde(default)]
     pub cloud: bool,
+    /// Which checks of the trunk, the branch under a pull request's base that no open pull request
+    /// heads, stand for which pull request checks: each key is a trunk check, and its list the pull
+    /// request checks that fail when it fails. A red base branch then holds a pull request's gate
+    /// on those checks, whatever their error lines. `priory check` refuses an empty list. Checks
+    /// compare by name when unset.
+    #[serde(default)]
+    pub base_checks: BTreeMap<String, Vec<String>>,
 }
 
 /// One command of a repository's recipe: `argv`, which Priory execs as it is, or `shell`, which it

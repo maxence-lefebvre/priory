@@ -236,8 +236,14 @@ fn judge(
     }
     let base = data["base_branch"].as_str().unwrap_or_default();
     if !stalled
-        && let Base::Red(_) =
-            crate::red_base::judge(tx, 0, repo, base, &red_names(&seen, head, i64::MAX))?
+        && let Base::Red { .. } = crate::red_base::judge(
+            tx,
+            factory,
+            0,
+            repo,
+            base,
+            &red_names(&seen, head, i64::MAX),
+        )?
     {
         return Ok(None);
     }
@@ -415,7 +421,8 @@ pub(crate) fn listed(checks: &[&crate::tools::Seen]) -> String {
     lines
 }
 
-/// The line that tells an agent to check that `short`, the head it hears of, is still the head.
+/// The line that tells an agent to check that `short`, the head it hears of, is still the head,
+/// and to wait on the repair of red checks its pull request did not cause.
 pub(crate) fn compare(short: &str, resource: &str) -> String {
     let (repo, number) = resource
         .trim_start_matches("github:")
@@ -423,9 +430,15 @@ pub(crate) fn compare(short: &str, resource: &str) -> String {
         .unwrap_or_default();
     format!(
         "First compare {short} with the pull request's head (`gh pr view {number} -R {repo} \
-         --json headRefOid`): when it moved, that head's checks decide, so rerun nothing at {short}."
+         --json headRefOid`): when it moved, that head's checks decide, so rerun nothing at {short}. \
+         {OUTSIDE}"
     )
 }
+
+/// What an agent does when its red checks come from outside its pull request.
+const OUTSIDE: &str = "When code outside your pull request breaks these checks, such as a broken \
+     base branch, send no result for it: call `wait` with `{\"type\": \"pull_request\", \"repo\": \
+     ..., \"pull_request\": ...}` on the pull request that repairs it, and fix nothing here.";
 
 /// Wakes or reopens `task`, in `state`, with the checks `checks` at `at`, the inbox entry `seq`.
 /// Returns the task it reopened.
@@ -537,11 +550,11 @@ fn stop(
     let failed = crate::judge::cut(&failures.join("\n"), 2_000);
     let question = format!(
         "The worker's fix at {} failed the same checks as {} before it. What should the worker \
-         do? {}\n{failed}",
+         do?",
         short(head),
         short(before),
-        crate::tools::CHECK_LINES
     );
+    let question = crate::tools::ci_question(tx, task, head, &question, &failed)?;
     let name = format!("ci-fix-exhausted-{task}-{}", short(head));
     let title = crate::judge::cut(&format!("ci-fix-exhausted: {}", failures.join(", ")), 120);
     let ask = crate::breaker::Ask {

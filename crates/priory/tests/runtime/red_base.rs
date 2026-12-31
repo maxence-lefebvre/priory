@@ -10,11 +10,28 @@ fn base(sha: &str, red: &[&str], passed: &[&str]) -> Message {
 
 /// `base`, with `errors` the error line of each red check.
 fn base_lines(sha: &str, red: &[&str], passed: &[&str], errors: serde_json::Value) -> Message {
+    branch_at("main", sha, red, passed, errors)
+}
+
+/// The checks at the tip `sha` of `branch`, which an open pull request into `below` heads.
+fn stacked(branch: &str, below: &str, sha: &str, red: &[&str], passed: &[&str]) -> Message {
+    let mut snapshot = branch_at(branch, sha, red, passed, json!({}));
+    snapshot.data["base_branch"] = json!(below);
+    snapshot
+}
+
+fn branch_at(
+    branch: &str,
+    sha: &str,
+    red: &[&str],
+    passed: &[&str],
+    errors: serde_json::Value,
+) -> Message {
     Message::new(
         "github.branch.check_runs",
         json!({
             "repo": "owner/repo",
-            "branch": "main",
+            "branch": branch,
             "head_sha": sha,
             "url": format!("https://github.com/owner/repo/commit/{sha}"),
             "red": red,
@@ -23,7 +40,7 @@ fn base_lines(sha: &str, red: &[&str], passed: &[&str], errors: serde_json::Valu
             "errors": errors,
         }),
     )
-    .subject("owner/repo@main")
+    .subject(format!("owner/repo@{branch}"))
 }
 
 /// A red check `name` at `commit` of pull request `number`, GitHub's check run `id`.
@@ -36,6 +53,23 @@ fn red_on(number: u64, id: u64, name: &str, commit: &str) -> Message {
     red.data["head_sha"] = json!(commit);
     red.subject(format!("owner/repo#{number}"))
 }
+
+/// As `gated`, with `table` the body of the factory's `[repos."owner/repo"]` table.
+fn gated_with(name: &str, table: &str) -> Setup {
+    let mut setup = Setup::new(name);
+    setup.recipes(table);
+    setup.calls(&[wait(on_pull_7("review")), passed_at(ABC)]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| rows.len() == 1 && rows[0][7] == "asleep");
+    setup.publish(&reviewed());
+    setup.until("runs", |rows| rows.len() == 2 && rows[1][7] != "-");
+    setup.gone("priory-1");
+    setup
+}
+
+/// A mapping where a red `install` on the trunk fails the pull request's `ci` and `e2e`.
+const INSTALL: &str = r#"base_checks = { install = ["ci", "e2e"] }"#;
 
 const GHI: &str = "9990000000000000000000000000000000000000";
 
@@ -361,4 +395,74 @@ fn the_desk_row_of_a_red_base_carries_its_newest_error_line() {
          1 task waits on it: 1"
     );
     assert_eq!(gate_state(&setup, 2), (false, false), "the gate stays open");
+}
+
+#[test]
+fn a_stack_on_a_red_trunk_waits_for_the_trunk_and_wakes_once_it_is_green() {
+    let setup = gated("red-base-stack");
+    setup.calls(&[passed_at(DEF)]);
+    // The pull request merges into `lower`, another pull request's branch, which merges into main.
+    setup.publish(&stacked("lower", "main", "l1", &["ci"], &[]));
+    setup.publish(&base("m1", &["e2e"], &["build"]));
+
+    let mut ci = red_on(7, 1, "ci", ABC);
+    ci.data["base_branch"] = json!("lower");
+    let mut e2e = red_on(7, 2, "e2e", ABC);
+    e2e.data["base_branch"] = json!("lower");
+    setup.publish(&ci);
+    setup.publish(&e2e);
+
+    assert_eq!(
+        until_parked(&setup, 1),
+        "waits for main of owner/repo to turn green: ci, e2e fail there too"
+    );
+    stays_asleep_after(&setup, 2);
+    assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
+
+    // Main never runs `ci`, so its green `e2e` is enough.
+    setup.publish(&base("m2", &[], &["build", "e2e"]));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("main of owner/repo is green again at m2"))
+    });
+}
+
+#[test]
+fn a_pull_request_check_a_red_trunk_check_stands_for_waits_whatever_its_error_line() {
+    let setup = gated_with("red-base-mapped", INSTALL);
+    setup.publish(&base("m1", &["install"], &["build"]));
+
+    let mut ci = red_on(7, 1, "ci", ABC);
+    ci.data["error"] = json!("ERR! lockfile out of date");
+    setup.publish(&ci);
+    setup.publish(&red_on(7, 2, "e2e", ABC));
+
+    assert_eq!(
+        until_parked(&setup, 1),
+        "waits for main of owner/repo to turn green: ci, e2e fail there too"
+    );
+    assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
+
+    setup.publish(&base("m2", &[], &["build", "install"]));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("main of owner/repo is green again at m2"))
+    });
+}
+
+#[test]
+fn a_pull_request_check_no_red_trunk_check_stands_for_wakes_the_agent() {
+    let setup = gated_with("red-base-unmapped", INSTALL);
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&base("m1", &["install"], &["lint"]));
+
+    setup.publish(&red_on(7, 1, "lint", ABC));
+
+    setup.until("outbox", |rows| {
+        rows.iter()
+            .any(|row| row[4].contains("check lint at abc0000"))
+    });
+    assert!(base_rows(&setup).is_empty());
 }

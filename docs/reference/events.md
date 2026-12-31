@@ -492,7 +492,7 @@ pull request fields, at the poll, and:
 ### `github.branch.check_runs`
 
 The newest run of each check at the tip of a base branch that an open pull request with a red check
-merges into. A poll publishes it once per tip and set of red and pending checks. Subject:
+merges into, or of a branch under that base in a stack. A poll publishes it once per tip and set of red and pending checks. Subject:
 `owner/name@<branch>`. It carries no pull request fields. See
 [pull-requests.md](../intake/pull-requests.md#check-runs-on-the-base-branch).
 
@@ -506,6 +506,7 @@ merges into. A poll publishes it once per tip and set of red and pending checks.
 | `pending` | array of strings | The checks whose newest run there has not concluded |
 | `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
 | `errors` | object | The first error line of each red check that has one, by name |
+| `base_branch` | string | Only when an open pull request heads `branch`, as in a stack: that pull request's base |
 
 ```json
 {
