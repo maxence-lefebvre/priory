@@ -124,6 +124,11 @@ pub struct Step {
     pub action: Option<String>,
     /// The command a `run` action runs with `sh -c`. A `run` action needs it.
     pub run: Option<String>,
+    /// `run` actions only: how the command's last line of stdout ends the step. `json`: the line
+    /// is a JSON object of at most 8 KiB whose `outcome` string names an outcome of `next`, and the
+    /// object is stored as the step's result. Any other line ends the step `failed`. Unset, the
+    /// line is the outcome when `next` names it. Releases before the key refuse it.
+    pub result: Option<RunResult>,
     /// `run` actions and steps with `record` only: the secrets of `factory.toml` that the step's
     /// `run` command or `record` command gets, by name, each under its `as` variable. Unset, they
     /// get none.
@@ -376,6 +381,14 @@ pub enum By {
     Model,
     Human,
     Asleep,
+}
+
+/// How a `run` action's last line of stdout ends its step.
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunResult {
+    /// A JSON object whose `outcome` picks the edge.
+    Json,
 }
 
 /// What a step waits for before the task enters it.

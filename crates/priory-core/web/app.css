@@ -268,6 +268,18 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .e .course a, .e.sect > .ghost { font-weight: 500; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--control-line); text-underline-offset: 3px; }
 .e.sect > .ghost { align-self: flex-start; padding: 0; min-height: var(--control); font: 500 var(--type-caption) var(--font-ui); }
 .e .bub { font: 400 var(--type-body) var(--font-ui); }
+/* On the words' baseline: the text sets the line, and the icon centres on it. */
+.e.code .who .meta { display: inline-flex; align-items: baseline; gap: 4px; margin-left: 8px; }
+.e.code .who .meta .ico { align-self: center; }
+.e .jres > summary { list-style: none; min-height: var(--control-fine); display: flex; align-items: center; gap: 8px; cursor: pointer; font: 600 var(--type-small) var(--font-ui); color: var(--text-2); }
+.e .jres > summary::-webkit-details-marker { display: none; }
+.e .jres > summary .ico { flex: none; color: var(--text-3); }
+.e .jres[open] > summary .ico { rotate: 90deg; }
+.e .jres > summary .count { margin-left: auto; font-weight: 400; color: var(--text-3); white-space: nowrap; }
+/* Its widest line must not widen the thread column, a grid that sizes to its content: the box scrolls instead. */
+.e .jres .jbox { contain: inline-size; margin: 4px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); overflow: auto; max-height: 24em; }
+.e .jres pre { margin: 0; white-space: pre; overflow-wrap: normal; }
+@media (pointer: coarse) { .e .jres > summary { min-height: var(--control); } }
 .e .scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 400 var(--type-caption) var(--font-ui); }
 .e .scores > li { display: flex; gap: 8px; align-items: flex-start; }
 .e .scores .meta { display: block; color: var(--text-2); }

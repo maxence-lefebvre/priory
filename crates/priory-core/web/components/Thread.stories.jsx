@@ -1,3 +1,5 @@
+import { expect, waitFor, within } from "storybook/test";
+import { tap } from "../.storybook/hands.js";
 import { threadOf } from "../activity.js";
 import { Thread } from "./Thread.jsx";
 import { Dock, TaskHead, openOf } from "../pages/TaskPage.jsx";
@@ -21,12 +23,14 @@ const TASK = {
   inbox: Array.from({ length: 12 }, (_, at) => ({ seq: at, type: "github.check_run.completed", subject: "acme/shop#212", outcome: "routed", task: 7, time: ago(50 - at) })),
 };
 
-const Page = ({ task, asks = [ASK] }) => {
+const Page = ({ task, asks = [ASK], column = false }) => {
   const open = openOf(asks, task);
+  const thread = <Thread task={task} tasks={[]} rows={threadOf(task)} open={open} target={null} terminal={null} />;
   return (
     <div className="flat" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div className="pinned taskhead"><TaskHead task={task} /></div>
-      <div className="scroll" id="task-scroll"><Thread task={task} tasks={[]} rows={threadOf(task)} open={open} target={null} terminal={null} /></div>
+      {/* With `column`, the thread sits in the task page's column, a grid that sizes to its content. */}
+      <div className="scroll" id="task-scroll">{column ? <div className="tcol"><section className="thappened">{thread}</section></div> : thread}</div>
       <Dock task={task} open={open} />
     </div>
   );
@@ -36,7 +40,7 @@ export default {
   title: "Thread",
   component: Thread,
   parameters: { seed, layout: "fullscreen" },
-  render: ({ width, task = TASK, asks }) => <div style={{ width, height: 844 }}><Page task={task} asks={asks} /></div>,
+  render: ({ width, task = TASK, asks, column }) => <div style={{ width, height: 844 }}><Page task={task} asks={asks} column={column} /></div>,
 };
 
 /** The task as one thread: the folded events, the result, the pull request and the open ask, then the dock. */
@@ -110,5 +114,36 @@ export const CarriedApproval = {
       results: [{ run: 101, step: "plan", outcome: "passed", summary: "Plan the retry queue: a table and one column.", created: ago(12), links: [] }],
       plan_carried: [{ step: "approve-plan", target: "implement", ask_id: "893", ask: 893, at: ago(12), line: "Plan approved in ask 893 on 26 Dec, unchanged", broken: false }],
     },
+  },
+};
+
+const SLOW = Array.from({ length: 7 }, (_, at) => ({ path: `/api/v1/item/${at}`, p95_ms: 300 + at * 17, budget_ms: 250 }));
+const PROBE = { id: 9, step: "probe", action: "run", status: "found", created: ago(5), result: { outcome: "found", summary: "Eleven endpoints answer slower than their budget. <b>not bold</b>", slow: SLOW } };
+const CLEAN = { id: 10, step: "probe-docs", action: "run", status: "clean", created: ago(4), result: { outcome: "clean", checked: 148 } };
+
+/** A run step's JSON result: its summary as plain text, and the object in a closed fold that opens to scroll inside its box. */
+export const CodeStepResult = {
+  args: { width: 390, column: true, task: { ...TASK, steps: [PROBE, CLEAN, { id: 11, step: "open-pr", action: "open-pr", status: "opened", created: ago(3), result: null }] } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(page.getByText("Eleven endpoints answer slower than their budget. <b>not bold</b>")).toBeVisible();
+    await expect(page.getByText("4 lines, 4 words")).toBeVisible();
+    // "Code step" sits on the baseline of the step's words beside it.
+    const words = page.getByText("probe, found").firstChild;
+    const caption = [...page.getAllByText("Code step")[0].childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    const bottom = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom; };
+    await expect(Math.abs(bottom(words) - bottom(caption))).toBeLessThan(0.5);
+    // Each entry keeps a placeholder height until the first frame decides which are on screen, so
+    // the fold moves once that frame draws. A person taps what a frame drew: so does the story.
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
+    const fold = page.getAllByText("JSON result")[0];
+    await tap(fold);
+    await waitFor(() => expect(page.getByLabelText("JSON result of probe")).toBeVisible());
+    // The object's widest line scrolls inside its box, and never widens the thread.
+    const box = page.getByLabelText("JSON result of probe");
+    await expect(box.scrollWidth).toBeGreaterThan(box.clientWidth);
+    const scroller = canvasElement.querySelector("#task-scroll");
+    await expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+    await expect(page.queryByText(/open-pr, opened/)).toBeNull();
   },
 };

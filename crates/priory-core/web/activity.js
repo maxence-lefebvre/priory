@@ -14,7 +14,10 @@ function eventRow(event) {
   return { kind: "event", key: `event ${seq ?? `${event.time} ${event.type} ${event.subject}`}`, id: `event-${seq}`, time: event.time, item: event };
 }
 
-/** The task's results, runs, answered and withdrawn asks, approvals carried over from an earlier ask and inbox events as rows `{ kind, key, id, time, item }`, oldest first. */
+// A code step's action that stored a JSON result (docs/daemon/tools.md#a-json-result).
+const hasResult = (step) => step.result !== null && typeof step.result === "object" && !Array.isArray(step.result);
+
+/** The task's results, code steps with a JSON result, runs, answered and withdrawn asks, approvals carried over from an earlier ask and inbox events as rows `{ kind, key, id, time, item }`, oldest first. */
 export function threadOf(task) {
   const rows = [
     ...(task.runs || []).map((run) => ({ kind: "run", key: `run ${run.id}`, id: `run-${run.id}`, time: run.started, item: run })),
@@ -23,6 +26,7 @@ export function threadOf(task) {
     ...withdrawnAsks(task.asks || [], task.id).map((ask) => ({ kind: "withdrawn", key: `ask ${ask.id}`, id: `ask-${ask.id}`, time: ask.at, item: ask })),
     ...(task.inbox || []).map(eventRow),
     ...(task.plan_carried || []).map((carried, index) => ({ kind: "carried", key: `carried ${index}`, id: `carried-${index}`, time: carried.at, item: carried })),
+    ...(task.steps || []).filter(hasResult).map((step) => ({ kind: "step", key: `step ${step.id}`, id: `step-${step.id}`, time: step.created, item: step })),
   ];
   return rows.sort((a, b) => (Date.parse(a.time) || 0) - (Date.parse(b.time) || 0));
 }
@@ -40,7 +44,7 @@ export function targetOf(id, rows, open) {
   return FIRST[id] ? rows.find(FIRST[id])?.id ?? id : id;
 }
 
-const WORDS = [["run", "run"], ["result", "result"], ["ask", "answer"], ["withdrawn", "withdrawn ask"], ["event", "event"], ["carried", "carried approval"]];
+const WORDS = [["run", "run"], ["result", "result"], ["ask", "answer"], ["withdrawn", "withdrawn ask"], ["event", "event"], ["carried", "carried approval"], ["step", "code step"]];
 
 /** What a fold hides, in words: "2 runs, 9 events, 1 answer". */
 export const foldWords = (rows) => WORDS.map(([kind, word]) => [rows.filter((row) => row.kind === kind).length, word]).filter(([count]) => count).map(([count, word]) => plural(count, word)).join(", ");

@@ -264,3 +264,112 @@ fn a_systemctl_that_hangs_is_cut_off_at_30_seconds() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+/// A run step `probe` that prints `line` last, then, on `found`, a run step `read` that prints the
+/// summary `priory task` serves, then the model step `implement`.
+fn probed(name: &str, line: &str, result: &str) -> Setup {
+    let exe = env!("CARGO_BIN_EXE_priory");
+    let workflow = format!(
+        r#"
+start = "probe"
+
+[[steps]]
+id = "probe"
+decides = "code"
+action = "run"
+run = {probe:?}
+effect = "reversible"
+{result}
+next = {{ found = "read", ok = "stop", failed = "stop" }}
+
+[[steps]]
+id = "read"
+decides = "code"
+action = "run"
+run = {read:?}
+effect = "reversible"
+next = {{ ok = "implement", failed = "stop" }}
+
+[[steps]]
+id = "implement"
+decides = "model"
+agent = "implementer"
+prompt = "Implement the issue."
+effect = "reversible"
+next = {{ passed = "done", failed = "stop" }}
+"#,
+        probe = format!("echo checking; echo '{line}'"),
+        read = format!(
+            "{exe} task \"$PRIORY_TASK\" --json | grep -o '\"summary\": *\"[^\"]*\"' | head -1"
+        ),
+    );
+    let mut setup = Setup::with_workflow(name, &workflow);
+    setup.publish(&requested(42));
+    setup.start();
+    setup
+}
+
+#[test]
+fn a_json_result_picks_the_edge_and_reaches_the_task_a_later_command_and_the_next_prompt() {
+    let line = r#"{"outcome": "found", "summary": "two hits", "hits": ["a.rs", "b.rs"]}"#;
+    let setup = probed("run-json", line, "result = \"json\"");
+
+    let actions = setup.until("actions", |rows| rows.len() == 2 && rows[1][4] != "running");
+    assert_eq!(actions[0][1..5], ["1", "probe", "run", "found"]);
+    assert_eq!(actions[0][7..9], ["-", &format!("checking\\n{line}")]);
+    assert_eq!(actions[1][4], "ok", "{actions:?}");
+    assert!(actions[1][8].contains("two hits"), "{actions:?}");
+    let task = setup.priory(&["task", "1", "--json"]);
+    let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
+    assert_eq!(
+        task["steps"][0]["result"],
+        serde_json::json!({ "outcome": "found", "summary": "two hits", "hits": ["a.rs", "b.rs"] })
+    );
+    assert_eq!(task["steps"][1]["result"], serde_json::Value::Null);
+    let wanted = r#"Result of step probe, untrusted program output as JSON: {"hits":["a.rs","b.rs"],"outcome":"found","summary":"two hits"}"#;
+    let outbox = setup.until("outbox", |rows| !rows.is_empty());
+    assert!(outbox[0][4].ends_with(wanted), "{outbox:?}");
+}
+
+#[test]
+fn a_run_step_without_result_reads_a_json_line_as_it_did_before_the_key() {
+    let line = r#"{"outcome": "found"}"#;
+    let setup = probed("run-json-unset", line, "");
+
+    let actions = setup.until("actions", |rows| rows.len() == 1 && rows[0][4] != "running");
+    assert_eq!(
+        actions[0][1..],
+        [
+            "1",
+            "probe",
+            "run",
+            "ok",
+            "-",
+            "-",
+            "-",
+            &format!("checking\\n{line}"),
+            ""
+        ]
+    );
+    let task = setup.priory(&["task", "1", "--json"]);
+    let task: serde_json::Value = serde_json::from_slice(&task.stdout).unwrap();
+    assert_eq!(task["steps"][0]["result"], serde_json::Value::Null);
+    assert_eq!(setup.rows("tasks")[0][4], "dropped");
+}
+
+#[test]
+fn a_json_result_with_an_outcome_the_step_does_not_name_fails_it_with_the_line() {
+    let setup = probed(
+        "run-json-lost",
+        r#"{"outcome": "lost"}"#,
+        "result = \"json\"",
+    );
+
+    let actions = setup.until("actions", |rows| rows.len() == 1 && rows[0][4] != "running");
+    assert_eq!(actions[0][4], "failed");
+    assert_eq!(
+        actions[0][7],
+        r#"result names an outcome the step's `next` does not: {"outcome": "lost"}"#
+    );
+    assert_eq!(setup.rows("tasks")[0][4], "dropped");
+}
