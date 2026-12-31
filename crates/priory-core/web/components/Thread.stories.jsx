@@ -133,6 +133,9 @@ export const CodeStepResult = {
     const caption = [...page.getAllByText("Code step")[0].childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
     const bottom = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom; };
     await expect(Math.abs(bottom(words) - bottom(caption))).toBeLessThan(0.5);
+    // Each entry keeps a placeholder height until the first frame decides which are on screen, so
+    // the fold moves once that frame draws. A person taps what a frame drew: so does the story.
+    for (let frame = 0; frame < 2; frame += 1) await new Promise(requestAnimationFrame);
     const fold = page.getAllByText("JSON result")[0];
     await tap(fold);
     await waitFor(() => expect(page.getByLabelText("JSON result of probe")).toBeVisible());
