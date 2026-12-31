@@ -2,9 +2,9 @@
 //! runs in, and the commit its session pushes. Nothing here moves a commit it did not check.
 
 use crate::runtime::{
-    ClaudeCode, Found, Harness, NESTED, as_one, changes, command_timeout, descends, fed_soon,
-    fed_within, git, has_session, kill, new_session, one_line, run, soon, tmux, tmux_socket,
-    tmux_socket_fits, typable,
+    ClaudeCode, Found, Harness, NESTED, as_one, changes, command_timeout, descends, fatal_line,
+    fed_soon, fed_within, fill_partial, git, has_session, kill, new_session, one_line, run, soon,
+    stays_partial, tmux, tmux_socket, tmux_socket_fits, typable,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -240,20 +240,37 @@ fn wake_command(session: &str, env: &crate::script::Env) -> crate::script::Prepa
     command
 }
 
-fn isolate(start: &Start, dir: &Path) -> Result<(), String> {
+pub(crate) fn isolate(start: &Start, dir: &Path) -> Result<(), String> {
     let failed = |error: std::io::Error| format!("{}: {error}", dir.display());
     if dir.exists() {
         fs::remove_dir_all(dir).map_err(failed)?;
     }
     fs::create_dir_all(dir.parent().expect("the folder has a parent")).map_err(failed)?;
     let clone = start.home.join("repos").join(&start.repo);
+    let filled = fill_partial(&clone, &start.head);
     // `--no-local` copies only what the branch reaches, never the clone's other objects.
-    run(git(&start.home)
+    let mut cloning = git(&start.home);
+    cloning
         .args(["clone", "--quiet", "--no-checkout", "--no-local"])
         .args(["--no-tags", "--single-branch", "--template=", "--branch"])
         .arg(&start.branch)
         .arg(&clone)
-        .arg(dir))?;
+        .arg(dir);
+    let cloned = fed_within(&mut cloning, None, command_timeout())
+        .map_err(|error| format!("git clone: {error}"))?
+        .ok_or_else(|| {
+            format!(
+                "git clone did not exit within {}s",
+                command_timeout().as_secs()
+            )
+        })?;
+    if !cloned.status.success() {
+        let failed = format!(
+            "git clone: {}",
+            fatal_line(&String::from_utf8_lossy(&cloned.stderr))
+        );
+        return Err(stays_partial(&failed, filled));
+    }
     let url = format!("https://github.com/{}.git", start.repo);
     run(git(dir).args(["remote", "set-url", "origin", &url]))?;
     let tracking = format!("refs/remotes/origin/{}", start.branch);
