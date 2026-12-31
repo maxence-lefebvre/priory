@@ -3,7 +3,8 @@
 use super::{
     AckBody, ActBody, AnswerBody, DismissBody, Empty, FollowBody, HandoverBody, LabelBody,
     MoveBody, OverturnBody, PlanCommentBody, QuietBody, SeenBody, SnoozeBody, SnoozeId,
-    TakeBackBody, UnfollowBody, Unsubscribe, Write, choice_of, remark_of,
+    TakeBackBody, UnfollowBody, Unsubscribe, Write, choice_of, comments_of, comments_refusal,
+    remark_of,
 };
 use crate::{autopilot, listing, push, snooze, state, todo, tools};
 use priory_runtime::http::Reply;
@@ -25,6 +26,8 @@ pub(super) enum Sent {
     Pick(String, String, i64),
     /// The batch and the plan revision the body sent.
     Batch(String, i64),
+    /// The report's task and the report's revision the body sent.
+    Report(i64, i64),
     Nothing,
 }
 
@@ -274,6 +277,12 @@ pub(super) fn write_line(
             held(crate::held_acts::Act::Ack(ack), hold_ms, body.call, sent)
         }
         Write::Comment(remark) => Ok((line(&remark_of(*remark, body)?), Sent::Nothing)),
+        Write::Comments => {
+            let comments = comments_of(body)?;
+            let sent = &comments.write.report_comments;
+            let sent = Sent::Report(sent.report.parse().unwrap_or(-1), sent.expected);
+            Ok((line(&comments), sent))
+        }
         Write::Pick => {
             let choice = choice_of(body)?;
             let sent = Sent::Pick(choice.pick.clone(), choice.option.clone(), choice.expected);
@@ -599,6 +608,21 @@ pub(super) fn refusal(db: &Connection, sent: Sent, refused: &str) -> Reply {
                 Ok(None) => Reply::error(404, refused),
                 Ok(Some(at)) if at != sent => Reply::error(409, refused),
                 Ok(Some(_)) => Reply::error(422, refused),
+                Err(error) => Reply::error(500, &error.to_string()),
+            };
+        }
+        Sent::Report(task, sent) => {
+            let at = db
+                .query_row(
+                    "SELECT revision FROM reports WHERE task = ?1",
+                    [task],
+                    |row| row.get::<_, i64>(0),
+                )
+                .optional();
+            return match at {
+                Ok(None) => Reply::error(404, refused),
+                Ok(Some(at)) if at != sent => Reply::error(409, refused),
+                Ok(Some(_)) => comments_refusal(422, refused),
                 Err(error) => Reply::error(500, &error.to_string()),
             };
         }

@@ -2498,8 +2498,8 @@ pub struct ReportPicked {
     pub submission: String,
 }
 
-/// A person on another machine comments on a row of a runner's report, or replies in, resolves or
-/// reopens one of its threads. Only that runner applies it, with the checks of the same
+/// A person on another machine comments on a part of a runner's report, sends several comments
+/// on it at once, or replies in, resolves or reopens one of its threads. Only that runner applies it, with the checks of the same
 /// `priory report` verb, and says what became of it in `priory.report.applied`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2508,19 +2508,24 @@ pub struct ReportCommented {
     pub runner: String,
     /// The report's task, by its number on that runner.
     pub task: i64,
-    /// `comment`, `reply`, `resolve` or `reopen`, or `anchor` for a comment on a part that is
-    /// no row named by its id or key, which a runner on a release before anchors refuses.
+    /// `comment`, `reply`, `resolve` or `reopen`, `anchor` for a comment on a part that is no row
+    /// named by its id or key, which a runner on a release before anchors refuses, or `several`
+    /// for `comments`, which a runner on a release before them refuses whole.
     pub comment: String,
     /// The row's id or key for `comment`, the comment's number on that runner for the others, and
-    /// empty for `anchor`.
+    /// empty for `anchor` and `several`.
     pub on: String,
+    /// With `several`: up to 20 comments, each a `text` and a `row` or an `anchor`, as
+    /// `POST /api/reports/comments` takes them. The runner stores all of them or none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments: Option<Vec<serde_json::Value>>,
     /// With `anchor`: the part, as `POST /api/reports/comment` takes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<serde_json::Value>,
     /// The text of a comment or a reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The report's revision the person saw, for `comment`.
+    /// The report's revision the person saw, for `comment`, `anchor` and `several`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected: Option<i64>,
     /// Where it came from: `cli` or `serve`.

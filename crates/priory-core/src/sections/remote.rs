@@ -1,7 +1,8 @@
 //! Other runners' reports as this machine mirrors them from the log, and the person's picks and
 //! comment verbs on them, which go to the report's runner (docs/daemon/runners.md).
 
-use super::{Choice, Comment, Pick, Remark, refused};
+use super::comments::{self, Comments};
+use super::{Choice, Comment, Pick, Remark, Report, anchors, refused};
 use crate::runners::{self, Unsent};
 use priory_factory::factory::EventLog;
 use priory_intake::intake::{REPORT_COMMENTED, REPORT_PICKED};
@@ -180,7 +181,7 @@ pub fn pick(
         "task": found.task, "pick": choice.pick, "option": choice.option,
         "expected": choice.expected, "by": by,
     });
-    Some(send(log, REPORT_PICKED, &found, data))
+    Some(send(log, REPORT_PICKED, &found, data, None))
 }
 
 /// Sends `comment` to the runner whose report holds its row, or its thread named
@@ -348,7 +349,96 @@ fn sent(
     for (field, value) in named.as_object().into_iter().flatten() {
         data[field] = value.clone();
     }
-    send(log, REPORT_COMMENTED, &found, data)
+    send(log, REPORT_COMMENTED, &found, data, None)
+}
+
+/// The most bytes of comments one post to another runner holds, which keeps the post under 64 KB
+/// like the log's other posts.
+const COMMENTS_BYTES: usize = 60 * 1024;
+
+/// Sends `sent`, comments on another runner's report, to that runner in one message, once this
+/// machine's copy of the report takes each of them. A call sent again is the same message, which
+/// the log holds once, and gets that runner's outcome once this machine read it. None for a
+/// report of this machine.
+pub fn comments(
+    db: &Connection,
+    log: impl FnOnce() -> Result<EventLog, String>,
+    sent: &Comments,
+    call: Option<uuid::Uuid>,
+    by: &str,
+) -> Option<Result<Sent, Refused>> {
+    let (runner, task) = match named(Some(&sent.report)) {
+        Named::Report(runner, task) => (runner, task),
+        Named::Unknown(why) => return Some(Err(Refused::Gone(why))),
+        Named::Any | Named::Local => return None,
+    };
+    let found = db
+        .query_row(
+            "SELECT runner, task, revision, written, report FROM remote_reports
+             WHERE runner = ?1 AND task = ?2",
+            params![runner, task],
+            found,
+        )
+        .optional()
+        .ok()?;
+    let Some(found) = found else {
+        return Some(Err(Refused::Gone(format!(
+            "there is no report {runner}:{task}"
+        ))));
+    };
+    let data = json!({
+        "task": found.task, "comment": "several", "on": "", "comments": sent.comments,
+        "expected": sent.expected, "by": by,
+    });
+    if let Some(call) = call {
+        let subject = format!("{runner}:{task}");
+        let submission = runners::called(call, REPORT_COMMENTED, &subject, &data).to_string();
+        if let Ok(Some(_)) = outcome(db, &submission) {
+            return Some(Ok(Sent {
+                runner: runner.to_owned(),
+                submission,
+            }));
+        }
+    }
+    Some(checked(&found, sent).and_then(|()| send(log, REPORT_COMMENTED, &found, data, call)))
+}
+
+/// Why this machine's copy `found` of a report refuses `sent`, which its runner checks again.
+fn checked(found: &Found, sent: &Comments) -> Result<(), Refused> {
+    if let Some(why) = comments::misshapen(&sent.comments) {
+        return Err(Refused::Other(why));
+    }
+    if sent.expected != found.revision {
+        return Err(Refused::Stale(format!(
+            "task {}'s report is at revision {}, not {}",
+            found.task, found.revision, sent.expected
+        )));
+    }
+    // A mirrored report in a shape this release does not read is left to its runner to check.
+    let mut report = found.report.clone();
+    if let Some(fields) = report.as_object_mut() {
+        let kept = [
+            "date", "since", "greeting", "headline", "line", "sections", "links",
+        ];
+        fields.retain(|field, _| kept.contains(&field.as_str()));
+    }
+    let report = serde_json::from_value::<Report>(report).ok();
+    let mut bytes = 0;
+    for (at, draft) in sent.comments.iter().enumerate() {
+        if let Some(Err(why)) = report
+            .as_ref()
+            .map(|report| anchors::locate(report, &comments::anchor_of(draft)))
+        {
+            return Err(Refused::Other(comments::refusal(at + 1, &why)));
+        }
+        bytes += serde_json::to_string(draft).map_or(0, |text| text.len());
+        if bytes > COMMENTS_BYTES {
+            let why = "it takes the comments past 60 KB, the most one log post holds: send it and \
+                       the rest in another call";
+            return Err(Refused::Other(comments::refusal(at + 1, why)));
+        }
+    }
+    Ok(())
 }
 
 /// Which report a write names.
@@ -445,13 +535,14 @@ fn send(
     kind: &str,
     found: &Found,
     mut data: Value,
+    call: Option<uuid::Uuid>,
 ) -> Result<Sent, Refused> {
     let log = log().map_err(Refused::Other)?;
     if let Some(fields) = data.as_object_mut() {
         fields.retain(|_, value| !value.is_null());
     }
     let subject = format!("{}:{}", found.runner, found.task);
-    runners::send_to(&log, kind, &found.runner, &subject, data, None)
+    runners::send_to(&log, kind, &found.runner, &subject, data, call)
         .map(|submission| Sent {
             runner: found.runner.clone(),
             submission,
@@ -504,4 +595,39 @@ pub fn wait(db: &Connection, sent: &Sent) -> Option<Result<String, String>> {
 /// mirrored copy would refuse it with `Refused::Stale`.
 fn stale(why: &str) -> bool {
     why.contains("'s report is at revision") || why.contains(" is already ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sections::comments::{Draft, TEXT_BYTES};
+
+    #[test]
+    fn comments_for_another_runner_past_one_log_posts_size_are_refused_at_the_one_that_crosses_it()
+    {
+        let found = Found {
+            runner: "a".into(),
+            task: 1,
+            revision: 1,
+            written: 1,
+            report: Value::Null,
+        };
+        let sent = |count: usize| Comments {
+            report: "a:1".into(),
+            expected: 1,
+            comments: (0..count)
+                .map(|_| Draft {
+                    row: Some("r1".into()),
+                    anchor: None,
+                    text: "x".repeat(TEXT_BYTES),
+                })
+                .collect(),
+        };
+
+        assert!(checked(&found, &sent(14)).is_ok());
+        let Err(Refused::Other(why)) = checked(&found, &sent(20)) else {
+            panic!("twenty comments of 4 KB fit no post");
+        };
+        assert_eq!(comments::refused_at(&why), Some(15), "{why}");
+    }
 }

@@ -144,6 +144,7 @@ mod remote_reports;
 mod remote_tasks;
 mod replaced_heads;
 mod report_anchors;
+mod report_batch;
 mod reports;
 mod rereads;
 mod reruns;

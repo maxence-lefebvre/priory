@@ -608,6 +608,7 @@ fn take_line(
         )),
         Ok(Input::Choice(choice)) => person(db, Person::Choice(choice)),
         Ok(Input::Comment(comment)) => person(db, Person::Comment(comment)),
+        Ok(Input::Comments(line)) => person(db, Person::Comments(line)),
         Ok(Input::PlanComment(line)) => person(db, Person::PlanComment(line)),
         Ok(Input::PlanUncomment(line)) => person(db, Person::PlanUncomment(line)),
         Ok(Input::Review(line)) => person(db, Person::Review(line)),
