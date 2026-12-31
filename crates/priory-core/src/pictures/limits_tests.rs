@@ -165,7 +165,7 @@ fn a_file_its_size_takes_past_the_limit_is_refused_before_it_is_read() {
     // A file Priory cannot read: the refusal must come from its size alone.
     fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
 
-    let refused = read_one(&home.work(), ".priory/big.png", Some(&room)).err();
+    let refused = read_one(&home.work(), ".priory/big.png", None, Some(&room)).err();
 
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(
@@ -181,11 +181,11 @@ fn a_priory_folder_whose_canonical_path_is_elsewhere_shows_nothing() {
     let linked = home.dir.join("linked");
     symlink(home.dir.join("work"), &linked).unwrap();
 
-    let refused = read_one(&linked, ".priory/a.png", None).err().unwrap();
+    let refused = read_one(&linked, ".priory/a.png", None, None).err();
 
-    assert!(
-        refused.starts_with("it is not a regular file beneath"),
-        "{refused}"
+    assert_eq!(
+        refused.as_deref(),
+        Some("put the file itself in .priory/, not a symlink or a file outside .priory/")
     );
 }
 
@@ -212,7 +212,7 @@ fn a_long_text_names_one_picture_past_the_limit_for_the_rest() {
 fn a_fence_closes_only_on_its_own_marker_and_opens_after_a_list_marker() {
     let text = "```\n~~~\n![in](.priory/in.png)\n```\n![after](.priory/after.png)\n\
                 - ```\n  ![listed](.priory/listed.png)\n  ```\n![last](.priory/last.png)";
-    let paths: Vec<_> = named([text]).into_iter().map(|(_, path)| path).collect();
+    let paths: Vec<_> = named([text]).into_iter().map(|named| named.path).collect();
     assert_eq!(paths, [".priory/after.png", ".priory/last.png"]);
 }
 
@@ -334,5 +334,39 @@ fn an_outside_ask_nobody_answers_drops_its_bytes_after_90_days() {
             ("new".to_owned(), None),
             ("old".to_owned(), Some(NOT_KEPT.to_owned()))
         ]
+    );
+}
+
+#[test]
+fn an_ask_an_older_release_stored_keeps_its_answer_and_a_repaired_picture_asks_again() {
+    let mut home = Home::new("older");
+    fs::write(home.dir.join("work/a.png"), png(2, 1, 0)).unwrap();
+    home.shot("a.png", 3);
+    let (ask, unshown) = home.ask("![A](a.png)");
+    assert_eq!(unshown, Vec::<String>::new(), "the file in .priory/ wins");
+    let older = format!(
+        "{OLD_OUTSIDE}{}, such as a symlink or a file elsewhere",
+        home.work().display()
+    );
+    let refused = |home: &Home, reason: &str| {
+        home.db
+            .execute(
+                "UPDATE ask_pictures SET sha256 = NULL, reason = ?2 WHERE ask = ?1",
+                params![ask, reason],
+            )
+            .unwrap();
+    };
+
+    refused(&home, &older);
+    let kept = home.changed(ask);
+    refused(&home, "there is no file a.png in .priory/");
+
+    assert!(
+        !kept,
+        "the older release read the copy at the root, which it still refuses"
+    );
+    assert!(
+        home.changed(ask),
+        "a picture put in place after the ask asks again"
     );
 }
