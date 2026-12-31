@@ -17,8 +17,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The tests of one cargo target that a case hides.
@@ -64,6 +64,11 @@ pub struct Miner {
     pub runs: usize,
     /// Set when the miner must stop: its cargo and the tests cargo runs are killed.
     pub stop: Arc<AtomicBool>,
+    /// Set once a cargo step of this run ended without a fault, so a fault is the commit's and
+    /// not an outage's.
+    pub worked: AtomicBool,
+    /// The locks this miner holds: on its state folder and on its worktree's mark.
+    pub held: Mutex<Vec<fs::File>>,
 }
 
 /// Refuses `state` inside a git work tree, `state` or one of `paths` inside `bank`, and `bank`
@@ -282,18 +287,22 @@ fn fixture(path: &str) -> bool {
                 .any(|part| part == "tests" || part == "snapshots"))
 }
 
-/// True when the hidden lines name the file name of `path`, which the commit adds.
+/// True when the hidden lines name `path`, a file the commit adds, by its folder and its name,
+/// such as `examples/n.txt`. A file of a `src` folder and a manifest are the code's, not fixtures.
 fn named(path: &str, hidden: &[(diff::File, Vec<diff::Hunk>)]) -> bool {
-    let Some(name) = Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy())
+    let path = Path::new(path);
+    let (Some(name), Some(folder)) = (path.file_name(), path.parent().and_then(Path::file_name))
     else {
         return false;
     };
+    if path.iter().any(|part| part == "src") || name == "Cargo.toml" || name == "Cargo.lock" {
+        return false;
+    }
+    let needle = format!("{}/{}", folder.to_string_lossy(), name.to_string_lossy());
     hidden
         .iter()
         .flat_map(|(_, hunks)| hunks.iter().flat_map(|hunk| hunk.added.iter()))
-        .any(|line| line.contains(name.as_ref()))
+        .any(|line| line.contains(&needle))
 }
 
 /// The cargo package that holds `path`, a file of the repository, with the folder of its manifest
@@ -401,6 +410,8 @@ impl Miner {
                  cleaned: give --work a new folder"
             ));
         }
+        let dir = git(&self.work, &["rev-parse", "--absolute-git-dir"])?;
+        self.lock(&Path::new(dir.trim()).join(MARK), "worktree")?;
         if full(&self.target)?.starts_with(full(&self.work)?) {
             return Err(format!(
                 "{}: the target folder is inside the worktree {shown}",
@@ -408,6 +419,45 @@ impl Miner {
             ));
         }
         Ok(())
+    }
+
+    /// Locks `path` for this miner, once, or says that another miner holds it.
+    fn lock(&self, path: &Path, what: &str) -> Result<(), String> {
+        let mut held = self.held.lock().map_err(|error| error.to_string())?;
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let meta = file.metadata().map_err(|error| error.to_string())?;
+        let mine = held.iter().any(|kept| {
+            kept.metadata().is_ok_and(|kept| {
+                std::os::unix::fs::MetadataExt::ino(&kept)
+                    == std::os::unix::fs::MetadataExt::ino(&meta)
+            })
+        });
+        if mine {
+            return Ok(());
+        }
+        match file.try_lock() {
+            Ok(()) => {
+                held.push(file);
+                Ok(())
+            }
+            Err(fs::TryLockError::WouldBlock) => Err(format!(
+                "another priory cases mine uses this {what}: {}",
+                path.display()
+            )),
+            Err(fs::TryLockError::Error(error)) => Err(format!("{}: {error}", path.display())),
+        }
+    }
+
+    /// Locks the state folder for this miner, or says that another miner uses it.
+    pub fn claim(&self) -> Result<(), String> {
+        fs::create_dir_all(&self.state)
+            .map_err(|error| format!("{}: {error}", self.state.display()))?;
+        self.lock(&self.state.join("lock"), "state folder")
     }
 
     /// Puts the worktree at `commit`. A worktree already there, whose only changes are files in
@@ -481,9 +531,9 @@ impl Miner {
         if self.stop.load(Ordering::SeqCst) {
             return Err(STOPPED.to_owned());
         }
-        let until = self.began + self.limit;
+        let until = self.began.checked_add(self.limit);
         let started = Instant::now();
-        if started >= until {
+        if until.is_some_and(|until| started >= until) {
             return Ok(Ran::Cut { counts: false });
         }
         let folder = self.side(side);
@@ -499,20 +549,16 @@ impl Miner {
             .process_group(0)
             .spawn()
             .map_err(|error| format!("cargo: {error}"))?;
-        loop {
-            if child
-                .try_wait()
-                .map_err(|error| error.to_string())?
-                .is_some()
-            {
-                break;
+        let status = loop {
+            if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+                break status;
             }
             if self.stop.load(Ordering::SeqCst) {
                 crate::script::kill(child.id());
                 let _ = child.wait();
                 return Err(STOPPED.to_owned());
             }
-            if Instant::now() >= until {
+            if until.is_some_and(|until| Instant::now() >= until) {
                 crate::script::kill(child.id());
                 let _ = child.wait();
                 // A phase that started late in the run is no sign that the commit is slow.
@@ -521,9 +567,19 @@ impl Miner {
                 });
             }
             std::thread::sleep(Duration::from_millis(250));
+        };
+        // Tests that cargo left behind, as when a signal killed cargo alone.
+        crate::script::kill(child.id());
+        if self.stop.load(Ordering::SeqCst) {
+            return Err(STOPPED.to_owned());
         }
         let output = fs::read(&log).map_err(|error| error.to_string())?;
-        Ok(Ran::Done(cargo::read(&String::from_utf8_lossy(&output))))
+        let mut run = cargo::read(&String::from_utf8_lossy(&output));
+        run.fault |= std::os::unix::process::ExitStatusExt::signal(&status).is_some();
+        if !run.fault && !run.early {
+            self.worked.store(true, Ordering::SeqCst);
+        }
+        Ok(Ran::Done(run))
     }
 
     /// Picks the hunks `commit` hides from `parent`.

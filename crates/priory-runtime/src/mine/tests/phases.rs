@@ -91,26 +91,96 @@ fn a_test_that_aborts_on_the_parent_is_settled_after_the_tries() {
         &[("src/lib.rs", Some(TWO)), ("tests/two.rs", Some(test))],
         "Make one two",
     );
-    let miner = Miner {
+    let run = || Miner {
         tries: 2,
         ..miner(&repo)
     };
 
-    let first = miner.mine(&commit).unwrap();
-    let second = miner.mine(&commit).unwrap();
+    let first = run();
+    let faulted = first.mine(&commit).unwrap();
+    let counted = first
+        .worked()
+        .then(|| first.settle(&commit, cargo::FAULT).unwrap());
+    drop(first);
+    let second = run();
+    let again = second.mine(&commit).unwrap();
+    let alone = second.worked();
+    let settled = second.settle(&commit, cargo::FAULT).unwrap();
 
+    let fault = Mined::Fault {
+        why: cargo::FAULT.to_owned(),
+    };
+    assert_eq!(faulted, fault);
     assert_eq!(
-        first,
-        Mined::Again {
+        counted,
+        Some(Mined::Again {
             why: cargo::FAULT.to_owned(),
             tries: 1
-        }
+        })
     );
+    assert_eq!(again, fault);
+    // The second run's only cargo step faulted: alone, it is no sign of the commit.
+    assert!(!alone);
     assert_eq!(
-        second,
+        settled,
         Mined::Not {
             why: cargo::FAULT.to_owned(),
             tries: 2
+        }
+    );
+}
+
+#[test]
+fn a_cargo_killed_by_a_signal_is_a_fault_and_leaves_no_test_running() {
+    let repo = repo("cargo-killed");
+    start(&repo);
+    let pid = repo.dir.join("test.pid");
+    let slow = format!(
+        "#[test]\nfn waits() {{\n    std::fs::write({:?}, std::process::id().to_string()).unwrap();\n    std::thread::sleep(std::time::Duration::from_secs(300));\n}}\n",
+        pid.display().to_string()
+    );
+    let commit = commit(
+        &repo.repo,
+        &[("tests/slow.rs", Some(&slow))],
+        "Add a slow test",
+    );
+    let miner = miner(&repo);
+    let mining = std::thread::spawn(move || miner.mine(&commit));
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while !pid.exists() {
+        assert!(Instant::now() < deadline, "the slow test never started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let test = fs::read_to_string(&pid).unwrap();
+    let stat = fs::read_to_string(format!("/proc/{test}/stat")).unwrap();
+    let cargo = stat
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .split(' ')
+        .nth(1)
+        .unwrap()
+        .to_owned();
+
+    Command::new("kill")
+        .args(["-KILL", &cargo])
+        .status()
+        .unwrap();
+
+    let mined = mining.join().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while alive(&test) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if alive(&test) {
+        let _ = Command::new("kill").args(["-KILL", &test]).status();
+        panic!("the test outlived its cargo");
+    }
+    assert_eq!(
+        mined.unwrap(),
+        Mined::Fault {
+            why: cargo::FAULT.to_owned()
         }
     );
 }
@@ -119,6 +189,13 @@ const WORKSPACE: &str = "[workspace]\nmembers = [\"dep\", \"tiny\"]\nresolver = 
 const DEP: &str = "[package]\nname = \"dep\"\nversion.workspace = true\nedition.workspace = true\n";
 const TINY: &str = "[package]\nname = \"tiny\"\nversion.workspace = true\nedition.workspace = true\n\n[dependencies]\ndep = { path = \"../dep\" }\n";
 
+/// The lock of the two packages at `version`, as cargo writes it.
+fn lock(version: &str) -> String {
+    format!(
+        "version = 4\n\n[[package]]\nname = \"dep\"\nversion = \"{version}\"\n\n[[package]]\nname = \"tiny\"\nversion = \"{version}\"\ndependencies = [\n \"dep\",\n]\n"
+    )
+}
+
 #[test]
 fn a_new_workspace_version_rebuilds_no_crate_and_stays_out_of_the_case() {
     let repo = repo("pin");
@@ -126,6 +203,7 @@ fn a_new_workspace_version_rebuilds_no_crate_and_stays_out_of_the_case() {
         &repo.repo,
         &[
             ("Cargo.toml", Some(WORKSPACE)),
+            ("Cargo.lock", Some(&lock("1.0.0"))),
             ("dep/Cargo.toml", Some(DEP)),
             ("dep/src/lib.rs", Some("pub fn base() -> u32 {\n    1\n}\n")),
             ("tiny/Cargo.toml", Some(TINY)),
@@ -152,7 +230,10 @@ fn a_new_workspace_version_rebuilds_no_crate_and_stays_out_of_the_case() {
     );
     commit(
         &repo.repo,
-        &[("Cargo.toml", Some(&WORKSPACE.replace("1.0.0", "1.1.0")))],
+        &[
+            ("Cargo.toml", Some(&WORKSPACE.replace("1.0.0", "1.1.0"))),
+            ("Cargo.lock", Some(&lock("1.1.0"))),
+        ],
         "Bump the version",
     );
     let new = commit(
@@ -182,9 +263,10 @@ fn a_new_workspace_version_rebuilds_no_crate_and_stays_out_of_the_case() {
         !patch.contains("Cargo.toml") && !patch.contains("Cargo.lock"),
         "{patch}"
     );
-    assert_eq!(
-        run_git(&miner.work, &["diff", "HEAD", "--name-only"]),
-        "Cargo.toml\n"
+    let changed = run_git(&miner.work, &["diff", "HEAD", "--name-only"]);
+    assert!(
+        changed.lines().all(|path| pin::FILES.contains(&path)),
+        "{changed}"
     );
     assert_eq!(
         run_git(&miner.work, &["show", "HEAD:Cargo.toml"]),

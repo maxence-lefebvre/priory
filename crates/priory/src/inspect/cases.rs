@@ -100,6 +100,23 @@ fn one(flags: &Flags, name: &str) -> Option<String> {
     flags.get(name).and_then(|values| values.first()).cloned()
 }
 
+/// Writes the final `line` of `commit` to the log, with its tries when it took more than one.
+fn record(
+    file: &mut fs::File,
+    log: &mut BTreeMap<String, Value>,
+    commit: String,
+    mut line: Value,
+    tries: u32,
+) -> Result<(), String> {
+    if tries > 1 {
+        line["tries"] = json!(tries);
+    }
+    eprintln!("{line}");
+    writeln!(file, "{line}").map_err(|error| error.to_string())?;
+    log.insert(commit, line);
+    Ok(())
+}
+
 /// The case folders in `folder`: those that hold a `case.toml`.
 fn cases_in(folder: &Path) -> Result<u64, String> {
     match fs::read_dir(folder) {
@@ -185,6 +202,8 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
             tries,
             runs: 3,
             stop: mine::stop_on_signals()?,
+            worked: Default::default(),
+            held: Default::default(),
         };
         let commits = match flags.get("--commit") {
             Some(commits) => commits
@@ -194,7 +213,7 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
             None => miner.candidates(one(&flags, "--since").as_deref())?,
         };
         mine::state(&state, &out, &[&miner.work, &miner.target])?;
-        fs::create_dir_all(&state).map_err(|error| format!("{}: {error}", state.display()))?;
+        miner.claim()?;
         let mut log = mined(&state)?;
         let mut file = fs::OpenOptions::new()
             .create(true)
@@ -202,6 +221,7 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
             .open(state.join(LOG))
             .map_err(|error| error.to_string())?;
         let mut left = false;
+        let mut faults = Vec::new();
         for commit in commits {
             let valid = cases_in(&out)? + sealed.as_deref().map_or(Ok(0), cases_in)?;
             if valid >= stop_at {
@@ -214,12 +234,17 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
             {
                 continue;
             }
-            let (mut line, tries) = match miner.mine(&commit)? {
+            let (line, tries) = match miner.mine(&commit)? {
                 mine::Mined::Case { found, tries } => {
                     write_case(&out, &found, &flags)?;
                     (json!({ "commit": commit, "kind": found.kind }), tries)
                 }
                 mine::Mined::Not { why, tries } => (json!({ "commit": commit, "why": why }), tries),
+                mine::Mined::Fault { why } => {
+                    eprintln!("{}", json!({ "commit": commit, "again": why }));
+                    faults.push((commit, why));
+                    continue;
+                }
                 mine::Mined::Again { why, tries } => {
                     eprintln!(
                         "{}",
@@ -232,12 +257,25 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                     continue;
                 }
             };
-            if tries > 1 {
-                line["tries"] = json!(tries);
+            record(&mut file, &mut log, commit, line, tries)?;
+        }
+        // An outage fails every step: a fault counts as a try only when another step worked.
+        if !faults.is_empty() && !miner.worked() {
+            println!("{}", summary(&log));
+            return Err(format!(
+                "cargo or the machine failed every step of this run ({}), so no commit's try was \
+                 counted: fix that, then run again",
+                faults[0].1
+            ));
+        }
+        for (commit, why) in faults {
+            match miner.settle(&commit, &why)? {
+                mine::Mined::Not { why, tries } => {
+                    let line = json!({ "commit": commit, "why": why });
+                    record(&mut file, &mut log, commit, line, tries)?;
+                }
+                _ => left = true,
             }
-            eprintln!("{line}");
-            writeln!(file, "{line}").map_err(|error| error.to_string())?;
-            log.insert(commit, line);
         }
         println!("{}", summary(&log));
         Ok(left)

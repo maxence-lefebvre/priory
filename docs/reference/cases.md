@@ -70,11 +70,12 @@ The hidden lines are the commit's changes to test files, and its changes inside 
 items of other Rust files. A test file is under a `tests` folder or is named `tests.rs`,
 `*_tests.rs` or `*_test.rs`. `hidden.patch` also holds the fixtures, as a binary patch: every
 file other than Rust that the commit changes under a `tests` folder, every snapshot (a `.snap`
-file or a file in a `snapshots` folder), and every new file whose name a hidden line holds, such
-as `examples/n.txt`. The miner checks each fixture out of the commit, so it keeps its mode, a
+file or a file in a `snapshots` folder), and every new file outside a `src` folder whose folder
+and name a hidden line holds, such as `examples/n.txt`. The miner checks each fixture out of the commit, so it keeps its mode, a
 link stays a link, a file that `.gitignore` covers is kept, and its bytes are not changed. Any
-other file the commit changes, such as an example that no hidden test names, is left to the
-solution. The named tests are the `#[test]` functions the commit added and the parent did not
+other file the commit changes is left to the solution: an example that no hidden test names, and
+also a file the commit only edits, even when a hidden test names it, since that edit is part of
+the work. The named tests are the `#[test]` functions the commit added and the parent did not
 define in the same package, so a commit that only moves tests is no case.
 
 REPO may be any folder of the repository. The miner keeps its log, its worktree and its cargo
@@ -86,7 +87,8 @@ marks it, and refuses a `--work` folder it did not make. When the folder was rem
 the worktree again over git's stale entry for that path. Its git and cargo take no `GIT_DIR`,
 `GIT_WORK_TREE` or other repository variable from the environment, as git sets one for an
 alias or a hook it runs. So it never checks out or cleans a person's checkout. The worktree
-stays registered in the repository: `git worktree remove` drops it. Git runs no hook of the
+stays registered in the repository: `git worktree remove` drops it. A miner locks its `--state`
+folder and its worktree, and a second miner on either one stops with an error that names it. Git runs no hook of the
 repository, and the repository's diff and log settings do not change what the miner reads.
 
 ### Phases
@@ -106,15 +108,19 @@ until priory memory acquire --gb 3 -- priory cases mine --out BANK --state STATE
 ```
 
 A cut counts as one of the commit's tries when its phase started in the run's first half. A fault
-of the machine counts too, and so does a cargo that failed before any test ran. After `--tries` of them,
-3 by default, the commit is logged with `timeout`, or with that fault, and a `tries` count.
-Before that, each one prints a line with `again` on stderr and logs nothing. A line whose commit
-took more than one try has its `tries` too.
+of the machine counts too, and so does a cargo that failed before any test ran, but only when
+another cargo step of the same run worked. A run in which every cargo step failed, as in an outage
+or on a full disk, counts no try and exits 1. After `--tries` of them, 3 by default, the commit is
+logged with `timeout`, or with that fault, and a `tries` count. Before that, each one prints a
+line with `again` on stderr and logs nothing. A line whose commit took more than one try has its
+`tries` too.
 
 A release commit changes the workspace version, and a new version rebuilds every crate. So the
 miner pins `workspace.package.version` in its worktree, with the path dependencies of
-`[workspace.dependencies]` and the workspace's packages in `Cargo.lock`, to the first version it
-built, kept in `pin` in the `--state` folder. Only the hidden files are staged for
+`[workspace.dependencies]`, to the first version it built, kept in `pin` in the `--state` folder.
+Cargo then updates the workspace's packages in `Cargo.lock` itself. A member manifest that names
+a path dependency with its own `version` is not pinned, and its build fails when that version no
+longer matches. Only the hidden files are staged for
 `hidden.patch`, so the patch never holds the pin, and a case's `start` is the parent's commit. A
 test that compares `CARGO_PKG_VERSION` with a file sees the pinned version.
 
@@ -144,13 +150,15 @@ Commits whose subject starts with `Release ` are skipped. Each commit it tried i
 | `flaky at the commit` | A test failed on the second or third run |
 | `passes on the parent` | Every named test passed with only the tests applied |
 | `a named test did not run on the parent` | The tests applied to the parent compiled, and a named test did not run, though other tests may have |
-| `a fault of the machine` | A signal killed a compiler or a test binary, or the disk was full, on each of `--tries` runs |
+| `a fault of the machine` | A signal killed cargo, a compiler, a linker or a test binary, cargo failed with no compiler diagnostic, or the disk or memory was full, on each of `--tries` runs |
 | `timeout` | A phase was cut at the end of the run on each of `--tries` runs |
 | `has no parent` | The repository's first commit |
 
 A `--commit` that names no commit of the repository is an error, and so is a git that fails while
 the miner reads a commit's parents. A signal, such as Ctrl-C, stops the miner with cargo and the
-tests cargo runs, and logs nothing for the commit it was on. `--stop-at N` stops once the bank and
+tests cargo runs, and logs nothing for the commit it was on. A cargo that a signal killed alone is
+a fault of the machine. The stop kills cargo's process group, so a test that starts its own
+session with `setsid` outlives it. `--stop-at N` stops once the bank and
 the `--sealed` folder hold N cases. With `--sealed`, the miner skips each commit whose case is
 sealed, so a new or lost `--state` does not mine it back into the bank.
 

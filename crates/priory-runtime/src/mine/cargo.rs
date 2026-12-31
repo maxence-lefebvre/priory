@@ -22,9 +22,16 @@ pub struct Run {
 
 /// Reads `cargo test` output, its stdout and stderr together.
 pub fn read(output: &str) -> Run {
-    let compiled = !output
+    // Only a compiler diagnostic says that the code does not build: a linker or a compiler that
+    // the machine killed says "could not compile" too.
+    let diagnostic = output.lines().any(|line| {
+        line.starts_with("error[E")
+            || line.trim_start().starts_with("--> ") && line.contains(".rs:")
+    });
+    let could_not = output
         .lines()
-        .any(|line| line.starts_with("error[E") || line.starts_with("error: could not compile"));
+        .any(|line| line.starts_with("error: could not compile"));
+    let compiled = !diagnostic && !could_not;
     let tests: Vec<(String, bool)> = output
         .lines()
         .filter_map(|line| line.strip_prefix("test "))
@@ -43,10 +50,13 @@ pub fn read(output: &str) -> Run {
         && tests.is_empty()
         && !output.lines().any(|line| line.starts_with("running "))
         && output.lines().any(|line| line.starts_with("error:"));
-    let fault = output.lines().any(|line| {
-        line.contains("process didn't exit successfully") && line.contains("(signal: ")
-            || line.contains("No space left on device")
-    });
+    let fault = could_not && !diagnostic
+        || output.lines().any(|line| {
+            line.contains("process didn't exit successfully") && line.contains("(signal: ")
+                || line.contains("terminated with signal")
+                || line.contains("No space left on device")
+                || line.contains("Cannot allocate memory")
+        });
     Run {
         compiled,
         early,
@@ -143,6 +153,23 @@ mod tests {
 
         assert_eq!(killed.refuses(&["a".to_owned()]), Some(FAULT));
         assert_eq!(full.refuses(&["a".to_owned()]), Some(FAULT));
+    }
+
+    #[test]
+    fn a_linker_the_machine_killed_is_a_fault_and_not_a_compile_case() {
+        let killed = read(
+            "   Compiling tiny v0.1.0\nerror: linking with `cc` failed: exit status: 1\n  |\n  = note: collect2: fatal error: ld terminated with signal 9 [Killed]\n\nerror: could not compile `tiny` (test \"two\") due to 1 previous error\n",
+        );
+        let unexplained = read("error: could not compile `tiny` (lib)\n");
+        let code = read(
+            "error[E0425]: cannot find function `two` in crate `tiny`\n --> tests/two.rs:3:22\n\nerror: could not compile `tiny` (test \"two\") due to 1 previous error\n",
+        );
+
+        assert!(
+            killed.fault && unexplained.fault,
+            "{killed:?} {unexplained:?}"
+        );
+        assert!(!code.fault && !code.compiled, "{code:?}");
     }
 
     #[test]

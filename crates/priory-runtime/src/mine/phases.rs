@@ -31,6 +31,11 @@ pub enum Mined {
         why: String,
         tries: u32,
     },
+    /// Cargo or the machine failed a step. It counts as a try only through [`Miner::settle`],
+    /// once another cargo step of the run worked, since an outage fails every step.
+    Fault {
+        why: String,
+    },
 }
 
 /// What a commit's earlier runs did.
@@ -46,6 +51,7 @@ struct Progress {
 enum Ended {
     Verdict(Result<Found, String>),
     Again { why: &'static str, counts: bool },
+    Fault(&'static str),
 }
 
 /// Writes `bytes` to `path` through a new file renamed over it, so a reader never sees half of it
@@ -103,6 +109,7 @@ impl Miner {
                 tries: 1,
             });
         };
+        self.claim()?;
         self.ready(commit)?;
         let mut progress = self.progress(commit)?;
         let ended = self.phases(commit, &parent, &mut progress)?;
@@ -116,7 +123,34 @@ impl Miner {
                 });
             }
             Ended::Again { why, counts } => (why, counts),
+            Ended::Fault(why) => {
+                return Ok(Mined::Fault {
+                    why: why.to_owned(),
+                });
+            }
         };
+        self.count(commit, progress, why, counts)
+    }
+
+    /// Counts a fault of `commit` as one of its tries, once [`Miner::worked`] says that the
+    /// machine and cargo worked in this run.
+    pub fn settle(&self, commit: &str, why: &str) -> Result<Mined, String> {
+        let progress = self.progress(commit)?;
+        self.count(commit, progress, why, true)
+    }
+
+    /// True once a cargo step of this run ended without a fault.
+    pub fn worked(&self) -> bool {
+        self.worked.load(Ordering::SeqCst)
+    }
+
+    fn count(
+        &self,
+        commit: &str,
+        mut progress: Progress,
+        why: &str,
+        counts: bool,
+    ) -> Result<Mined, String> {
         progress.tries += u32::from(counts);
         if progress.tries >= self.tries {
             let _ = fs::remove_file(self.progress_file(commit));
@@ -288,7 +322,7 @@ impl Miner {
     /// Puts the worktree at `parent` with the hidden files of `commit`, and returns them as a
     /// patch on `parent`, or why the commit is not a case. Only the hidden files are staged, so
     /// the patch never holds the version pin.
-    fn parent_side(
+    pub(super) fn parent_side(
         &self,
         parent: &str,
         commit: &str,
@@ -317,10 +351,7 @@ impl Miner {
                 write(&path, text.as_bytes())?;
             }
         }
-        // Deletions first, so that a folder the commit turns into a file is gone before it.
-        let mut fixtures: Vec<&(String, bool)> = selection.fixtures.iter().collect();
-        fixtures.sort_by_key(|(_, deleted)| !deleted);
-        for (fixture, deleted) in fixtures {
+        for (fixture, deleted) in &selection.fixtures {
             if *deleted {
                 self.remove(fixture)?;
                 continue;
@@ -348,7 +379,7 @@ impl Miner {
         let (present, gone): (Vec<&String>, Vec<&String>) = own
             .iter()
             .filter(|path| !pin::FILES.contains(&path.as_str()))
-            .partition(|path| fs::symlink_metadata(self.work.join(path)).is_ok());
+            .partition(|path| self.exists(path));
         for (paths, verb) in [
             (
                 gone,
@@ -375,8 +406,29 @@ impl Miner {
         Ok(Ok(patch?))
     }
 
+    /// True when `path` is in the worktree itself: each folder on its way is a real folder, not
+    /// a link, and the path is there. A path beyond a link counts as gone.
+    fn exists(&self, path: &str) -> bool {
+        let mut at = self.work.clone();
+        let parts: Vec<_> = Path::new(path).components().collect();
+        let Some((last, folders)) = parts.split_last() else {
+            return false;
+        };
+        for part in folders {
+            at.push(part);
+            if !fs::symlink_metadata(&at).is_ok_and(|meta| meta.is_dir()) {
+                return false;
+            }
+        }
+        at.push(last);
+        fs::symlink_metadata(&at).is_ok()
+    }
+
     /// Removes the file `path` of the worktree, then each folder it leaves empty.
     fn remove(&self, path: &str) -> Result<(), String> {
+        if !self.exists(path) {
+            return Ok(());
+        }
         let at = self.work.join(path);
         if fs::symlink_metadata(&at).is_ok_and(|meta| !meta.is_dir()) {
             fs::remove_file(&at).map_err(|error| format!("{}: {error}", at.display()))?;
@@ -395,10 +447,9 @@ impl Miner {
 
 /// The reason to try again when the machine or cargo failed `run`, rather than the code.
 fn again(run: &cargo::Run) -> Option<Ended> {
-    let why = match (run.fault, run.early) {
-        (true, _) => cargo::FAULT,
-        (false, true) => cargo::EARLY,
-        (false, false) => return None,
-    };
-    Some(Ended::Again { why, counts: true })
+    match (run.fault, run.early) {
+        (true, _) => Some(Ended::Fault(cargo::FAULT)),
+        (false, true) => Some(Ended::Fault(cargo::EARLY)),
+        (false, false) => None,
+    }
 }

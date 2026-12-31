@@ -120,3 +120,42 @@ fn a_wide_inter_hunk_context_keeps_a_test_apart_from_the_code() {
     assert_eq!(selection.targets.len(), 1);
     assert_eq!(selection.targets[0].names, ["new"]);
 }
+
+#[test]
+fn a_fixture_folder_that_becomes_a_link_is_never_followed_on_a_resume() {
+    let repo = repo("folder-to-link");
+    start(&repo);
+    let parent = commit(
+        &repo.repo,
+        &[
+            ("other/a.txt", Some("1\n")),
+            ("tests/data/a.txt", Some("1\n")),
+        ],
+        "Add data",
+    );
+    fs::remove_dir_all(repo.repo.join("tests/data")).unwrap();
+    std::os::unix::fs::symlink("../other", repo.repo.join("tests/data")).unwrap();
+    let test = "#[test]\nfn data_is_one() {\n    let path = concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/tests/data/a.txt\");\n    assert_eq!(std::fs::read_to_string(path).unwrap(), \"1\\n\");\n}\n";
+    let commit = commit(
+        &repo.repo,
+        &[("tests/t.rs", Some(test))],
+        "Link the data, and test it",
+    );
+    let miner = miner(&repo);
+    let selection = miner.select(&parent, &commit).unwrap();
+
+    let first = miner.parent_side(&parent, &commit, &selection).unwrap();
+    let again = miner.parent_side(&parent, &commit, &selection).unwrap();
+
+    assert!(first.is_ok() && again.is_ok(), "{first:?} {again:?}");
+    assert_eq!(
+        fs::read_to_string(miner.work.join("other/a.txt")).unwrap(),
+        "1\n"
+    );
+    assert!(
+        fs::symlink_metadata(miner.work.join("tests/data"))
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}

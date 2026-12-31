@@ -420,3 +420,53 @@ fn cases_seal_drops_a_bank_copy_of_a_case_already_sealed() {
     assert!(sealed.join("c1/case.toml").is_file());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn cases_mine_counts_no_try_in_a_run_where_cargo_failed_every_step() {
+    let dir = outside("cases-outage");
+    let repo = dir.join("repo");
+    fs::create_dir_all(&repo).unwrap();
+    git_in(&repo, &["init", "-q"]);
+    // Every build fails before it starts, as when a dependency cannot be fetched.
+    let manifest = format!("{MANIFEST}\n[dependencies]\nmissing = {{ path = \"missing\" }}\n");
+    commit(
+        &repo,
+        &[("Cargo.toml", &manifest), ("src/lib.rs", ONE)],
+        "Start",
+    );
+    for name in ["a", "b"] {
+        commit(
+            &repo,
+            &[(
+                &format!("tests/{name}.rs"),
+                &format!("#[test]\nfn {name}_is_one() {{\n    assert_eq!(tiny::one(), 1);\n}}\n"),
+            )],
+            &format!("Test {name}"),
+        );
+    }
+    let mine = || {
+        harness::priory()
+            .args(["cases", "mine"])
+            .arg(&repo)
+            .arg("--out")
+            .arg(dir.join("bank"))
+            .arg("--state")
+            .arg(dir.join("state"))
+            .output()
+            .unwrap()
+    };
+
+    let runs: Vec<_> = (0..4).map(|_| mine()).collect();
+
+    for run in &runs {
+        assert_eq!(run.status.code(), Some(1), "{run:?}");
+        assert!(
+            String::from_utf8_lossy(&run.stderr).contains("failed every step of this run"),
+            "{run:?}"
+        );
+    }
+    let log = fs::read_to_string(dir.join("state/mined.jsonl")).unwrap();
+    assert_eq!(log.lines().count(), 1, "{log}");
+    assert!(log.contains("has no parent"), "{log}");
+    let _ = fs::remove_dir_all(&dir);
+}

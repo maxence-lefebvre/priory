@@ -83,6 +83,8 @@ fn miner(repo: &Repo) -> Miner {
         tries: 3,
         runs: 1,
         stop: Arc::new(AtomicBool::new(false)),
+        worked: AtomicBool::new(false),
+        held: Default::default(),
     }
 }
 
@@ -604,5 +606,57 @@ fn a_removed_worktree_folder_is_made_again() {
     assert_eq!(
         fs::read_to_string(miner.work.join("a.txt")).unwrap(),
         "two\n"
+    );
+}
+
+#[test]
+fn a_worktree_at_its_commit_keeps_the_miners_own_files_and_loses_the_others() {
+    let repo = repo("kept");
+    commit(&repo.repo, &[("a.txt", Some("one\n"))], "Start");
+    let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
+    let miner = miner(&repo);
+    let own: BTreeSet<String> = ["Cargo.lock".to_owned()].into();
+    miner.checkout(&second, &own).unwrap();
+    fs::write(miner.work.join("Cargo.lock"), "built\n").unwrap();
+
+    miner.checkout(&second, &own).unwrap();
+    let kept = miner.work.join("Cargo.lock").exists();
+    fs::write(miner.work.join("junk.txt"), "left\n").unwrap();
+    miner.checkout(&second, &own).unwrap();
+
+    assert!(kept);
+    assert!(!miner.work.join("junk.txt").exists());
+    assert!(!miner.work.join("Cargo.lock").exists());
+}
+
+#[test]
+fn a_second_miner_on_the_same_state_or_worktree_is_refused() {
+    let repo = repo("locks");
+    commit(&repo.repo, &[("a.txt", Some("one\n"))], "Start");
+    let second = commit(&repo.repo, &[("a.txt", Some("two\n"))], "Change");
+    let first = miner(&repo);
+    assert_eq!(
+        settled(first.mine(&second)),
+        Err("adds no Rust test".to_owned())
+    );
+    let same_state = miner(&repo);
+    let same_work = Miner {
+        state: repo.dir.join("other-state"),
+        ..miner(&repo)
+    };
+
+    let refused = [same_state.mine(&second), same_work.mine(&second)];
+
+    assert!(
+        refused[0]
+            .as_ref()
+            .is_err_and(|error| error.contains("uses this state folder")),
+        "{refused:?}"
+    );
+    assert!(
+        refused[1]
+            .as_ref()
+            .is_err_and(|error| error.contains("uses this worktree")),
+        "{refused:?}"
     );
 }
