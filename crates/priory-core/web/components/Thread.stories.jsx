@@ -23,12 +23,14 @@ const TASK = {
   inbox: Array.from({ length: 12 }, (_, at) => ({ seq: at, type: "github.check_run.completed", subject: "acme/shop#212", outcome: "routed", task: 7, time: ago(50 - at) })),
 };
 
-const Page = ({ task, asks = [ASK] }) => {
+const Page = ({ task, asks = [ASK], column = false }) => {
   const open = openOf(asks, task);
+  const thread = <Thread task={task} tasks={[]} rows={threadOf(task)} open={open} target={null} terminal={null} />;
   return (
     <div className="flat" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div className="pinned taskhead"><TaskHead task={task} /></div>
-      <div className="scroll" id="task-scroll"><Thread task={task} tasks={[]} rows={threadOf(task)} open={open} target={null} terminal={null} /></div>
+      {/* With `column`, the thread sits in the task page's column, a grid that sizes to its content. */}
+      <div className="scroll" id="task-scroll">{column ? <div className="tcol"><section className="thappened">{thread}</section></div> : thread}</div>
       <Dock task={task} open={open} />
     </div>
   );
@@ -38,7 +40,7 @@ export default {
   title: "Thread",
   component: Thread,
   parameters: { seed, layout: "fullscreen" },
-  render: ({ width, task = TASK, asks }) => <div style={{ width, height: 844 }}><Page task={task} asks={asks} /></div>,
+  render: ({ width, task = TASK, asks, column }) => <div style={{ width, height: 844 }}><Page task={task} asks={asks} column={column} /></div>,
 };
 
 /** The task as one thread: the folded events, the result, the pull request and the open ask, then the dock. */
@@ -121,7 +123,7 @@ const CLEAN = { id: 10, step: "probe-docs", action: "run", status: "clean", crea
 
 /** A run step's JSON result: its summary as plain text, and the object in a closed fold that opens to scroll inside its box. */
 export const CodeStepResult = {
-  args: { width: 390, task: { ...TASK, steps: [PROBE, CLEAN, { id: 11, step: "open-pr", action: "open-pr", status: "opened", created: ago(3), result: null }] } },
+  args: { width: 390, column: true, task: { ...TASK, steps: [PROBE, CLEAN, { id: 11, step: "open-pr", action: "open-pr", status: "opened", created: ago(3), result: null }] } },
   play: async ({ canvasElement }) => {
     const page = within(canvasElement);
     await expect(page.getByText("Eleven endpoints answer slower than their budget. <b>not bold</b>")).toBeVisible();
@@ -129,6 +131,11 @@ export const CodeStepResult = {
     const fold = page.getAllByText("JSON result")[0];
     await tap(fold);
     await waitFor(() => expect(page.getByLabelText("JSON result of probe")).toBeVisible());
+    // The object's widest line scrolls inside its box, and never widens the thread.
+    const box = page.getByLabelText("JSON result of probe");
+    await expect(box.scrollWidth).toBeGreaterThan(box.clientWidth);
+    const scroller = canvasElement.querySelector("#task-scroll");
+    await expect(scroller.scrollWidth).toBe(scroller.clientWidth);
     await expect(page.queryByText(/open-pr, opened/)).toBeNull();
   },
 };

@@ -275,7 +275,8 @@ button.row { width: 100%; font: inherit; color: inherit; text-align: left; backg
 .e .jres > summary .ico { flex: none; color: var(--text-3); }
 .e .jres[open] > summary .ico { rotate: 90deg; }
 .e .jres > summary .count { margin-left: auto; font-weight: 400; color: var(--text-3); white-space: nowrap; }
-.e .jres .jbox { margin: 4px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); overflow: auto; max-height: 24em; }
+/* Its widest line must not widen the thread column, a grid that sizes to its content: the box scrolls instead. */
+.e .jres .jbox { contain: inline-size; margin: 4px 0 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); overflow: auto; max-height: 24em; }
 .e .jres pre { margin: 0; white-space: pre; overflow-wrap: normal; }
 @media (pointer: coarse) { .e .jres > summary { min-height: var(--control); } }
 .e .scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 400 var(--type-caption) var(--font-ui); }
