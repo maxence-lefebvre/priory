@@ -29,4 +29,5 @@ id = "submit"
 decides = "human"
 effect = "none"
 options = ["submitted", "discarded"]
+rationale = "Only the person knows whether they submitted the review"
 next = { submitted = "done", discarded = "stop" }

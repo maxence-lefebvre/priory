@@ -207,6 +207,28 @@ fn ci_timeout_try_again_gives_the_worker_a_fresh_gate() {
     );
 }
 
+#[test]
+fn ci_timeout_stop_starts_no_run_and_asks_nothing_until_a_new_head() {
+    let setup = gated("ci-timeout-stop");
+    setup.calls(&[passed_at(DEF)]);
+    setup.publish(&check(1, 1));
+    stays_asleep_after(&setup, 2);
+    setup.age_gate(2, "-2 hours");
+    setup.until("asks", |rows| rows.len() == 1);
+
+    let answered = setup.priory(&["answer", "1", "stop", "--revision", "1"]);
+    assert!(answered.status.success(), "{answered:?}");
+    setup.age_gate(2, "-3 hours");
+    setup.publish(&check(2, 1));
+    stays_asleep_after(&setup, 2);
+    assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
+
+    let mut moved = check(3, 1);
+    moved.data["head_sha"] = json!(DEF);
+    setup.publish(&moved);
+    setup.until("runs", |rows| rows.len() == 3);
+}
+
 impl Setup {
     /// The intake on host `a` publishes a poll of `sources` and GitHub `repos` from `ago` back, as
     /// on a shared log.

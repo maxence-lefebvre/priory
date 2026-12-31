@@ -33,7 +33,7 @@ const Row = ({ name, keys }) => <><dt>{name}</dt><dd><Keys keys={keys} /></dd></
 /** The sheet's groups of keys and its setting, under its head. */
 export const KeysMap = () => <>
   <div className="keymap">
-    <section><h3>Anywhere</h3><dl><Row name="Search or run" keys={["Ctrl", "K"]} /><Row name="Send what you wrote" keys={["Ctrl", "Enter"]} /></dl></section>
+    <section><h3>Anywhere</h3><dl><Row name="Search or run" keys={["Ctrl", "K"]} /><Row name="Plan usage" keys={["u"]} /><Row name="Send what you wrote" keys={["Ctrl", "Enter"]} /></dl></section>
     <section><h3>Go to</h3><dl>{Object.entries(GO).map(([letter, [, name]]) => <Row key={letter} name={name} keys={["g", letter]} />)}<Row name="Next ask" keys={["g", "n"]} /></dl></section>
     <section><h3>This list</h3><dl><Row name="Next, previous" keys={["j", "k"]} /><Row name="Open" keys={["Enter"]} /><Row name="Close" keys={["Esc"]} /><Row name="Filter the list, or search" keys={["/"]} /><Row name="Add a task" keys={["n"]} /><Row name="This sheet" keys={["?"]} /></dl></section>
     <section className="span"><h3>A runbook</h3><dl><Row name="Next, previous step" keys={["j", "k"]} /><Row name="Next, previous runbook" keys={["]", "["]} /><Row name="Open the step" keys={["Enter"]} /><Row name="Add a step after it" keys={["a"]} /><Row name="Edit it" keys={["e"]} /><Row name="Move it down, up" keys={["Shift", "J", "K"]} /><Row name="Its menu" keys={["m"]} /><Row name="Done, then again to send" keys={["x"]} /><Row name="Close, then again to send" keys={["Shift", "D"]} /><Row name="Filter the steps" keys={["/"]} /></dl></section>

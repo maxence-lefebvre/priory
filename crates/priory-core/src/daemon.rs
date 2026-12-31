@@ -39,6 +39,7 @@ mod adds;
 mod beside;
 mod chores;
 mod draining;
+mod exits;
 mod inputs;
 mod launches;
 #[cfg(test)]

@@ -7,7 +7,8 @@ import { guide as guideRead } from "../reads/guide.js";
 import { apiOf, guideOnOpen, isPull } from "../review.js";
 import { failureWords, post, writeRefusal } from "../session.js";
 import { rangeOf } from "../steps.js";
-import { useGuide, useMoves, useStepHunks, useUsage } from "./useReview.js";
+import { useGuide, useMoves, useStepHunks } from "./useReview.js";
+import { useUsage } from "./useUsage.js";
 
 const EMPTY = [];
 const BLANK = { visited: EMPTY, at: null, first: {} };

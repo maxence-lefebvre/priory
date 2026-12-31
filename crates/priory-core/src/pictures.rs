@@ -1,7 +1,8 @@
 //! The pictures and videos an ask shows: each `![alt](path)` of its question, its text and its plan
-//! whose file lies beneath `.priory/` of the asker's folder. Priory reads each one when the ask is
-//! asked, under the evidence store's size limit and type check, and serves the bytes it stored
-//! then, so a person approves what they saw (docs/daemon/asks.md#pictures-in-an-ask).
+//! whose file lies beneath `.priory/` of the asker's folder, named from that folder or from
+//! `.priory/` itself. Priory reads each one when the ask is asked, under the evidence store's size
+//! limit and type check, and serves the bytes it stored then, so a person approves what they saw
+//! (docs/daemon/asks.md#pictures-in-an-ask).
 
 use crate::plan::{Refused, read_bounded};
 use regex::Regex;
@@ -268,7 +269,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// Reads `path`, a path the text names, beneath `.priory/` of `folder`, a canonical folder, or
-/// says why it shows none. `room`, when given, refuses a file its size alone takes past the
+/// says why it shows none. A relative path is read from `folder`, or from `.priory/` when
+/// `folder` has no such file. `room`, when given, refuses a file its size alone takes past the
 /// limits, before it is read.
 fn read_one(folder: &Path, path: &str, room: Option<&Room>) -> Result<Read, String> {
     if !path
@@ -300,7 +302,13 @@ fn read_one(folder: &Path, path: &str, room: Option<&Room>) -> Result<Read, Stri
     let file = if file.is_absolute() {
         file.to_path_buf()
     } else {
-        folder.join(file)
+        let from_folder = folder.join(file);
+        // A plan in `.priory/` names its sibling `a.png` as Markdown resolves it, beside itself.
+        if std::fs::symlink_metadata(&from_folder).is_err() && !file.starts_with(FOLDER) {
+            root.join(file)
+        } else {
+            from_folder
+        }
     };
     let most = crate::evidence::MOST_BYTES;
     let over = |bytes: u64| {

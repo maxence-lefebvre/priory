@@ -27,6 +27,17 @@ key = "issue.number"
 
 pub(crate) const OUTPUT: &str = "factory.intake";
 
+/// The instant at `time`, such as `10:00:00`, on 1 January three years after the real clock's
+/// year, read once per process: a date the real clock never reaches during a test.
+pub(crate) fn years_on(time: &str) -> String {
+    static YEAR: std::sync::OnceLock<i16> = std::sync::OnceLock::new();
+    let year = YEAR.get_or_init(|| {
+        let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+        now.year() + 3
+    });
+    format!("{year}-01-01T{time}Z")
+}
+
 /// Undoes migration 117, which adds labels, an unaccepted request's reason and its index, and
 /// drops the later inbox indexes over columns an older schema lacks.
 macro_rules! undo_labels {
@@ -311,6 +322,44 @@ impl Setup {
     /// Starts the daemon through the path `exe`, as a person or a service invokes it.
     pub(crate) fn start_as(&mut self, exe: &Path) {
         self.start_with(exe, &[]);
+    }
+
+    /// Starts the daemon with its loop's writes logged, for [`Self::assert_blocks_commit_with_their_repairs`].
+    pub(crate) fn start_probing(&mut self) {
+        self.start_with(
+            Path::new(env!("CARGO_BIN_EXE_priory")),
+            &[("PRIORY_PROBE_WRITES", "1")],
+        );
+    }
+
+    /// Asserts that the loop set each task it blocked to its next state in the transaction that
+    /// blocked it, so no reader saw the block, and that it did so at least once. Needs
+    /// [`Self::start_probing`].
+    pub(crate) fn assert_blocks_commit_with_their_repairs(&self) {
+        let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap();
+        let writes: Vec<&str> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("priory probe: a write in "))
+            .filter_map(|line| Some(line.split_once(" from ")?.1.split_once(": ")?.1))
+            .collect();
+        let mut lifted = 0;
+        for (block, _) in (writes.iter().enumerate())
+            .filter(|(_, sql)| sql.starts_with("UPDATE tasks SET state = 'blocked'"))
+        {
+            let after = &writes[block + 1..];
+            let Some(set) =
+                (after.iter()).position(|sql| sql.starts_with("UPDATE tasks SET state = ?2"))
+            else {
+                continue;
+            };
+            assert!(
+                !after[..set].iter().any(|sql| sql.starts_with("BEGIN")),
+                "a commit ends the block before its repair: {:#?}",
+                &after[..=set]
+            );
+            lifted += 1;
+        }
+        assert!(lifted > 0, "no repaired block in the probe's log:\n{log}");
     }
 
     pub(crate) fn start_with(&mut self, exe: &Path, env: &[(&str, &str)]) {
