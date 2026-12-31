@@ -13,6 +13,8 @@ Object.assign(globalThis, {
   addEventListener() {}, removeEventListener() {},
   // A frame comes in the task after the draw, as a browser's does once nothing else waits.
   requestAnimationFrame: (run) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+  // The list keeps its focused control by a selector as it leaves.
+  CSS: { escape: (text) => text.replace(/["\\]/g, "\\$&") },
 });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -20,7 +22,7 @@ const { QueryClientProvider } = await import("@tanstack/react-query");
 const { cache } = await import("../data.js");
 const { keyOf } = await import("../queries.js");
 const { Place } = await import("./place.js");
-const { DeskDrawer, DeskPage, deskKey } = await import("./Desk.jsx");
+const { DeskDrawer, DeskList, DeskPage, deskKey } = await import("./Desk.jsx");
 const { answers } = await import("./Asks.jsx");
 const { resort } = await import("./deck.js");
 const { history } = await import("../router.js");
@@ -54,8 +56,9 @@ function serve(t, held = []) {
   return { sent, answer: (path, status, body) => act(async () => { waiting.get(path)(status, body); await new Promise((resolve) => setTimeout(resolve, 0)); }) };
 }
 
-// `wide` draws the reader beside the list, where Write an answer and Later stand in its row; a phone keeps them behind More.
-async function draw(t, desk, href, asks = [], wide = false) {
+// `wide` draws the reader, where Write an answer and Later stand in its row; a phone keeps them behind More.
+// `listed` draws the wide list beside it.
+async function draw(t, desk, href, asks = [], wide = false, listed = false) {
   // Each draw is a new visit, whose order is the server's.
   resort();
   history.push(href);
@@ -69,7 +72,7 @@ async function draw(t, desk, href, asks = [], wide = false) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const place = () => ({ size: wide ? "wide" : "compact", href: `${history.location.pathname}${history.location.search ?? ""}`, at: { here: "desk", ask: null }, trail: { list: "desk", listUrl: "/" }, entry: {} });
-  const Page = () => <QueryClientProvider client={cache}><Place.Provider value={place()}>{wide ? <DeskDrawer /> : <DeskPage />}</Place.Provider></QueryClientProvider>;
+  const Page = () => <QueryClientProvider client={cache}><Place.Provider value={place()}>{wide ? <>{listed ? <DeskList /> : null}<DeskDrawer /></> : <DeskPage />}</Place.Provider></QueryClientProvider>;
   const redraw = () => act(async () => root.render(<Page />));
   await redraw();
   // The page follows the address as the app's router would: each move draws it again.
@@ -179,6 +182,27 @@ test("words being written stay, to copy, once someone else answers the ask", PRE
   await redraw();
   assert.match(host.querySelector(".gone").textContent, /Answered: b\./);
   assert.equal(host.querySelector(".keptdraft textarea").value, "use staging-c, the others are full");
+});
+
+test("a press on a ladder cell keeps the focus on the cell, and the caught-up page beside it stays the same page", PRESSED, async (t) => {
+  serve(t);
+  const alarm = { kind: "failed", id: 1, task: 1, key: "ENG-1", what: "Tests failed", since: "2026-11-25T07:00:00Z", priority: "alarm", turn: you };
+  const items = [alarm, askItem(12, "Pick a name")];
+  const { host } = await draw(t, deskOf(items), "/?card=ask%3A12&list=all", [ask(12, "Pick a name")], true, true);
+  const cell = (list) => host.querySelector(`nav.rungs a[href="/?list=${list}"]`);
+  const moveTo = async (list) => {
+    cell(list).focus();
+    await act(async () => history.push(`/?list=${list}`));
+    await wait(0);
+  };
+  await moveTo("decide");
+  assert.equal(document.activeElement, cell("decide"), "the reader's turn gives way to the caught-up page, and the focus stays on the cell");
+  const page = host.querySelector(".drawer .dquiet");
+  assert.match(page.querySelector(".dhero").textContent, /^2 turns wait on you now\.$/);
+  await moveTo("limits");
+  assert.equal(document.activeElement, cell("limits"), "an empty list keeps the focus on its cell too");
+  assert.equal(host.querySelector(".drawer .dquiet"), page, "a move between lists keeps the same page: no redraw, no flash, no lost scroll");
+  assert.match(page.querySelector(".dhero").textContent, /^2 turns wait on you now\.$/, "an empty list says what waits elsewhere");
 });
 
 test("the reader counts and J step through the rows in the order the list shows them", PRESSED, async (t) => {

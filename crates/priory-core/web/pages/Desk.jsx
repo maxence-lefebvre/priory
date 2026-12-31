@@ -459,13 +459,11 @@ export const DeskList = memo(function DeskList() {
   );
 });
 
-/** The reader beside the Desk's list. */
+/** The reader beside the Desk's list: a list with no turn selected draws the caught-up page. */
 export const DeskDrawer = memo(function DeskDrawer() {
   const read = useDeskData();
-  const { href } = usePlace();
-  const listed = listOf(searchOf(href)) !== null && cardOf(searchOf(href)) === null;
   if (!read.data) return <aside className="drawer" aria-label="Your turn" />;
-  return <aside className="drawer" aria-label="Your turn">{listed ? <p className="empty">Select a turn to read it here.</p> : <Deck data={read.data} phone={false} />}</aside>;
+  return <aside className="drawer" aria-label="Your turn"><Deck data={read.data} phone={false} /></aside>;
 });
 
 /** The Desk alone on a phone: the list with Start when the address names no turn, else the reader. */

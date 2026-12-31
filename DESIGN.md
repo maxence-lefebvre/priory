@@ -775,6 +775,12 @@ tasks are with agents or the world and when the person's last answer went out, t
 When turns come in while the person reads a quiet Desk, its title becomes "15 turns wait on you
 now." and a `.newturn` bar names the first, with Show it. Nothing else on the page moves.
 
+From 600 px the reader also draws this page whenever a list is open and no turn is selected, as
+`/?list=decide`. Its title follows what waits on the person, not the open list: an empty list
+beside lists that hold turns says "5 turns wait on you now." and names the first. A press on a
+ladder cell keeps the focus on the cell, and a move between lists keeps the page drawn, with its
+scroll.
+
 The banners sit above the card and the quiet Desk:
 
 - **Banners** that say nothing starts, the pause, the intake and a spend cap reached: a `--line`
@@ -867,7 +873,8 @@ unfolds the open group, cause or failing source, or the group of the open member
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
 with no turn shows the list alone. The phone's top bar holds the factory name, a link
-to [Settings](#settings), the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked.
+to [Settings](#settings), the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked, and a list with no turn
+selected has the caught-up page in the reader.
 
 ### Settings
 
