@@ -1404,6 +1404,7 @@ See [Memories: priory recap](memories.md#priory-recap).
 - `priory report list [--series SERIES] [--abbot ABBOT] [--json]`
 - `priory report pick PICK OPTION --expected REVISION [--task TASK]`
 - `priory report comment ROW --expected REVISION TEXT [--task TASK]`
+- `priory report comment --anchor KIND [--section SECTION] [--label LABEL] [--index N] --expected REVISION TEXT --task TASK`
 - `priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]`
 - `priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]`
 - `priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]`
@@ -1417,7 +1418,7 @@ Stores and reads the reports workflows write, acts on their picks and comments, 
 
 `put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series` and `--abbot` keep the reports of one series or one abbot, and `list --series` also lists the runs of that series that wrote no report, under `missing`. `show --series` prints the series' newest report, or with `--date` the last one written of that date, and fails naming the nearest dates when that date has none. `show` prints a section's block as text: each number or chart point on a line, a table in aligned columns, and prose line by line.
 
-`pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log. A run cannot write on another runner's report.
+`pick` picks an option of a report, and `comment` comments on a row, or with `--anchor` on any part: `headline`, a `stat` or `chart` point by `--label`, a `prose` paragraph, a `table` row or a `row` without an id by `--index`, each in `--section`. `show` prints every thread under Comments. `reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write goes to that runner through the log. A run cannot write on another runner's report.
 
 The other forms measure: `--workflow` prints outcome counts and rates per step, `risk` the share of tasks judged wrong per irreversible step, and `attention` the person-minutes per merged pull request. `asks`, `intake`, `consults` and `debates` print how auto answers, `pre` scripts, investigators and debate steps did.
 
@@ -1425,6 +1426,10 @@ The other forms measure: `--workflow` prints outcome counts and rates per step, 
 | ---- | ------- |
 | `--json` | Prints JSON |
 | `--link TITLE=URL` | Adds a link to the report put stores, checked and warned on as priory ask does |
+| `--anchor KIND` | With comment: the kind of part, row, headline, stat, chart, prose or table |
+| `--section SECTION` | With `--anchor`: the section's id |
+| `--label LABEL` | With `--anchor` stat or chart: the number's or the point's label |
+| `--index N` | With `--anchor` prose, table or row: the paragraph's or row's place, from 0 |
 | `--expected REVISION` | Refuses it once the report's revision differs |
 | `--task TASK` | The report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row |
 | `--series SERIES` | Lists only the reports of that series, such as trigger/morning, and its runs that wrote none; show prints its newest report |

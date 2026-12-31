@@ -44,10 +44,12 @@ fn a_comment_on_a_row_stores_shows_as_a_thread_and_wakes_the_task_with_one_line(
     assert_eq!(thread["replies"], json!([]));
     setup.until("outbox", |rows| with(rows, 3, "confirmed") >= 3);
     assert_eq!(
-        setup.typed()[2].lines().next(),
-        Some(
-            "The person commented on row eng-2409 in your report (reply with `priory report reply 1 TEXT`): Check the release branch first"
-        )
+        setup.typed()[2].lines().skip(1).take(3).collect::<Vec<_>>(),
+        [
+            "> row eng-2409",
+            "> Release build pauses",
+            "| Check the release branch first"
+        ]
     );
 }
 

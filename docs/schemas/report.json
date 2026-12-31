@@ -671,7 +671,7 @@
       "properties": {
         "comments": {
           "default": [],
-          "description": "Empty in a write: Priory fills it with the row's comment threads, oldest first. A row\nneeds an `id` to take comments.",
+          "description": "Empty in a write: Priory fills it with the row's comment threads, oldest first. Only a\nrow with an `id` lists its threads here; the report's `comments` lists every part's.",
           "items": true,
           "maxItems": 0,
           "type": "array"

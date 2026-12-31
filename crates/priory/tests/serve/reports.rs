@@ -22,6 +22,7 @@ fn a_report_put_from_a_file_reads_back_in_its_order_with_its_task_and_revision()
     expected["series"] = json!(null);
     expected["picks"] = json!({ "open": 1, "total": 1 });
     expected["comments_open"] = json!(0);
+    expected["comments"] = json!([]);
     expected["older"] = json!(null);
     expected["newer"] = json!(null);
     assert_eq!(setup.shown(&[])["report"], expected);
@@ -423,6 +424,7 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
         "series",
         "picks",
         "comments_open",
+        "comments",
         "older",
         "newer",
     ] {

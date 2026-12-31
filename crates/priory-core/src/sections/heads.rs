@@ -21,10 +21,11 @@ const HEADS: &str = "SELECT reports.task AS task, heads.date AS date, heads.gree
        titles.headline AS headline, titles.line AS line,
        reports.put AS put, NULL AS runner, NULL AS key, heads.writer AS writer,
        heads.abbot AS abbot, heads.series AS series, heads.picks_open AS picks_open,
-       heads.picks_total AS picks_total, heads.comments_open AS comments_open,
-       reports.task AS number
+       heads.picks_total AS picks_total,
+       coalesce(counts.open, heads.comments_open) AS comments_open, reports.task AS number
      FROM reports JOIN report_heads AS heads ON heads.task = reports.task
        LEFT JOIN report_titles AS titles ON titles.task = reports.task
+       LEFT JOIN report_comment_counts AS counts ON counts.task = reports.task
      UNION ALL SELECT reports.runner || ':' || reports.task, heads.date, heads.greeting,
        titles.headline, titles.line,
        reports.put, reports.runner, reports.key, heads.writer, heads.abbot, heads.series,
@@ -130,8 +131,10 @@ pub(super) fn headed(
 ) -> rusqlite::Result<Value> {
     let query = match runner {
         None => {
-            "SELECT writer, series, picks_open, picks_total, comments_open FROM report_heads
-             WHERE ?1 IS NULL AND task = ?2"
+            "SELECT writer, series, picks_open, picks_total,
+               coalesce((SELECT open FROM report_comment_counts AS counts
+                 WHERE counts.task = heads.task), comments_open)
+             FROM report_heads AS heads WHERE ?1 IS NULL AND task = ?2"
         }
         Some(_) => {
             "SELECT writer, series, picks_open, picks_total, comments_open

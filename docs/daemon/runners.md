@@ -573,7 +573,8 @@ the endpoint's `report`. Unnamed, they act on this machine's report when only it
 row, else on the newest report of the one runner that holds it. Pick ids and row keys are unique
 on one machine only, so when reports of more than one machine hold it, the write is refused and
 asks to name the report. A reply, resolve or reopen names another runner's comment as
-`<runner>:<id>`.
+`<runner>:<id>`. A comment with an anchor on a part other than a row names its report
+always ([reports.md](reports.md#what-names-a-part)).
 
 The machine first checks its copy of the report with the checks of the local verb, and with the
 same sentences, such as `task 7's report is at revision 5, not 4`. A write that copy refuses is
@@ -581,7 +582,10 @@ refused at once, and nothing is published. Otherwise the machine publishes
 [`priory.report.picked`](../reference/events.md#prioryreportpicked) or
 [`priory.report.commented`](../reference/events.md#prioryreportcommented) for that runner. Only
 that runner applies it, through the checks of the same local verb, so its check decides. When the
-copy here was older than the runner's report, the runner refuses it with its own sentence.
+copy here was older than the runner's report, the runner refuses it with its own sentence. A
+comment on a row by its id or key travels as it did before anchors. A comment on any other part
+travels with `comment` set to `anchor`: a runner on a release before anchors refuses it as a
+malformed comment and stores nothing, so the person sees why, and no thread lands on a row.
 
 The runner publishes [`priory.report.applied`](../reference/events.md#prioryreportapplied) with
 the outcome, and then posts the report's new revision, so every view converges. The CLI command

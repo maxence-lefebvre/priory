@@ -1629,10 +1629,11 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | `writer` | object or null | What wrote it: `abbot` (`id` and `name`, or null), `trigger`, `source` and `workflow`. Null on a report a release before writers posted. See [reports.md](../daemon/reports.md#who-wrote-a-report-and-its-series) |
 | `series` | string or null | The name every report of its job carries, such as `trigger/morning`; null for a one-off |
 | `picks` | object | `open`, its picks with no choice yet, and `total` |
-| `comments_open` | integer | Its unresolved threads on the rows it shows |
+| `comments_open` | integer | Its unresolved threads on every part, those whose part is gone included |
+| `comments` | array | Every thread on the report, oldest first: `id`, `author`, `text`, `created`, `resolved`, `replies`, then `anchor`, the part it is on now, `quote`, the part's text when the comment was written (null on a thread from a release before anchors), and `part`: `here`, `changed` or `gone`. See [reports.md](../daemon/reports.md#comment-on-a-part) |
 | `older`, `newer` | integer, string or null | The `task` of the report before and after it in its series, by `date` then by when it was written. Only on `/api/reports/latest`, `/api/reports/{task}` and `priory report show` |
 | `on_date` | integer | How many reports of its series share its `date`. Only on `priory report show --series` |
-| `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows. A section with a `kind` holds a block, and its `rows` stand in for it, as [reports.md](../daemon/reports.md#blocks) shows |
+| `sections` | array | In the order written. Each row's `comments` holds its threads while the row is there, as [reports.md](../daemon/reports.md#threads-across-writes) shows. A section with a `kind` holds a block, and its `rows` stand in for it, as [reports.md](../daemon/reports.md#blocks) shows |
 | `links` | array, absent | The report's [links](tools.md#links), each `title`, `url` and `kind`. Absent when it has none |
 
 ## Another view host

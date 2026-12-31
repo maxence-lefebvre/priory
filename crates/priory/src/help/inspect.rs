@@ -93,6 +93,7 @@ It redacts the text, and prints at most `N` bytes."#,
             "priory report list [--series SERIES] [--abbot ABBOT] [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
+            "priory report comment --anchor KIND [--section SECTION] [--label LABEL] [--index N] --expected REVISION TEXT --task TASK",
             "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
@@ -113,8 +114,10 @@ series' newest report, or with `--date` the last one written of that date, and f
 nearest dates when that date has none. `show` prints a section's block as text: each number or
 chart point on a line, a table in aligned columns, and prose line by line.
 
-`pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
-`reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
+`pick` picks an option of a report, and `comment` comments on a row, or with `--anchor` on any
+part: `headline`, a `stat` or `chart` point by `--label`, a `prose` paragraph, a `table` row or a
+`row` without an id by `--index`, each in `--section`. `show` prints every thread under Comments.
+`reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
 goes to that runner through the log. A run cannot write on another runner's report.
 
 The other forms measure: `--workflow` prints outcome counts and rates per step, `risk` the share of
@@ -138,6 +141,19 @@ investigators and debate steps did."#,
             (
                 "--link TITLE=URL",
                 "adds a link to the report put stores, checked and warned on as priory ask does",
+            ),
+            (
+                "--anchor KIND",
+                "with comment: the kind of part, row, headline, stat, chart, prose or table",
+            ),
+            ("--section SECTION", "with --anchor: the section's id"),
+            (
+                "--label LABEL",
+                "with --anchor stat or chart: the number's or the point's label",
+            ),
+            (
+                "--index N",
+                "with --anchor prose, table or row: the paragraph's or row's place, from 0",
             ),
             (
                 "--expected REVISION",
