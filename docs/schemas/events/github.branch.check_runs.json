@@ -5,8 +5,15 @@
   "definitions": {
     "BranchCheckRuns": {
       "additionalProperties": false,
-      "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, once per tip and set of red and pending checks.",
+      "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, or of a branch under it in a stack, once per tip and set of red and pending checks.",
       "properties": {
+        "base_branch": {
+          "description": "The base of the open pull request that heads `branch`, as in a stack; absent when none\ndoes. The daemon follows it down to the trunk.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "baseline": {
           "description": "True when the event came from the first poll of its stream.",
           "type": "boolean"
@@ -110,7 +117,7 @@
       "type": "object"
     }
   },
-  "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, once per tip and set of red and pending checks.",
+  "description": "The check runs at the tip of a base branch that an open pull request with a red check merges\ninto, or of a branch under it in a stack, once per tip and set of red and pending checks.",
   "properties": {
     "data": {
       "$ref": "#/definitions/BranchCheckRuns"

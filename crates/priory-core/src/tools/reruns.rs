@@ -244,7 +244,7 @@ fn round(
             ),
         };
         let failed = crate::judge::cut(&now.join("\n"), 2_000);
-        let question = format!("{question} {CHECK_LINES}\n{failed}");
+        let question = super::ci_question(tx, task, commit, &question, &failed)?;
         let name = format!("ci-rerun-exhausted-{task}-{wait}");
         let title = crate::judge::cut(&format!("ci-rerun-exhausted: {}", now.join(", ")), 120);
         let ask = crate::breaker::Ask {

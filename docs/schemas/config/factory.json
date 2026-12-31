@@ -1146,6 +1146,17 @@
       "additionalProperties": false,
       "description": "`[repos.\"owner/name\"]`: what the daemon runs in a worktree of the repository, so no run has to\nfind out how to install and build it.",
       "properties": {
+        "base_checks": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "Which checks of the trunk, the branch under a pull request's base that no open pull request\nheads, stand for which pull request checks: each key is a trunk check, and its list the pull\nrequest checks that fail when it fails. A red base branch then holds a pull request's gate\non those checks, whatever their error lines. `priory check` refuses an empty list. Checks\ncompare by name when unset.",
+          "type": "object"
+        },
         "build": {
           "description": "The folders, relative to the worktree, that a build regenerates; `[\"target\"]` in a worktree\nwith a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when\ndisk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]`\nopts the repository out. `priory check` refuses an empty or absolute path, or one with `.`\nor `..`.",
           "items": {
