@@ -501,6 +501,9 @@ pub(super) fn route(
                 };
                 *slot = Some(value);
             }
+            if let Some(abbot) = &filter.abbot {
+                filter.owned = served.abbots.owned(abbot);
+            }
             listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
         }
         "/api/reports/latest" => listing::revised(db, "report", |db| {

@@ -2880,7 +2880,7 @@ like the task page.
 ### Abbot panel
 
 Abbots is a place of its own. `/abbots` is a directory of every [abbot](docs/design/abbots.md), and
-each abbot has a page at `/abbots/ID` with three views: **Talk**, **Watching** and **Plan**. The
+each abbot has a page at `/abbots/ID` with four views: **Talk**, **Reports**, **Watching** and **Plan**. The
 page reads, and it sends what the person writes to the abbot. A row opens the ask or the task, as
 the Desk's rows do. The page sits on `--surface`.
 
@@ -2965,9 +2965,9 @@ the Desk's rows do. The page sits on `--surface`.
   its breaker since 03:12. Answer its ask", the link opening the breaker's ask, or "Capped until
   06:00", each with a `--tile-warn` dot; "Retired since Dec 18. A message still wakes it." A time
   today is `HH:MM`; a start on another day is its date, and an end its date and time.
-- **Views**: a segmented control with Talk, Watching and Plan, each an icon and its name, 34 px tall
+- **Views**: a segmented control with Talk, Reports, Watching and Plan, each an icon and its name, 34 px tall
   and 44 px on a coarse pointer. The checked one is on `--action-soft` in `--action-text`. A
-  `--line` rule ends the head. The pick replaces the address's hash (`#talk`, `#watching`,
+  `--line` rule ends the head. The pick replaces the address's hash (`#talk`, `#reports`, `#watching`,
   `#plan`), so a reload and a second tab open it, and Back leaves the page. The older `#work` opens
   Plan, and `#journal`, `#documents` and `#entry-ID` open the journal under Watching. While a
   message failed, Talk reads "Talk, not sent" with the last words in `--danger-text`, and a new
@@ -2977,7 +2977,10 @@ the Desk's rows do. The page sits on `--surface`.
 - **Beside the view**: from 1120 px a column of 215 to 300 px at the right holds only what the
   vitals line does not say: **Plan** with the project, its segments, "1 of 4 steps done" and "Step
   2, waiting: TITLE", or "No project, so no plan."; then **Last 10 wakes** as wake bars and "See
-  what it watches". Each is left out beside its own view. Below 1120 px the column goes, and the
+  what it watches"; then **Reports**, its three newest, each its headline as a link in 14 px
+  weight 600 `--action-text` over "Tue 29 Dec, 07:02. 4 picks open" in 13 px `--text-2`, then
+  "All its reports", or "All 7 of its reports" past three. The open report's link is `--text`,
+  underlined, with `aria-current="page"`. Each is left out beside its own view. Below 1120 px the column goes, and the
   view holds its facts in full, at most 680 px wide.
 - **Wake bars**: one 8 px bar per wake of `wakes`, 3 px apart and 24 px tall at most, oldest on the
   left. A bar is as tall as its cost against the dearest of them, from 30%, with a 2 px rounded top:
@@ -3009,6 +3012,21 @@ the Desk's rows do. The page sits on `--surface`.
     show on the machine that runs this abbot." Once another runner's post is 10 minutes old, the
     head says "From desktop, 2 h ago. It may still run there." once, as a `.warnline` with
     `circle-alert` in `--warn-text`; younger, "From desktop, 2 min ago" in `--text-3`.
+- **Reports**: its own reports, from `/api/reports?abbot=ID`, which also keeps its older reports
+  with no writer whose series is a trigger it owns now. "Reports" at 20 px with the count in
+  `--text-2`, then one card per report, newest first, 12 px apart: `--surface` with a
+  `--control-line` edge, `--action` on hover, `--radius-md`, padded 14 px by 16 px. A card holds
+  "Tue 29 Dec, 07:02" in 13 px `--text-2`, with ", on desktop" for another runner's, then the
+  headline in 17 px weight 600, then the report's line in `--text-2` cut at two lines when it says
+  more than the headline, then "4 picks open" in 13 px weight 600 `--action-text` with an
+  `--action` edge when any pick is open. The series head, the week strip, the chart and the unread
+  dot of the design wait for the server's series names, blocks and read state. A card opens
+  `/abbots/ID?report=TASK#reports`.
+- **A report on its page**: the report in the [Reports reader](#reports), one component, under a
+  back link named after the abbot that returns to `#reports`. On a wide screen it fills the main
+  column, with the column beside it as for Reports, so the directory and the side column stay;
+  on a phone it takes the screen. The head and views go while it is open. The browser's Back
+  returns to where the person was, Talk or Reports.
 - **Journal**: under Watching, with a link back to it, the journal as the [Journals
   panel](#journals-panel) draws it, with a Journal menu of each journal it owns that holds anything,
   its own first, when it owns two or more. The address's `?journal=NAME` picks one, and a name it
@@ -3025,6 +3043,7 @@ the Desk's rows do. The page sits on `--surface`.
   | No project | Plan: "NAME has no project, so it keeps no plan." Beside the view: "No project, so no plan." |
   | No trigger | Watching: "It owns no trigger yet." The row: "no trigger" |
   | No wake yet | Beside the view: "It has not woken yet." Watching: no bars, and the log says so |
+| No report | Reports and beside the view: "NAME has written no report yet." The server sends no time for its next one, so the line names none |
   | Nothing waits on the person | No For you and no Everyone head: the abbots alone |
   | Paused | The head's state line links the breaker's ask; the row says "Paused" |
   | Capped | "Capped until 06:00" in the head; the row says "Capped", its meter full |

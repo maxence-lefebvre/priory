@@ -169,7 +169,7 @@ investigators and debate steps did."#,
             ),
             (
                 "--abbot ABBOT",
-                "lists only the reports that abbot wrote, by its id",
+                "lists only the reports that abbot wrote, by its id, and those with no writer whose series is a trigger it owns in PRIORY_FACTORY's factory",
             ),
             (
                 "--date YYYY-MM-DD",

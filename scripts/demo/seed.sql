@@ -441,3 +441,10 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 UPDATE tasks SET labels = '{"abbot":"lookout"}' WHERE id IN (1, 5, 6);
 -- ENG-212 is also a step of its project's plan, so the plan names it under its issue
 UPDATE tasks SET labels = '{"abbot":"lookout","project":"reports"}' WHERE id = 1;
+-- Lookout's reports, written before Priory kept a report's writer: its Reports view finds them by
+-- their series, of the trigger daily-report it owns, and so the laptop's older one too
+UPDATE report_heads SET series = 'trigger/daily-report' WHERE task IN (20, 21);
+INSERT INTO remote_reports (runner,task,key,revision,written,put,report) VALUES
+('laptop',40,'schedule:daily-report@'||date('now','-2 days')||'T07:00:00Z',1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),
+ json_object('date',date('now','-2 days'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),'greeting','Good morning','headline','A quiet weekend for the checkout',
+  'sections',json_array(json_object('id','done','title','Done','count',NULL,'rows',json_array(json_object('key','ENG-171','text','Fix the rounding of invoice totals'))))));

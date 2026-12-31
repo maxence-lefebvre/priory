@@ -1433,7 +1433,7 @@ The other forms measure: `--workflow` prints outcome counts and rates per step, 
 | `--expected REVISION` | Refuses it once the report's revision differs |
 | `--task TASK` | The report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row |
 | `--series SERIES` | Lists only the reports of that series, such as trigger/morning, and its runs that wrote none; show prints its newest report |
-| `--abbot ABBOT` | Lists only the reports that abbot wrote, by its id |
+| `--abbot ABBOT` | Lists only the reports that abbot wrote, by its id, and those with no writer whose series is a trigger it owns in PRIORY_FACTORY's factory |
 | `--date YYYY-MM-DD` | With show `--series`, the report of that date, the last written when it has several |
 | `--workflow <name>` | The workflow to measure |
 | `--since <instant-or-duration>` | The window to measure |
