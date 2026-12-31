@@ -419,6 +419,56 @@ fn older_and_newer_follow_the_series_by_date_across_a_missing_day_and_runners() 
     assert_eq!(around("4"), (Value::Null, Value::Null));
 }
 
+#[test]
+fn a_series_report_of_a_date_is_the_last_written_of_that_date_and_a_gap_names_its_neighbours() {
+    let mut db = crate::state::memory();
+    let factory = factory();
+    for (id, date, when) in [
+        (1, "2026-11-16", "2026-11-16T07:00:00Z"),
+        (2, "2026-11-18", "2026-11-18T09:00:00Z"),
+        (3, "2026-11-18", "2026-11-18T07:00:00Z"),
+        (4, "2026-11-18", "2026-11-18T08:00:00Z"),
+        (5, "2026-11-20", "2026-11-20T07:00:00Z"),
+    ] {
+        task(
+            &db,
+            id,
+            "morning",
+            &format!("schedule:morning@{date}T{id}"),
+            None,
+        );
+        put(&mut db, id, date, &[], &factory);
+        db.execute(
+            "UPDATE reports SET put = ?2 WHERE task = ?1",
+            params![id, when],
+        )
+        .unwrap();
+    }
+    let on = |date: Option<&str>| dated(&db, "trigger/morning", date).unwrap();
+    let found = |task: &str, on_date| Dated::Found {
+        task: task.into(),
+        on_date,
+    };
+    let gap = |before: Option<&str>, after: Option<&str>| Dated::Gap {
+        before: before.map(Into::into),
+        after: after.map(Into::into),
+    };
+
+    assert_eq!(on(None), found("5", 1));
+    assert_eq!(on(Some("2026-11-18")), found("2", 3));
+    assert_eq!(
+        on(Some("2026-11-17")),
+        gap(Some("2026-11-16"), Some("2026-11-18"))
+    );
+    assert_eq!(on(Some("2026-11-01")), gap(None, Some("2026-11-16")));
+    assert_eq!(on(Some("2026-12-01")), gap(Some("2026-11-20"), None));
+    assert_eq!(dated(&db, "trigger/noon", None).unwrap(), Dated::Empty);
+    let shown = sections::show_dated(&db, "trigger/morning", Some("2026-11-18"))
+        .unwrap()
+        .unwrap();
+    assert_eq!([&shown["task"], &shown["on_date"]], [&json!(2), &json!(3)]);
+}
+
 proptest! {
     #[test]
     fn a_series_never_holds_a_date_and_tells_two_jobs_apart(

@@ -25,6 +25,7 @@ mod harness;
 mod kit;
 mod launch;
 mod panes;
+mod partial;
 mod socket;
 
 pub use checkouts::*;
@@ -37,6 +38,7 @@ pub use harness::*;
 pub use kit::*;
 pub use launch::*;
 pub use panes::*;
+pub use partial::*;
 pub use socket::*;
 
 mod input;

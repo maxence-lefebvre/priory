@@ -11,6 +11,7 @@ import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon } from "./Icon.jsx";
 import { SearchButton } from "./SearchButton.jsx";
+import { UsageButton } from "./UsageMeters.jsx";
 
 /** The connection state, shown only while it is lost: a live connection shows nothing. */
 export const Connection = memo(function Connection() {
@@ -100,13 +101,13 @@ const AddButton = memo(function AddButton({ onAdd, label }) {
 
 /**
  * The top bar from 600 px: the mark, the factory's name, the places from 761 px,
- * then Search, Add, the mode and Settings.
+ * then the plan usage meters from 1024 px, Search, Add, the mode and Settings.
  */
 const TopBar = memo(function TopBar({ factory, onAdd, places, current }) {
   return (
     <header className="wtop">
       <span className="brand"><svg className="mark" viewBox="0 0 32 32" aria-hidden="true"><path fillRule="evenodd" d={MARK} /><path d="M18 20h4v11l-2-2.5L18 31Z" /></svg>Priory</span>
-      <FactoryName factory={factory} /><Connection />{places}<span className="sp" /><SearchButton />
+      <FactoryName factory={factory} /><Connection />{places}<span className="sp" /><UsageButton /><SearchButton />
       <AddButton onAdd={onAdd} label="Add task" /><ModeButton /><SettingsLink current={current} />
     </header>
   );

@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useMemo } from "react";
 import { guide } from "../reads/guide.js";
 import { comments, description, files, hunks, moves, pull, shot } from "../reads/review.js";
-import { usage } from "../reads/usage.js";
 import { api, post } from "../session.js";
 import { moved } from "../steps.js";
 import { apiOf, isPull } from "../review.js";
@@ -35,9 +34,6 @@ export const useGuide = (task, wanted) => useQuery({
   refetchOnMount: "always",
   refetchInterval: (query) => (WORKING.includes(query.state.data?.state) ? 2000 : false),
 });
-
-/** Where the daemon's account stands against its usage windows, read once `wanted`. */
-export const useUsage = (wanted) => useQuery({ ...usage(), enabled: usePageReads() && wanted });
 
 const SAME = (name, range) => ({ path: name, ...range, changed: false, fresh: [] });
 

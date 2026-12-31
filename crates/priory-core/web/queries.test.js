@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueriesObserver, QueryObserver } from "@tanstack/react-query";
 import { liveRuns } from "./reads/live.js";
+import { usage } from "./reads/usage.js";
 import { client, heldRevision, keyOf, moved, oldestRead, params, refreshMounted, restore, snapshot, staleAll, stuck, unread } from "./queries.js";
 
 // A server whose listings the test changes, which records each path read.
@@ -67,6 +68,20 @@ test("a moved revision reads the mounted queries again, and the views and links 
   paths.length = 0;
   assert.equal(await moved(cache), true);
   assert.deepEqual(paths.sort(), ["/api/desk", "/api/tasks/7"]);
+});
+
+test("a refresh reads the plan usage again only once a minute passed since its last read", async (t) => {
+  const { cache, paths } = start(t);
+  const read = usage();
+  const observer = new QueryObserver(cache, { ...read, meta: { ...read.meta, read: (api, signal) => api("/api/usage", signal).then(() => ({ accounts: [] })) } });
+  t.after(observer.subscribe(() => {}));
+  await mount(t, cache, [["desk"]]);
+  paths.length = 0;
+  await moved(cache);
+  assert.deepEqual(paths, ["/api/desk"]);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  await moved(cache);
+  assert.deepEqual(paths, ["/api/desk", "/api/desk", "/api/usage"]);
 });
 
 test("a query no page shows reads nothing until a page shows it again", async (t) => {

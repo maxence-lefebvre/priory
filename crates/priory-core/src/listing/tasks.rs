@@ -1,6 +1,6 @@
 //! The task and run listings, and the tasks that hold a pull request.
 
-use super::{CONDITIONS, ME, STAGE, TITLE, UNPARKED, mark_changed, places, rows};
+use super::{CONDITIONS, ME, STAGE, TITLE, UNPARKED, WAITS, mark_changed, places, rows};
 use crate::state;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -238,7 +238,7 @@ fn tasks_since(
 ) -> rusqlite::Result<Value> {
     let query = format!(
         "{} SELECT id, key, workflow, step, state, band, lane, reason, queue.place AS position,
-           generation, retired, tldr, changed AS since, grade, grade_reason, progress, {CONDITIONS},
+           generation, retired, tldr, changed AS since, grade, grade_reason, progress, {CONDITIONS}, {WAITS},
            {TITLE}, batch, added_by, coalesce(labels, '{{}}') AS labels, {STAGE},
            (SELECT json_object('text', doings.text, 'source', doings.source, 'time', doings.time)
               FROM doings WHERE doings.task = tasks.id) AS doing
@@ -426,5 +426,59 @@ mod tests {
                     "io_read": null, "io_write": null, "disk": 9000 })
         );
         assert_eq!(runs["runs"][1]["usage"], task["runs"][1]["usage"]);
+    }
+
+    #[test]
+    fn a_held_task_names_each_condition_by_id_a_deploy_as_deploy_and_an_asleep_task_its_open_waits()
+    {
+        let db = state::memory();
+        db.execute_batch(
+            "INSERT INTO tasks (key, workflow, step, state, trigger, source) VALUES
+               ('held', 'w', 's', 'held', 't', 'e'), ('asleep', 'w', 's', 'asleep', 't', 'e'),
+               ('queued', 'w', 's', 'queued', 't', 'e');
+             INSERT INTO runs (task, step, tmux, session) VALUES (2, 's', 't', 's');
+             INSERT INTO holds (id, task, reason, kind, until, resource, resume) VALUES
+               (4, 1, 'r', 'time', NULL, 'github:acme/shop@deploy:production', 'queued'),
+               (5, 1, 'r', 'merge', NULL, 'github:acme/shop#7', 'queued');
+             INSERT INTO deploy_holds (hold, repo, environment, sha, give_up_days, give_up)
+               VALUES (4, 'acme/shop', 'production', '18e5f79', 14, '2027-01-13T00:00:00.000Z');
+             INSERT INTO waits (task, run, kind, resource, until, fired) VALUES
+               (2, 1, 'checks', 'github:acme/shop#9', NULL, NULL),
+               (2, 1, 'time', NULL, '2027-01-02T00:00:00Z', NULL),
+               (2, 1, 'pull_request', 'github:acme/shop#8', NULL, '2026-12-30T00:00:00Z');",
+        )
+        .unwrap();
+
+        let listed = tasks(&db, None, None, &[], false).unwrap();
+        let of = |key: &str| {
+            listed["tasks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|task| task["key"] == key)
+                .unwrap()
+                .clone()
+        };
+
+        let held = of("held");
+        let kinds: Vec<_> = held["conditions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|condition| (condition["id"].clone(), condition["kind"].clone()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [(json!(4), json!("deploy")), (json!(5), json!("merge"))]
+        );
+        assert_eq!(held["waits"], Value::Null);
+        assert_eq!(
+            of("asleep")["waits"],
+            json!([
+                { "id": 1, "kind": "checks", "resource": "github:acme/shop#9", "until": null, "task": null },
+                { "id": 2, "kind": "time", "resource": null, "until": "2027-01-02T00:00:00Z", "task": null },
+            ])
+        );
+        assert_eq!(of("queued")["waits"], Value::Null);
     }
 }

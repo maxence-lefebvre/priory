@@ -32,7 +32,9 @@ pub(crate) fn timed_out(
         } = gate;
         // GitHub decides before a person is asked: the intake may have missed a newer head.
         let mut moved_again = None;
-        if let Some(commit) = &commit
+        // A lower gate pins no commit: it reads the head it was judged at.
+        let judged = commit.as_ref().or(head.as_ref());
+        if let Some(judged) = judged
             && let Some(seq) = newest_check(tx, &resource)?
         {
             tx.execute(
@@ -47,17 +49,31 @@ pub(crate) fn timed_out(
                 params![wait, READ_BOUND.as_secs() as i64],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            let read = crate::head_reads::read(tx, &resource, (commit, seq, since), false)?;
+            let read = crate::head_reads::read(tx, &resource, (judged, seq, since), false)?;
             if read.is_none() && !overdue {
                 continue;
             }
             if !still_open(tx, wait)? {
                 continue;
             }
-            let moved = read
+            let mut moved = read
                 .as_ref()
                 .and_then(|read| read["head_sha"].as_str())
-                .filter(|head| head != commit);
+                .filter(|head| head != judged);
+            // A lower gate follows the head GitHub read, unless its branch holds a commit GitHub lacks.
+            if commit.is_none() && moved.is_some() {
+                judge(tx, wait, factory)?;
+                let again = super::clocks::overdue(tx, timeout, Some(wait))?;
+                if again.is_empty() || !still_open(tx, wait)? {
+                    continue;
+                }
+                // A head an event named is on GitHub: a read that names another lags the intake.
+                if seen_on(tx, &resource)?.iter().any(|event| {
+                    event.kind != crate::head_reads::HEAD_READ && event.head == *judged
+                }) {
+                    moved = None;
+                }
+            }
             // One wake for a moved head in a row: a second one asks a person.
             if let Some(head) = moved
                 && tx.execute(
@@ -65,13 +81,20 @@ pub(crate) fn timed_out(
                     params![task, resource],
                 )? == 1
             {
-                let reason = format!(
-                    "wait {wait} fired: the head of {resource} moved to {head}, away from your result's commit {commit}"
-                );
+                let reason = match &commit {
+                    Some(commit) => format!(
+                        "wait {wait} fired: the head of {resource} moved to {head}, away from your result's commit {commit}"
+                    ),
+                    None => format!(
+                        "wait {wait} fired: your branch of {resource} holds {}, a commit GitHub does not have: its head there is {}. Push the branch, or send your result again at the head GitHub has",
+                        seven(judged),
+                        seven(head)
+                    ),
+                };
                 fire(tx, wait, task, &reason, None)?;
                 continue;
             }
-            moved_again = moved.map(str::to_owned);
+            moved_again = moved.map(|head| (head.to_owned(), judged.clone()));
         }
         let short = |sha: &str| format!(" at {}", sha.chars().take(7).collect::<String>());
         let at = commit.as_deref().map(short).unwrap_or_default();
@@ -113,11 +136,18 @@ pub(crate) fn timed_out(
             false => format!(", and for {in_all} in all since the worker's result"),
         };
         let pending = match &moved_again {
-            Some(head) => format!(
+            Some((head, _)) if commit.is_some() => format!(
                 "GitHub says the head of {resource} moved to {}, away from {}, and the worker \
                  was already woken once for a moved head. What should the worker do?",
-                head.chars().take(7).collect::<String>(),
+                seven(head),
                 at.trim_start_matches(" at "),
+            ),
+            Some((head, local)) => format!(
+                "The worker's branch of {resource} holds {}, a commit GitHub does not have: its \
+                 head there is {}, and the worker was already woken once for it. What should the \
+                 worker do?",
+                seven(local),
+                seven(head),
             ),
             None => format!(
                 "The checks of {resource}{pending_at} have been pending at this commit for \
@@ -158,6 +188,11 @@ pub(crate) fn timed_out(
         crate::breaker::stop(tx, factory, &ask, waited)?;
     }
     Ok(())
+}
+
+/// The first 7 characters of `sha`, as a question names a commit.
+fn seven(sha: &str) -> String {
+    sha.chars().take(7).collect()
 }
 
 /// How long a timed-out gate waits for its read of the pull request's head before it asks anyway.
