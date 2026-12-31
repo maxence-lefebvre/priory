@@ -1,8 +1,9 @@
 // The desktop shortcuts of every page: J and K move, Enter opens, Esc closes, N adds, / searches,
-// ? lists every key, and G then a letter opens a panel. Never inside a field or under a sheet.
+// ? lists every key, U opens the plan usage, and G then a letter opens a panel. Never inside a field or under a sheet.
 // `keys` are the entries' own, `at` the place on screen, and `rows` the asks and turns the list draws, each
 // { href, current }, `onBody` whether no control has the focus, `find` focuses the list's search
-// box, false when it has none, `help` opens the shortcuts sheet, `next` the id of the open ask that
+// box, false when it has none, `help` opens the shortcuts sheet, `usage` the plan usage's detail
+// and says whether it opened, `next` the id of the open ask that
 // ranks first, null with none, `on` whether single-key shortcuts are on, and `now` the time of the
 // press in ms.
 
@@ -26,7 +27,7 @@ const FIELD = "input, textarea, select, [contenteditable]";
 /** Whether `event` is a key typed into a field. */
 export const inField = (event) => Boolean(event.target?.closest?.(FIELD));
 
-export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, next = null, on = true, now = Date.now() }) {
+export function shortcut(event, { at, rows, onBody, go, add, find, help, usage = () => false, keys, next = null, on = true, now = Date.now() }) {
   if (inField(event)) return;
   // WCAG 2.1.4: the setting turns off every character key; Enter and Esc are not character keys.
   if (!on && event.key.length === 1) return;
@@ -60,6 +61,8 @@ export function shortcut(event, { at, rows, onBody, go, add, find, help, keys, n
     add();
   } else if (keys(event)) {
     return;
+  } else if (event.key === "u" || event.key === "U") {
+    if (usage()) event.preventDefault();
   } else if (event.key === "j") move(rows[Math.min(rows.length - 1, current + 1)]);
   else if (event.key === "k") move(rows[Math.max(0, current - 1)]);
   else if (event.key === "Enter" && current >= 0 && onBody) move(rows[current]);

@@ -15,9 +15,9 @@ fn the_queue_and_tasks_list_each_condition_of_a_hold_and_whether_it_is_met() {
     .unwrap();
     let address = setup.start(&["serve", &setup.factory()]);
     let conditions = json!([
-        { "kind": "time", "until": "2099-01-01T09:00:00Z", "task": null, "resource": null,
+        { "id": 1, "kind": "time", "until": "2099-01-01T09:00:00Z", "task": null, "resource": null,
           "met": null, "met_as": null },
-        { "kind": "task", "until": null, "task": 2, "resource": null,
+        { "id": 2, "kind": "task", "until": null, "task": 2, "resource": null,
           "met": "2026-11-20T10:00:00Z", "met_as": "task 2 is done" },
     ]);
 

@@ -9,9 +9,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub mod blocks;
 mod heads;
+mod missing;
 pub mod remote;
 
-pub use heads::Filter;
+pub use heads::{Dated, Filter};
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
 /// kept, with a revision that each write and each pick raises.
@@ -408,6 +409,38 @@ pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result
 /// Another runner's report has the task `<runner>:<number>`, and its `runner` and `key`.
 pub fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     heads::list(db, filter)
+}
+
+/// The list as `priory report list` and `/api/reports` serve it: `reports`, and with a series,
+/// `missing`, the runs of the series that wrote no report.
+pub fn listed(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
+    let reports = list(db, filter)?;
+    Ok(match &filter.series {
+        Some(series) => serde_json::json!({
+            "reports": reports,
+            "missing": missing::missing(db, series)?,
+        }),
+        None => reports,
+    })
+}
+
+/// The report of `series` dated `date`, or its newest with none, as `show` serves it, with
+/// `on_date`, how many reports of the series share its date. Else why there is none.
+pub fn show_dated(
+    db: &Connection,
+    series: &str,
+    date: Option<&str>,
+) -> rusqlite::Result<Result<Value, Dated>> {
+    let (task, on_date) = match heads::dated(db, series, date)? {
+        Dated::Found { task, on_date } => (task, on_date),
+        other => return Ok(Err(other)),
+    };
+    Ok(show(db, Some(&task))?
+        .map(|mut report| {
+            report["on_date"] = on_date.into();
+            report
+        })
+        .ok_or(Dated::Empty))
 }
 
 /// `report` with each row's `comments` filled with its threads, oldest first.
