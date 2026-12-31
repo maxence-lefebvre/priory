@@ -93,6 +93,55 @@ no series. A report that a release before this one writes first has no writer an
 keep the reports of one series or one abbot. Each pick and each comment verb raises the report's
 revision, so the list's `revision` moves with its counts on every machine that shows the report.
 
+## Read one report of a series
+
+`priory report show --series SERIES` prints the newest report of the series, by `date` and then by
+when it was written, on any runner. With `--date YYYY-MM-DD`, it prints the report of that date.
+When a date has several reports, such as after a run written again by hand, it prints the last one
+written, and its `on_date` says how many there are. When the date has none, the command exits 1
+and names the nearest dates of the series before and after it, such as `the nearest are 2026-11-16
+before and none after`. [Comparing a report with last week's](../comparing-a-report-with-last-week.md)
+shows an agent that reads the same weekday of last week.
+
+## Runs that wrote no report
+
+With a series, `priory report list --json` and `GET /api/reports?series=` also carry `missing`:
+the runs of the series that wrote no report, newest date first. It is a key of its own beside
+`reports`, so a reader of `reports` sees the same list as before. A list without a series has no
+`missing`. Each run has its `date`, its `task` when it has one, its `runner` for another runner's
+task, and its `reason`.
+
+Priory finds these runs in what it already records, and never infers a run from a schedule's
+settings:
+
+- **A task of this machine** of the series that ended `failed` (`failed: <reason>`), `dropped`
+  (`dropped: <reason>`), or `done` with no report (`no report`). Its date is its request's `due`
+  day, in the trigger's zone, else the first date of its key, else the day it was created, in
+  UTC. A task still running is never missing.
+- **A schedule firing that started no task**, from its `schedule.fired` entry in the inbox and the
+  request routed after it: `late`, `skipped: <reason>`, `dropped` by the intake model or a person,
+  `retired`, `ignored`, or `dropped by its pre script: <reason>`. A firing coalesced into a task,
+  or whose `pre` script still runs, is not missing. Its date is the request's `due` day, else the
+  slot's day in UTC.
+- **Another runner's task** of the series, from its claim and the outcome its `ended` hold carried
+  ([runners.md](runners.md#holds-and-leases)): `failed`, `dropped by its workflow`, `dropped by a
+  person`, or `done` with no report from that runner. A task given to another runner is not
+  missing. Its `task` is `<runner>:<key>`.
+
+The inbox keeps every `schedule.fired` entry and task request, so firings are known back to the
+first message this state database read. A day on which the schedule does not fire has no entry,
+so it is never missing.
+
+These runs are not covered:
+
+- A slot the intake never published. After the intake was down, only the latest missed slot fires,
+  and an intake that skips a `late` firing only logs it.
+- A schedule trigger with a fixed `key`: every firing names one task, whose report each write
+  replaces. Its firings' requests carry that key as their subject, which the list does not read.
+- Another runner's run that sent no `ended` hold, such as one on a release before outcomes, or a
+  firing that only that runner's intake skipped.
+- A report whose `date` its writer set to another day than its run's: the list compares no dates.
+
 ## Pick an option
 
 `priory report pick PICK OPTION --expected REVISION`, or `POST /api/reports/pick` from the web

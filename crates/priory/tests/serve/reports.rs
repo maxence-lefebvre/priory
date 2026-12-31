@@ -199,3 +199,112 @@ fn a_report_whose_pick_another_tasks_report_has_is_refused() {
     let missing = setup.priory(&["report", "show", "2", "--json"]);
     assert!(!missing.status.success());
 }
+
+#[test]
+fn a_series_report_reads_by_its_date_and_a_date_with_none_names_the_nearest() {
+    let setup = Setup::new("report-series-date", SERVE);
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute("UPDATE tasks SET trigger = 'morning'", [])
+        .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let mut later = report();
+    later["greeting"] = json!("Later");
+    later["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-20_sentry_other");
+    succeeded(&setup.put("1", &later));
+    db.execute(
+        "UPDATE reports SET put = iif(task = 1, '2026-11-20T09:00:00Z', '2026-11-20T08:00:00Z')",
+        [],
+    )
+    .unwrap();
+    let show = |args: &[&str]| setup.priory(&[&["report", "show"], args].concat());
+
+    let text = show(&["--series", "trigger/morning", "--date", "2026-11-20"]);
+    let json = show(&[
+        "--series",
+        "trigger/morning",
+        "--date",
+        "2026-11-20",
+        "--json",
+    ]);
+    let gap = show(&["--series", "trigger/morning", "--date", "2026-11-19"]);
+
+    succeeded(&text);
+    let text = String::from_utf8_lossy(&text.stdout);
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("task 1 revision 1 2026-11-20: Later"));
+    assert_eq!(
+        lines.next(),
+        Some("the last written of 2 reports of 2026-11-20 in its series")
+    );
+    succeeded(&json);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        [&json["report"]["task"], &json["report"]["on_date"]],
+        [&json!(1), &json!(2)]
+    );
+    let newest = show(&["--series", "trigger/morning", "--json"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&newest.stdout).unwrap(),
+        json
+    );
+    assert!(!gap.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&gap.stderr),
+        "priory report show: series trigger/morning has no report of 2026-11-19: \
+         the nearest are none before and 2026-11-20 after\n"
+    );
+    let none = show(&["--series", "trigger/noon"]);
+    assert_eq!(
+        String::from_utf8_lossy(&none.stderr),
+        "priory report show: series trigger/noon has no report\n"
+    );
+    let bad = show(&["--series", "trigger/morning", "--date", "20-11-2026"]);
+    assert_eq!(
+        String::from_utf8_lossy(&bad.stderr),
+        "priory report show: 20-11-2026 is not a YYYY-MM-DD date\n"
+    );
+    assert!(!show(&["1", "--series", "trigger/morning"]).status.success());
+    assert!(!show(&["--date", "2026-11-20"]).status.success());
+}
+
+#[test]
+fn report_list_of_a_series_names_its_runs_that_wrote_no_report_as_its_endpoint_does() {
+    let mut setup = Setup::new("report-list-missing", SERVE);
+    setup.seed();
+    let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
+    db.execute_batch(
+        "UPDATE tasks SET trigger = 'morning';
+         INSERT INTO tasks (id, key, workflow, step, state, trigger, source, reason)
+           VALUES (3, 'schedule:morning@2026-11-19T06:00:00Z', 'implement', 'code', 'failed',
+             'morning', 'e3', 'exit 2');",
+    )
+    .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let address = setup.start(&["serve", &setup.factory()]);
+    let listed = |args: &[&str]| setup.priory(&[&["report", "list"], args].concat());
+
+    let json = listed(&["--series", "trigger/morning", "--json"]);
+    let text = listed(&["--series", "trigger/morning"]);
+
+    succeeded(&json);
+    let json: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(
+        json["missing"],
+        json!([{ "date": "2026-11-19", "task": 3, "runner": null, "reason": "failed: exit 2" }])
+    );
+    assert_eq!(json["reports"][0]["task"], 2);
+    assert_eq!(api(&address, "/api/reports?series=trigger%2Fmorning"), json);
+    succeeded(&text);
+    assert!(
+        String::from_utf8_lossy(&text.stdout)
+            .ends_with("missing 2026-11-19 task 3: failed: exit 2\n"),
+        "{}",
+        String::from_utf8_lossy(&text.stdout)
+    );
+    let all = api(&address, "/api/reports");
+    assert_eq!(
+        all.as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["reports", "revision"]
+    );
+}

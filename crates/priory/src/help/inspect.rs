@@ -89,7 +89,7 @@ It redacts the text, and prints at most `N` bytes."#,
         summary: "Stores and reads reports, or measures steps",
         usage: &[
             "priory report put TASK FILE|- [--link TITLE=URL]...",
-            "priory report show [TASK] [--json]",
+            "priory report show [TASK | --series SERIES [--date YYYY-MM-DD]] [--json]",
             "priory report list [--series SERIES] [--abbot ABBOT] [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
@@ -107,7 +107,10 @@ steps.
 
 `put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They
 include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series`
-and `--abbot` keep the reports of one series or one abbot.
+and `--abbot` keep the reports of one series or one abbot, and `list --series` also lists the runs
+of that series that wrote no report, under `missing`. `show --series` prints the series' newest
+report, or with `--date` the last one written of that date, and fails naming the nearest dates
+when that date has none.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
 `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
@@ -145,11 +148,15 @@ investigators and debate steps did."#,
             ),
             (
                 "--series SERIES",
-                "lists only the reports of that series, such as trigger/morning",
+                "lists only the reports of that series, such as trigger/morning, and its runs that wrote none; show prints its newest report",
             ),
             (
                 "--abbot ABBOT",
                 "lists only the reports that abbot wrote, by its id",
+            ),
+            (
+                "--date YYYY-MM-DD",
+                "with show --series, the report of that date, the last written when it has several",
             ),
             ("--workflow <name>", "the workflow to measure"),
             ("--since <instant-or-duration>", "the window to measure"),

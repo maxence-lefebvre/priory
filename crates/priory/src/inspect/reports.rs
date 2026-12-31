@@ -448,22 +448,60 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     )
 }
 
-/// Prints a task's report, or the one written last: `priory report show [TASK] [--json]`.
+/// Prints a task's report, the one written last, or a series' report of a date:
+/// `priory report show [TASK | --series SERIES [--date YYYY-MM-DD]] [--json]`.
 fn report_show(args: &[String]) -> ExitCode {
-    let (json, rest): (Vec<_>, Vec<_>) = args.iter().partition(|arg| *arg == "--json");
-    let task = match rest[..] {
-        [] => None,
-        [task] => Some(task.as_str()),
-        _ => return usage(),
-    };
+    let (mut json, mut task, mut series, mut date) = (false, None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--json" => {
+                json = true;
+                continue;
+            }
+            "--series" => &mut series,
+            "--date" => &mut date,
+            _ if arg.starts_with("--") || task.is_some() => return usage(),
+            _ => {
+                task = Some(arg.as_str());
+                continue;
+            }
+        };
+        match args.next() {
+            Some(value) => *slot = Some(value.as_str()),
+            None => return usage(),
+        }
+    }
+    if (series.is_none() && date.is_some()) || (series.is_some() && task.is_some()) {
+        return usage();
+    }
+    if let Some(date) = date
+        && date.parse::<jiff::civil::Date>().is_err()
+    {
+        return exit(
+            "report show",
+            Err(format!("{date} is not a YYYY-MM-DD date")),
+        );
+    }
     let shown = state::open().and_then(|db| {
-        let report = listing::revised(&db, "report", |db| sections::show(db, task))
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| match task {
-                Some(task) => format!("task {task} has no report"),
-                None => "no task has a report".to_owned(),
-            })?;
-        if !json.is_empty() {
+        let mut gap = None;
+        let report = listing::revised(&db, "report", |db| match series {
+            None => sections::show(db, task),
+            Some(series) => sections::show_dated(db, series, date)
+                .map(|shown| shown.map_err(|why| gap = Some(why)).ok()),
+        })
+        .map_err(|error| error.to_string())?;
+        let report = match (report, series) {
+            (Some(report), _) => report,
+            (None, Some(series)) => return Err(undated(series, date, gap)),
+            (None, None) => {
+                return Err(match task {
+                    Some(task) => format!("task {task} has no report"),
+                    None => "no task has a report".to_owned(),
+                });
+            }
+        };
+        if json {
             state::emit(&report.to_string());
             return Ok(());
         }
@@ -475,6 +513,12 @@ fn report_show(args: &[String]) -> ExitCode {
             listing::shown(&report["date"]),
             listing::shown(&report["greeting"])
         ));
+        if let Some(count) = report["on_date"].as_i64().filter(|count| *count > 1) {
+            state::emit(&format!(
+                "the last written of {count} reports of {} in its series",
+                listing::shown(&report["date"])
+            ));
+        }
         if let Some(cut) = report["cut"].as_i64() {
             state::emit(&format!(
                 "its {cut} bytes are over what the log carries: its sections are only on runner {}",
@@ -506,6 +550,22 @@ fn report_show(args: &[String]) -> ExitCode {
     exit("report show", shown)
 }
 
+/// Why `series` has no report of `date`: it has none at all, or the nearest dates it has.
+fn undated(series: &str, date: Option<&str>, gap: Option<sections::Dated>) -> String {
+    let date = date.unwrap_or_default();
+    let nearest = |found: Option<String>, side: &str| {
+        format!("{} {side}", found.as_deref().unwrap_or("none"))
+    };
+    match gap {
+        Some(sections::Dated::Gap { before, after }) => format!(
+            "series {series} has no report of {date}: the nearest are {} and {}",
+            nearest(before, "before"),
+            nearest(after, "after")
+        ),
+        _ => format!("series {series} has no report"),
+    }
+}
+
 /// A report's task as a person names it: a number of this machine, or `<runner>:<number>`.
 fn named(task: &Value) -> String {
     listing::shown(task)
@@ -532,7 +592,7 @@ fn report_list(args: &[String]) -> ExitCode {
         }
     }
     let listed = state::open().and_then(|db| {
-        let listed = listing::revised(&db, "reports", |db| sections::list(db, &filter).map(Some))
+        let listed = listing::revised(&db, "reports", |db| sections::listed(db, &filter).map(Some))
             .map_err(|error| error.to_string())?
             .expect("a list is always some");
         if json {
@@ -547,6 +607,17 @@ fn report_list(args: &[String]) -> ExitCode {
                 named(&head["task"]),
                 text("date"),
                 text("greeting")
+            ));
+        }
+        for run in listed["missing"].as_array().into_iter().flatten() {
+            let task = match &run["task"] {
+                Value::Null => String::new(),
+                task => format!(" task {}", named(task)),
+            };
+            state::emit(&format!(
+                "missing {}{task}: {}",
+                listing::shown(&run["date"]),
+                listing::visible(run["reason"].as_str().unwrap_or_default())
             ));
         }
         Ok(())
