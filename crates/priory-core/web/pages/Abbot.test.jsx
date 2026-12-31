@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClientProvider } from "@tanstack/react-query";
+import fixture from "../fixtures/report.json";
 
 const kept = new Map();
 // The data modules read the device's storage and the page as they load.
@@ -16,7 +17,7 @@ const { docked } = await import("./TaskPage.jsx");
 const { keyOnce } = await import("../components/AskOption.jsx");
 const { cache } = await import("../data.js");
 const { Place } = await import("./place.js");
-const { abbot, abbotList } = await import("../reads/abbots.js");
+const { abbot, abbotList, abbotReports } = await import("../reads/abbots.js");
 const { projectView, amount, conversation, entersSend, fromLine, meter, noteText, stateLine, turnOf, wakeLine, withoutOptions } = await import("../abbots.js");
 const { chat } = await import("../chat.js");
 const { keyOf } = await import("../queries.js");
@@ -27,8 +28,9 @@ const { journalEntries, journals } = await import("../reads/journals.js");
 
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
 
-function draw(t, panel, said = [], { heard = [], sent = [], asks = [LISTED], read = true, href = "/abbots/bonjour", size = "wide" } = {}) {
+function draw(t, panel, said = [], { heard = [], sent = [], asks = [LISTED], read = true, href = "/abbots/bonjour", size = "wide", reports } = {}) {
   cache.setQueryData(abbot("bonjour").queryKey, panel);
+  if (reports) cache.setQueryData(abbotReports("bonjour").queryKey, reports);
   if (read) {
     cache.setQueryData(journalEntries("abbot-bonjour", "said").queryKey, page(said));
     cache.setQueryData(journalEntries("abbot-bonjour", "heard").queryKey, page(heard));
@@ -200,10 +202,10 @@ test("the conversation sorts its notes and open asks by time, and leaves out wha
   assert.deepEqual(conversation(EMPTY, []), []);
 });
 
-test("the view switch is one tab stop over Talk, Watching and Plan, and the arrow keys, Home and End move the choice", (t) => {
+test("the view switch is one tab stop over Talk, Reports, Watching and Plan, and the arrow keys, Home and End move the choice", (t) => {
   const html = draw(t, FULL);
   assert.equal(html.match(/role="radio"[^>]*tabindex="0"/g).length, 1, "only the checked option is a tab stop");
-  assert.deepEqual([...html.matchAll(/role="radio"[^>]*><svg[^>]*>.*?<\/svg>(\w+)</g)].map(([, name]) => name), ["Talk", "Watching", "Plan"]);
+  assert.deepEqual([...html.matchAll(/role="radio"[^>]*><svg[^>]*>.*?<\/svg>(\w+)</g)].map(([, name]) => name), ["Talk", "Reports", "Watching", "Plan"]);
   assert.match(draw(t, FULL, [], { href: "/abbots/bonjour#work" }), /aria-checked="true" tabindex="0"><svg[^>]*>.*?<\/svg>Plan</, "the older Work part opens Plan");
   assert.equal(roved("ArrowRight", 0, 2), 1);
   assert.equal(roved("ArrowDown", 1, 2), 0, "it wraps past the last option");
@@ -450,4 +452,42 @@ test("Watching's journal shows its newest entry's age apart from its words, whic
   const html = draw(t, ASLEEP, [], { href: "/abbots/bonjour#watching" });
   assert.match(html, /<p class="ajnewest"><time dateTime="[^"]+" title="[^"]*">[^<]+<\/time><a href="\/abbots\/bonjour#entry-n13">Wake 14: tasks 212 and 219 still open, cursor 9005 seen\.<\/a><\/p>/);
   assert.match(html, /<a href="\/abbots\/bonjour#journal">Open the journal, 13 entries/);
+});
+
+const OWN = [
+  { task: "a:7", date: "2026-12-29", put: "2026-12-29T12:02:00Z", greeting: "Good morning", headline: "A calm night for orders", line: "41 orders, 14 card errors.", picks: { open: 4, total: 5 }, runner: "a" },
+  ...[3, 2, 1].map((task) => ({ task, date: `2026-12-2${task}`, put: `2026-12-2${task}T12:02:00Z`, greeting: `Report ${task}`, headline: `Report ${task}`, line: null, picks: { open: 0, total: 0 }, runner: null })),
+];
+
+test("its Reports view lists only its own reports, newest first, and beside another view the newest three link to all", (t) => {
+  const html = draw(t, CHIEF, [], { href: "/abbots/bonjour#reports", reports: OWN });
+  assert.match(html, /role="radio" aria-checked="true" tabindex="-?\d"><svg[^>]*>.*?<\/svg>Reports</);
+  const view = html.slice(html.indexOf('<ol class="areports">'), html.indexOf("<aside"));
+  assert.deepEqual([...view.matchAll(/<b>([^<]+)<\/b>/g)].map((each) => each[1]), ["A calm night for orders", "Report 3", "Report 2", "Report 1"]);
+  assert.match(view, /<a class="areport" href="\/abbots\/bonjour\?report=a%3A7#reports"><span class="when">Tue 29 Dec, \d\d:\d\d, on a<\/span>.*<span class="picks">4 picks open<\/span>/);
+  assert.doesNotMatch(html.slice(html.indexOf("<aside")), /<h2 class="ah">Reports/, "the aside leaves out the view it sits beside");
+  const talk = draw(t, CHIEF, [], { reports: OWN });
+  const aside = talk.slice(talk.indexOf("<aside"));
+  assert.equal((aside.match(/\?report=/g) ?? []).length, 3);
+  assert.match(aside, /A calm night for orders<\/a><span>Tue 29 Dec, \d\d:\d\d\. 4 picks open<\/span>/);
+  assert.match(aside, /<a href="\/abbots\/bonjour#reports">All 4 of its reports/);
+});
+
+test("an abbot that wrote no report says so in one line, with no due time the server does not send", (t) => {
+  const html = draw(t, CHIEF, [], { href: "/abbots/bonjour#reports", reports: [], size: "compact" });
+  assert.match(html, /<p class="empty">Chief has written no report yet\.<\/p>/);
+  assert.doesNotMatch(html, /due|Next report/);
+});
+
+test("a report opens in the reader on the abbot's page, its back link to its Reports view, the newest beside it marked", (t) => {
+  cache.setQueryData(keyOf("report", { all: {}, reportShown: "a:7" }), fixture);
+  const wide = draw(t, CHIEF, [], { href: "/abbots/bonjour?report=a%3A7#reports", reports: OWN });
+  assert.match(wide, /<a class="back" href="\/abbots\/bonjour#reports"><svg[^>]*>.*?<\/svg>Chief<\/a>/);
+  assert.match(wide, /class="panel report"/, "the reader Reports uses");
+  assert.match(wide, /<a href="\/abbots\/bonjour\?report=a%3A7#reports" aria-current="page">A calm night for orders<\/a>/);
+  assert.doesNotMatch(wide, /class="seg aviews"|Ask Chief/, "the report takes the place of the head and views, with no Ask before the talk beside it");
+  cache.setQueryData(keyOf("report", { all: {}, reportShown: "a:7" }), fixture);
+  const phone = draw(t, CHIEF, [], { href: "/abbots/bonjour?report=a%3A7#reports", reports: OWN, size: "compact" });
+  assert.match(phone, /<a class="back" href="\/abbots\/bonjour#reports">/);
+  assert.doesNotMatch(phone, /<aside/);
 });

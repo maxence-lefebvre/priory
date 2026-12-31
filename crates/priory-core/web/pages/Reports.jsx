@@ -343,7 +343,7 @@ const Report = memo(function Report({ read, reports, tasks }) {
 });
 
 /** The report of task `id`, a number here or `<runner>:<number>`, in the reader. */
-const Reader = memo(function Reader({ id }) {
+export const Reader = memo(function Reader({ id }) {
   const wanted = useStore(asked);
   const { data: read, error } = useReport({ ...wanted, reportShown: id });
   const reports = useReports().data;

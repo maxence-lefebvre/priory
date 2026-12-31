@@ -6,11 +6,14 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
-/// Which reports a list shows: those of one series, of one abbot, or both.
+/// Which reports a list shows: those of one series, of one abbot, or both. With `abbot`, a report
+/// whose writer is unknown joins when its series is that of a trigger in `owned`, the triggers the
+/// abbot owns now.
 #[derive(Default)]
 pub struct Filter {
     pub series: Option<String>,
     pub abbot: Option<String>,
+    pub owned: Vec<String>,
 }
 
 /// Every report's head on any runner, with `number`, its task's number on its runner.
@@ -245,15 +248,17 @@ pub(super) fn dated(db: &Connection, series: &str, date: Option<&str>) -> rusqli
 pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     let mut statement = db.prepare(&format!(
         "SELECT task, date, greeting, put, runner, key, writer, series, picks_open, picks_total,
-           comments_open, coalesce(headline, greeting), line
-         FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2)
+           comments_open, coalesce(headline, greeting), line, abbot IS ?2
+         FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2
+           OR (writer IS NULL AND series IN (SELECT 'trigger/' || value FROM json_each(?3))))
          ORDER BY {}",
         super::remote::NEWEST
     ))?;
+    let owned = serde_json::to_string(&filter.owned).expect("names serialize");
     let rows = statement
-        .query_map(params![filter.series, filter.abbot], |row| {
+        .query_map(params![filter.series, filter.abbot, owned], |row| {
             let text = |index| row.get::<_, Option<String>>(index);
-            Ok(json!({
+            let mut head = json!({
                 "task": cell(row.get_ref(0)?),
                 "date": text(1)?,
                 "greeting": text(2)?,
@@ -266,7 +271,12 @@ pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> 
                 "comments_open": row.get::<_, i64>(10)?,
                 "headline": text(11)?,
                 "line": text(12)?,
-            }))
+            });
+            if filter.abbot.is_some() {
+                let by_writer = row.get::<_, bool>(13)?;
+                head["matched"] = if by_writer { "writer" } else { "series" }.into();
+            }
+            Ok(head)
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Value::Array(rows))

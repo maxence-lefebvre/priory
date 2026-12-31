@@ -190,6 +190,13 @@ impl Abbots {
         self.0.contains_key(id)
     }
 
+    /// The names of the triggers abbot `id` owns now, none for an abbot the factory lacks.
+    pub fn owned(&self, id: &str) -> Vec<String> {
+        let triggers = self.0.get(id).map(|abbot| &abbot.triggers[..]);
+        let names = triggers.unwrap_or_default().iter();
+        names.map(|(name, _)| name.clone()).collect()
+    }
+
     pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {
         let avatar = self.0.get(id)?.avatar.as_ref()?;
         Some(read_avatar(&self.1, avatar))

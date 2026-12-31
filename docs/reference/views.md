@@ -243,12 +243,18 @@ The web view's Abbots page is no panel of a view either, and no view file names 
 directory of every abbot: its face and name, the last thing it said, today's spend against its cap,
 its next wake, its plan's step and how many of its asks wait on the person. It is a tab on a phone,
 before Menu, and a group on the rail under the view's panels. Each [abbot](abbots.md) gets a page at
-`/abbots/<id>`, beside the directory on a wide screen, with three views. Talk is the conversation
-with the person, who writes to the abbot there and answers its asks. Watching is its next wake, the
+`/abbots/<id>`, beside the directory on a wide screen, with four views. Talk is the conversation
+with the person, who writes to the abbot there and answers its asks. Reports lists the reports it
+wrote, newest first, each with its date, its headline and its open picks, from
+`/api/reports?abbot=<id>`, which also keeps its older reports with no writer, as
+[reports.md](../daemon/reports.md#an-abbots-reports) says. `/abbots/<id>?report=<task>#reports` opens one in the
+reader Reports uses, on the abbot's page: its back link returns to the Reports view, and the
+browser's Back to where the person was. On a wide screen the column beside the view lists its three
+newest reports, with a link to all of them. Watching is its next wake, the
 triggers it owns with their latest reading, the log of its last wakes with each wake's cause, its
 triage's words and its cost, and its caps and journal. Plan is each project's issues as a ladder,
 with the tasks the abbot gave out under their step, the tasks no step holds and its items closed in
-the last 7 days. The address's hash picks the view: `#talk`, `#watching` or `#plan`. `#work` opens
+the last 7 days. The address's hash picks the view: `#talk`, `#reports`, `#watching` or `#plan`. `#work` opens
 Plan and `#journal` the journal under Watching. A row opens the ask or the task, as the Desk's rows
 do. See [serve.md's Abbots](serve.md#abbots).
 
