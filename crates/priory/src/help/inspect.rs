@@ -90,7 +90,7 @@ It redacts the text, and prints at most `N` bytes."#,
         usage: &[
             "priory report put TASK FILE|- [--link TITLE=URL]...",
             "priory report show [TASK] [--json]",
-            "priory report list [--json]",
+            "priory report list [--series SERIES] [--abbot ABBOT] [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
             "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
@@ -105,8 +105,11 @@ It redacts the text, and prints at most `N` bytes."#,
         about: r#"Stores and reads the reports workflows write, acts on their picks and comments, or measures
 steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They
-include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by
+headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`list --series` and `--abbot` keep the reports of one series or one abbot. `show` prints a
+section's block as text: each number or chart point on a line, a table in aligned columns, and
+prose line by line.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
 `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
@@ -141,6 +144,14 @@ investigators and debate steps did."#,
             (
                 "--task TASK",
                 "the report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row",
+            ),
+            (
+                "--series SERIES",
+                "lists only the reports of that series, such as trigger/morning",
+            ),
+            (
+                "--abbot ABBOT",
+                "lists only the reports that abbot wrote, by its id",
             ),
             ("--workflow <name>", "the workflow to measure"),
             ("--since <instant-or-duration>", "the window to measure"),

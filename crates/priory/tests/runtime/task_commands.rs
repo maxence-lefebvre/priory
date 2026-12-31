@@ -216,6 +216,22 @@ fn an_answers_priory_in_the_worktree_still_cancels_another_task_as_the_person() 
 }
 
 #[test]
+fn an_answers_priory_naming_a_folder_of_the_worktree_is_refused_with_what_to_do() {
+    let setup =
+        asleep_on_a_priory_command("task-commands-priory-dir", &["priory", "cancel", ".", "2"]);
+
+    let answered = setup.priory(&["answer", "--run", "1", "deploy", "--revision", "1"]);
+
+    assert!(answered.status.success(), "{answered:?}");
+    let actions = setup.until("actions", |rows| {
+        rows.first()
+            .is_some_and(|row| row[3..5] == ["answer", "failed"])
+    });
+    assert!(actions[0][9].contains("[asks.targets]"), "{actions:?}");
+    assert_eq!(setup.rows("tasks")[1][4], "held");
+}
+
+#[test]
 fn an_answers_priory_that_starts_another_program_gives_it_no_persons_rights() {
     let name = "task-commands-priory-starts";
     let cancel = Path::new(env!("CARGO_TARGET_TMPDIR"))

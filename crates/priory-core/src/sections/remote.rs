@@ -68,7 +68,7 @@ pub(super) fn show(db: &Connection, runner: &str, task: i64) -> rusqlite::Result
             reply["id"] = named(&reply["id"]);
         }
     }
-    Ok(Some(report))
+    super::heads::headed(db, Some(runner), task, report).map(Some)
 }
 
 /// Every thread of every row of `report`.

@@ -243,6 +243,27 @@ revision replaces it, from any machine, and appends
 refusal names `priory say`. `priory autopilot report` lists what a window answered and left, and
 why, with the command that reverses each answer.
 
+### What the daemon's own asks recommend
+
+An ask the daemon writes itself names its `recommendation` when one option only waits or keeps
+things as they are. Otherwise it names none, and its `rationale` says why. It never states a
+confidence, so neither `auto_answer` nor autopilot takes the recommendation. A person answers it
+on one tap.
+
+| Ask | Recommendation |
+| --- | -------------- |
+| `ci-timeout-<task>-<wait>` and `red-base-timeout-<task>-<wait>` | `try again`, which only waits once more |
+| `gate-<id>-<n>`, a judge that is not calibrated | `grade again` |
+| `abbot-breaker-<task>` | `stay paused until <time>` |
+| An issue that left a view before its task ran | `keep` |
+| A fix or a rerun that fails the same way, a conflict again, a gate stuck twice | none: another try spends a run, and stop ends the work |
+| A stack's closed or retargeted pull request | none: a restack rewrites branches |
+| A hold that can no longer be met, a spend cap, an issue closed outside its batch, an unreadable deploy | none: each option starts or ends work |
+
+A human step names its own with the workflow's
+[`recommendation` and `rationale`](../reference/workflows.md) keys. Its ask states no confidence
+either. `priory check` warns about a human step with `options` and neither key.
+
 ## Waits
 
 A wait ends with the first event that fires it. To hear every event on a resource without ending

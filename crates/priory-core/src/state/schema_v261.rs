@@ -421,10 +421,218 @@ CREATE TABLE IF NOT EXISTS moves_off (
 "
 );
 
+// An outer upsert overrides a trigger's OR REPLACE, so each trigger upserts.
+// A report's date, greeting and counts, as a trigger reads them from `NEW.report` of `reports`.
+// `comments_open` counts the unresolved threads on rows the report still shows.
+macro_rules! report_head {
+    () => {
+        "json_extract(NEW.report, '$.date'), json_extract(NEW.report, '$.greeting'),
+  (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
+     json_each(section.value, '$.rows') AS row
+   WHERE json_type(row.value, '$.pick') = 'object'
+     AND json_extract(row.value, '$.pick.chosen') IS NULL),
+  (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
+     json_each(section.value, '$.rows') AS row
+   WHERE json_type(row.value, '$.pick') = 'object'),
+  (SELECT count(*) FROM row_comments AS thread
+   WHERE thread.task = NEW.task AND thread.reply_to IS NULL AND NOT thread.resolved
+     AND thread.row IN (SELECT json_extract(row.value, '$.id')
+       FROM json_each(NEW.report, '$.sections') AS section,
+         json_each(section.value, '$.rows') AS row))"
+    };
+}
+
+// Another runner's report head, from `NEW` of `remote_reports`. A post carries its runner's counts,
+// writer and series. A count that is no integer, or a post from a release before them, counts from
+// its sections; that post has no writer and the series of its key's trigger when the key names a
+// schedule's firing.
+macro_rules! remote_report_head {
+    () => {
+        "json_extract(NEW.report, '$.date'), json_extract(NEW.report, '$.greeting'),
+  CASE json_type(NEW.report, '$.picks.open') WHEN 'integer' THEN json_extract(NEW.report, '$.picks.open') ELSE
+    (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
+       json_each(section.value, '$.rows') AS row
+     WHERE json_type(row.value, '$.pick') = 'object'
+       AND json_extract(row.value, '$.pick.chosen') IS NULL) END,
+  CASE json_type(NEW.report, '$.picks.total') WHEN 'integer' THEN json_extract(NEW.report, '$.picks.total') ELSE
+    (SELECT count(*) FROM json_each(NEW.report, '$.sections') AS section,
+       json_each(section.value, '$.rows') AS row
+     WHERE json_type(row.value, '$.pick') = 'object') END,
+  CASE json_type(NEW.report, '$.comments_open') WHEN 'integer' THEN json_extract(NEW.report, '$.comments_open') ELSE
+    (SELECT count(DISTINCT json_extract(thread.value, '$.id'))
+     FROM json_each(NEW.report, '$.sections') AS section,
+       json_each(section.value, '$.rows') AS row, json_each(row.value, '$.comments') AS thread
+     WHERE NOT json_extract(thread.value, '$.resolved')) END,
+  json_extract(NEW.report, '$.writer'), json_extract(NEW.report, '$.writer.abbot.id'),
+  CASE WHEN json_type(NEW.report, '$.series') IS NOT NULL THEN json_extract(NEW.report, '$.series')
+    WHEN NEW.key GLOB 'schedule:?*@*'
+      AND substr(NEW.key, instr(NEW.key, '@') + 1) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*'
+    THEN 'trigger/' || substr(NEW.key, 10, instr(NEW.key, '@') - 10) END"
+    };
+}
+
+macro_rules! report_heads_set {
+    () => {
+        "date = excluded.date, greeting = excluded.greeting, picks_open = excluded.picks_open,
+    picks_total = excluded.picks_total, comments_open = excluded.comments_open"
+    };
+}
+
+// What the reports list shows of each report without reading the report itself: its date,
+// greeting and pick and thread counts, which triggers keep, and its writer and series, which
+// the report's first write by this release sets and later writes keep (docs/daemon/reports.md).
+pub(super) const SCHEMA_275: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_heads (
+  task          INTEGER PRIMARY KEY,
+  date          TEXT,
+  greeting      TEXT,
+  picks_open    INTEGER NOT NULL,
+  picks_total   INTEGER NOT NULL,
+  comments_open INTEGER NOT NULL,
+  writer        TEXT,
+  abbot         TEXT,
+  series        TEXT
+);
+CREATE INDEX IF NOT EXISTS report_heads_by_series ON report_heads (series);
+CREATE TABLE IF NOT EXISTS remote_report_heads (
+  runner        TEXT NOT NULL,
+  task          INTEGER NOT NULL,
+  date          TEXT,
+  greeting      TEXT,
+  picks_open    INTEGER NOT NULL,
+  picks_total   INTEGER NOT NULL,
+  comments_open INTEGER NOT NULL,
+  writer        TEXT,
+  abbot         TEXT,
+  series        TEXT,
+  PRIMARY KEY (runner, task)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS remote_report_heads_by_series ON remote_report_heads (series);
+INSERT INTO report_heads (task, date, greeting, picks_open, picks_total, comments_open, writer,
+    abbot, series)
+  SELECT NEW.task, ",
+    report_head!(),
+    ",
+    CASE WHEN tasks.id IS NOT NULL THEN json_object(
+      'abbot', json(CASE WHEN json_extract(tasks.labels, '$.abbot') IS NOT NULL
+        THEN json_object('id', json_extract(tasks.labels, '$.abbot'), 'name', NULL) END),
+      'trigger', tasks.trigger, 'source', NULL, 'workflow', tasks.workflow) END,
+    json_extract(tasks.labels, '$.abbot'),
+    CASE WHEN tasks.trigger <> 'cli' THEN 'trigger/' || tasks.trigger END
+  FROM reports AS NEW LEFT JOIN tasks ON tasks.id = NEW.task WHERE true
+  ON CONFLICT DO NOTHING;
+INSERT INTO remote_report_heads (runner, task, date, greeting, picks_open, picks_total,
+    comments_open, writer, abbot, series)
+  SELECT NEW.runner, NEW.task, ",
+    remote_report_head!(),
+    "
+  FROM remote_reports AS NEW WHERE true
+  ON CONFLICT DO NOTHING;
+CREATE TRIGGER IF NOT EXISTS report_heads_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_heads (task, date, greeting, picks_open, picks_total, comments_open)
+  SELECT NEW.task, ",
+    report_head!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET ",
+    report_heads_set!(),
+    ";
+END;
+CREATE TRIGGER IF NOT EXISTS report_heads_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_heads (task, date, greeting, picks_open, picks_total, comments_open)
+  SELECT NEW.task, ",
+    report_head!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET ",
+    report_heads_set!(),
+    ";
+END;
+CREATE TRIGGER IF NOT EXISTS report_heads_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_heads WHERE task = OLD.task;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_heads_insert AFTER INSERT ON remote_reports BEGIN
+  INSERT INTO remote_report_heads (runner, task, date, greeting, picks_open, picks_total,
+    comments_open, writer, abbot, series)
+  SELECT NEW.runner, NEW.task, ",
+    remote_report_head!(),
+    " WHERE true
+  ON CONFLICT (runner, task) DO UPDATE SET ",
+    report_heads_set!(),
+    ", writer = excluded.writer, abbot = excluded.abbot, series = excluded.series;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_heads_update AFTER UPDATE ON remote_reports BEGIN
+  INSERT INTO remote_report_heads (runner, task, date, greeting, picks_open, picks_total,
+    comments_open, writer, abbot, series)
+  SELECT NEW.runner, NEW.task, ",
+    remote_report_head!(),
+    " WHERE true
+  ON CONFLICT (runner, task) DO UPDATE SET ",
+    report_heads_set!(),
+    ", writer = excluded.writer, abbot = excluded.abbot, series = excluded.series;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_heads_delete AFTER DELETE ON remote_reports BEGIN
+  DELETE FROM remote_report_heads WHERE runner = OLD.runner AND task = OLD.task;
+END;
+PRAGMA user_version = 275;
+"
+);
+
+// A report's headline and line, which the reports list shows without reading the report, kept
+// by triggers beside the report heads (docs/daemon/reports.md).
+pub(super) const SCHEMA_276: &str = "CREATE TABLE IF NOT EXISTS report_titles (
+  task     INTEGER PRIMARY KEY,
+  headline TEXT,
+  line     TEXT
+);
+CREATE TABLE IF NOT EXISTS remote_report_titles (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  headline TEXT,
+  line     TEXT,
+  PRIMARY KEY (runner, task)
+) WITHOUT ROWID;
+INSERT INTO report_titles (task, headline, line)
+  SELECT task, json_extract(report, '$.headline'), json_extract(report, '$.line') FROM reports
+  WHERE true ON CONFLICT DO NOTHING;
+INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT runner, task, json_extract(report, '$.headline'), json_extract(report, '$.line')
+  FROM remote_reports WHERE true ON CONFLICT DO NOTHING;
+CREATE TRIGGER IF NOT EXISTS report_titles_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_titles WHERE task = OLD.task;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_insert AFTER INSERT ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_update AFTER UPDATE ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_delete AFTER DELETE ON remote_reports BEGIN
+  DELETE FROM remote_report_titles WHERE runner = OLD.runner AND task = OLD.task;
+END;
+PRAGMA user_version = 276;
+";
+
 // Each gate a person's `stop` on its breaker's ask ended, with the inbox's newest entry then: a new
 // head, a merge or a close after it reopens the gates (docs/daemon/waits.md#a-breakers-options).
 // An ended task forgets its rows.
-pub(super) const SCHEMA_275: &str = concat!(
+pub(super) const SCHEMA_277: &str = concat!(
     "CREATE TABLE IF NOT EXISTS stopped_watches (
   wait INTEGER PRIMARY KEY,
   ask  INTEGER NOT NULL,
@@ -436,6 +644,6 @@ CREATE TRIGGER IF NOT EXISTS an_ended_task_forgets_its_stopped_watches AFTER UPD
 END;
 ",
     bumps!("stopped_watches"),
-    "PRAGMA user_version = 275;
+    "PRAGMA user_version = 277;
 "
 );
