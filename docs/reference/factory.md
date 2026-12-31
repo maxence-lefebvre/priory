@@ -218,6 +218,7 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 <!-- keys: Repo -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
+| `base_checks` | table | no | Which checks of the trunk, the branch under a pull request's base that no open pull request heads, stand for which pull request checks: each key is a trunk check, and its list the pull request checks that fail when it fails. A red base branch then holds a pull request's gate on those checks, whatever their error lines. `priory check` refuses an empty list. Checks compare by name when unset. |
 | `build` | array of strings | no | The folders, relative to the worktree, that a build regenerates; `["target"]` in a worktree with a `Cargo.toml` when unset, else none. The sweep deletes them in idle worktrees when disk runs low, except a folder that holds a tracked file, a mount or a git repository. `[]` opts the repository out. `priory check` refuses an empty or absolute path, or one with `.` or `..`. |
 | `cloud` | boolean | no | Whether a task of the repository may start Claude cloud sessions, which push its branch to GitHub before a person approves `open-pr`; false when unset. Without it, such a task blocks. |
 | `cloud_setup` | string | no | A script in the repository that installs what its checks need in a Claude cloud session. `priory cloud setup-script` copies it, from the default branch of Priory's clone, into the cloud environment's setup script. It holds no secret: anyone who uses the environment can read it. |
@@ -228,6 +229,7 @@ optional. See [Recipes](../daemon/runs.md#recipes) for when each runs and what a
 
 More on each key:
 
+- `base_checks`: [waits.md](../daemon/waits.md#a-red-base-branch)
 - `build`: [sweep.md](../daemon/sweep.md#reclaiming-build-output)
 - `cloud`: [cloud.md](../daemon/cloud.md#secrets)
 - `cloud_setup`: [cloud.md](../daemon/cloud.md#instructions-and-skills)
@@ -248,6 +250,23 @@ setup = { argv = ["npm", "ci"], timeout = "15m" }
 resume = { argv = ["npm", "ci", "--prefer-offline"] }
 teardown = { shell = "docker compose down --remove-orphans" }
 ```
+
+`base_checks` maps a check of the trunk, or of another branch under a pull request's base, to the
+pull request checks that fail when it fails. Use it when the trunk's workflows name their jobs
+differently from the pull request's. Here a red `install` on the trunk holds a pull request whose
+`ci` and `e2e` fail:
+
+```toml
+[repos."owner/name"]
+base_checks = { install = ["ci", "e2e"] }
+```
+
+A mapped check hides the pull request's own failure of those checks while the trunk's check is red,
+for at most `red_base_timeout` (see the known limits in
+[waits.md](../daemon/waits.md#a-red-base-branch)).
+
+Priory 1.3.162 and older refuse a factory with `base_checks` as an unknown key. Upgrade every
+machine that loads the factory before you add it.
 
 ## `[kit]`
 

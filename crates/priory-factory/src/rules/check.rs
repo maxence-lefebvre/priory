@@ -619,6 +619,14 @@ would turn the overlap hold off: set `overlap = false` instead"
                     }
                 }
             }
+            for (check, pulls) in &recipes.base_checks {
+                if pulls.is_empty() {
+                    let message = format!(
+                        "`[repos.\"{repo}\"] base_checks` key `{check}` needs at least one pull request check"
+                    );
+                    problems.push(problem(settings, at, message));
+                }
+            }
             for path in recipes.build.iter().flatten() {
                 let inside = Path::new(path)
                     .components()

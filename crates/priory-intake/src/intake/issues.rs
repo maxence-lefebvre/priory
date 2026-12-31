@@ -217,8 +217,8 @@ pub(super) fn fetch_repo(
         reviews_and_checks(repo, watched.values().copied(), cursor, merging);
     // Before the pull requests' checks, so the daemon judges a red one knowing its base's.
     let mut bases = Vec::new();
-    for base in red_bases(&open, &checks) {
-        bases.extend(branch_checks(repo, base, cursor(CHECKED).is_none())?);
+    for (base, below) in red_bases(repo, &open, &checks) {
+        bases.extend(branch_checks(repo, base, below, cursor(CHECKED).is_none())?);
     }
     checks.splice(0..0, bases);
     checks.extend(merge_checks(repo, merges, unchecked, cursor)?);
