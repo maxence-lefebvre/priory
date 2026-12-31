@@ -704,6 +704,42 @@ fn a_file_at_274_gains_the_head_of_each_report_it_holds() {
 }
 
 #[test]
+fn a_file_at_278_gains_action_results_and_the_release_before_still_opens_it() {
+    let mut db = at(278);
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'k', 'w', 'probe', 'ready', 'cli', 'e');
+         INSERT INTO actions (id, task, step, action, status) VALUES (5, 1, 'probe', 'run', 'running');",
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(278, 230),
+        230,
+        "279 keeps the oldest schema that opens it"
+    );
+    db.execute(
+        "INSERT INTO action_results (action, generation, object) VALUES (5, 0, '{\"outcome\":\"found\"}')",
+        [],
+    )
+    .unwrap();
+    let object: String = db
+        .query_row(
+            "SELECT object FROM action_results WHERE action = 5",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(object, "{\"outcome\":\"found\"}");
+    let actions: i64 = db
+        .query_row("SELECT count(*) FROM actions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(actions, 1, "the old rows stay");
+}
+
+#[test]
 fn a_file_at_275_gains_the_headline_and_line_of_each_report_it_holds_and_keeps_them() {
     let mut db = at(275);
     db.execute_batch(

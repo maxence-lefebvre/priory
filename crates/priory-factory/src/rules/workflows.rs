@@ -173,6 +173,7 @@ pub(super) fn check_workflow(
             ),
             (step.action.is_some(), Decider::Code, "an `action`"),
             (step.run.is_some(), Decider::Code, "a `run` command"),
+            (step.result.is_some(), Decider::Code, "`result`"),
         ];
         for (_, owner, field) in fields
             .iter()
@@ -342,6 +343,9 @@ pub(super) fn check_workflow(
             Decider::Code => match (step.action.as_deref() == Some("run"), &step.run) {
                 (true, None) => report("a `run` action needs a `run` command".into()),
                 (false, Some(_)) => report("only a `run` action has a `run` command".into()),
+                (false, None) if step.result.is_some() => {
+                    report("only a `run` action has `result`".into())
+                }
                 _ if step.action.as_deref() == Some(OPEN_MEMORIES_PR)
                     && factory.settings.as_ref().is_none_or(|settings| {
                         settings.value.kit.is_none() && settings.value.memories.is_none()

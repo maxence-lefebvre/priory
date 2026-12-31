@@ -22,6 +22,14 @@ test("the thread merges results, runs, answered asks and inbox events, oldest fi
   assert.deepEqual(threadOf({ id: 7 }), [], "a bare task has an empty thread");
 });
 
+test("a code step joins the thread only once it stored a JSON object", () => {
+  const step = (id, minute, result) => ({ id, step: "probe", action: "run", status: "found", created: at(minute), result });
+  const task = { id: 7, runs: [run(101, 20)], steps: [step(1, 10, { outcome: "found" }), step(2, 30, null), step(3, 40, ["found"])] };
+  assert.deepEqual(threadOf(task).map((row) => row.key), ["step 1", "run 101"]);
+  assert.equal(threadOf(task)[0].id, "step-1");
+  assert.equal(foldWords(threadOf(task)), "1 run, 1 code step");
+});
+
 test("a step Priory passed on an earlier approval joins the thread at its time", () => {
   const carried = { step: "approve-plan", target: "implement", ask_id: "desk:893", at: at(26), line: "Plan approved in ask 893 on 26 Dec, unchanged" };
   const task = { id: 7, runs: [run(101, 20), run(102, 30)], results: [result(101, 25, { step: "plan" })], plan_carried: [carried] };
