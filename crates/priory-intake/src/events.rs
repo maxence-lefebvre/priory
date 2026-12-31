@@ -661,7 +661,7 @@ pub struct PullRequestConflictEnded {
 }
 
 /// The check runs at the tip of a base branch that an open pull request with a red check merges
-/// into, once per tip and set of red and pending checks.
+/// into, or of a branch under it in a stack, once per tip and set of red and pending checks.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchCheckRuns {
@@ -683,6 +683,10 @@ pub struct BranchCheckRuns {
     /// the pull request's line for the same check.
     #[serde(default)]
     pub errors: std::collections::BTreeMap<String, String>,
+    /// The base of the open pull request that heads `branch`, as in a stack; absent when none
+    /// does. The daemon follows it down to the trunk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
