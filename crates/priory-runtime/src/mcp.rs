@@ -447,7 +447,7 @@ pub fn outside_tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask the person a question that outlives this session. It goes to the desk. In a client that follows MCP tasks, the call becomes a background task that completes with the answer, which wakes this session. Otherwise the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer.",
+            "description": "Ask the person a question that outlives this session. It goes to the desk. In a client that follows MCP tasks, the call becomes a background task that completes with the answer, which wakes this session. Otherwise the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer. An ask whose Markdown image will not show, such as a missing file or one outside .priory/, is refused and stores nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": ask_properties,
@@ -689,7 +689,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording.",
+            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording. Name a picture as a Markdown image of a PNG, JPEG, WebP, GIF, MP4 or WebM file of at most 10 MB beneath .priory/, not a symlink: an ask whose picture will not show is refused and stores nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
