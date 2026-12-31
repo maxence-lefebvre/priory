@@ -31,6 +31,9 @@ const RESEND: i64 = 120;
 const REFUSED: i64 = 600;
 /// Seconds between two wants of the same picture from one machine.
 pub(crate) const AGAIN: i64 = 60;
+/// The most bytes of one ask's images a view wants before a page reads them: about 21 seconds of
+/// the owner's pace, so ten such asks in a minute still reach it within 4 minutes.
+const EARLY: i64 = 2 * 1024 * 1024;
 /// The longest reason an owner gives for sending no bytes.
 const REASON: usize = 200;
 const IDS: uuid::Uuid = uuid::Uuid::from_u128(0x3c51_9a0e_77d2_4b8f_a6e4_1d0b_5f2c_8e91);
@@ -244,14 +247,87 @@ pub(crate) fn wanted(
         };
     }
     if data["from"] == consumer {
-        tx.execute(
-            "INSERT INTO remote_picture_wants (runner, sha256, wanted)
-             VALUES (?1, ?2, unixepoch('now'))
-             ON CONFLICT (runner, sha256) DO UPDATE SET wanted = excluded.wanted",
-            params![runner, sha256],
-        )?;
+        note(tx, runner, sha256)?;
     }
     Ok(())
+}
+
+/// Notes that this machine wanted runner `runner`'s picture `sha256`, so it keeps the parts that
+/// follow.
+fn note(db: &Connection, runner: &str, sha256: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO remote_picture_wants (runner, sha256, wanted)
+         VALUES (?1, ?2, unixepoch('now'))
+         ON CONFLICT (runner, sha256) DO UPDATE SET wanted = excluded.wanted",
+        params![runner, sha256],
+    )?;
+    Ok(())
+}
+
+/// The images a view wants as soon as it reads their ask's post, so a person who opens the ask
+/// finds them here: for each open ask, the first images up to `EARLY` bytes that this machine has
+/// no copy or showing refusal of, did not want in the last `AGAIN` seconds, and whose runner is
+/// alive. A video waits for Play video, and the rest for a page.
+pub(crate) fn early(db: &Connection, now: Timestamp) -> rusqlite::Result<Vec<Want>> {
+    let mut statement = db.prepare(
+        "SELECT runner, ask FROM remote_asks WHERE json_extract(data, '$.state') = 'open'
+         AND json_extract(data, '$.posted_pictures') IS NOT NULL ORDER BY runner, ask",
+    )?;
+    let asks = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut wants = Vec::new();
+    for (runner, ask) in asks {
+        let Some(posted) = posted_of(db, &runner, ask)? else {
+            continue;
+        };
+        let mut left = EARLY;
+        for picture in listed(&posted).filter(|picture| picture["kind"] == "image") {
+            left -= picture["bytes"].as_i64().unwrap_or(EARLY + 1);
+            if left < 0 {
+                break;
+            }
+            let (Some(n), Some(sha256)) = (picture["n"].as_i64(), picture["sha256"].as_str())
+            else {
+                continue;
+            };
+            if wanted_lately(db, &runner, sha256)? {
+                continue;
+            }
+            if let Some(Copy::Missing { .. }) = copy(db, &runner, ask, n, sha256, now)? {
+                let sha256 = sha256.to_owned();
+                wants.push(Want {
+                    runner: runner.clone(),
+                    ask,
+                    n,
+                    sha256,
+                });
+            }
+        }
+    }
+    Ok(wants)
+}
+
+/// Notes that this machine wanted `wants`, as `early` gave them.
+pub(crate) fn noted(db: &Connection, wants: &[Want]) -> rusqlite::Result<()> {
+    for want in wants {
+        note(db, &want.runner, &want.sha256)?;
+    }
+    Ok(())
+}
+
+fn wanted_lately(db: &Connection, runner: &str, sha256: &str) -> rusqlite::Result<bool> {
+    Ok(db
+        .query_row(
+            "SELECT 1 FROM remote_picture_wants WHERE runner = ?1 AND sha256 = ?2
+             AND wanted > unixepoch('now') - ?3",
+            params![runner, sha256, AGAIN],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Whether `from` is a desk runner `me` sends pictures, details and screens to: another runner's

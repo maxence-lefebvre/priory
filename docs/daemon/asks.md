@@ -327,8 +327,25 @@ local one does. Its post carries no bytes: only each picture's place, caption, s
 SHA-256 of its bytes, about 250 bytes each. So an ask with 50 MB of pictures reaches the other
 desk as fast as one with none.
 
-A machine fetches the bytes only when a page reads a picture, so a machine whose desk nobody
-opens fetches nothing, and a video still loads nothing before Play video:
+A runner's daemon fetches the bytes only when a page reads a picture, so a runner whose desk
+nobody opens fetches nothing. A view-only machine is the desk a person opens, often on a phone, so
+it fetches an open ask's images as soon as it reads the ask's post. The person who opens the ask
+then finds them there, and its answer is never locked waiting for them:
+
+- It wants the first images of each open ask, in the post's order, up to 2 MB an ask. That is
+  about 21 seconds of the owner's pace, so ten such asks posted in a minute all arrive within 4
+  minutes. The other images of a larger ask wait for a page, and a video still waits for Play video.
+- It wants them only once it read the whole log, so after a restart or a time offline it wants
+  what is missing for the asks still open, and nothing for an ask answered meanwhile.
+- It wants nothing that it keeps a copy of, that it wanted within the last minute, or whose owner
+  refused it within the last 10 minutes, and nothing while the owner is away.
+- It sends the same want a page sends, and the owner applies the same checks, limits and pace.
+
+On a link 120 ms from the log at 20 Mbit/s, an ask's five images of 0.5 MB in all reach the view
+about 27 seconds after the ask is posted. A page that opens it later draws them in milliseconds,
+where a page that fetched them waited about 22 seconds from the open.
+
+A page fetches the rest:
 
 1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
    publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
@@ -390,7 +407,8 @@ older machine ignores the hashes in a post and shows no picture.
 Known limits:
 
 - The parts stay on the log: a 5 MB video adds about 7 MB of base64 to it for each desk that
-  fetches it.
+  fetches it. Each view now fetches every open ask's images, about 1.33 bytes of log for each
+  byte of image, so 0.5 MB of images a week add about 0.7 MB a week for each view.
   `priory log compact` deletes journal messages only.
 - A machine on an older release records each part it reads as `ignored` in its inbox, with the
   part's bytes.

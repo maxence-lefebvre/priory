@@ -2057,7 +2057,8 @@ never posted. Subject: `<runner>:<ask>`.
 ### `priory.ask.picture.wanted`
 
 A machine whose page reads a picture of another runner's ask, and holds no copy of it, wants its
-bytes. It sends one want a minute at most while the page waits. Only the runner that owns the ask
+bytes. It sends one want a minute at most while the page waits. A view-only machine also wants the
+images of each open ask as soon as it reads the ask's post. Only the runner that owns the ask
 answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the machine named in
 `from` keeps the parts. The owner answers only another runner's consumer or a view-only machine's,
 `priory.view.<host>`. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
