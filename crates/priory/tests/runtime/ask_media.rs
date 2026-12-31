@@ -209,7 +209,7 @@ fn an_ask_shows_each_picture_beneath_priory_and_the_server_serves_the_bytes_stor
 }
 
 #[test]
-fn each_picture_priory_refuses_shows_its_caption_and_why_and_the_asker_hears_it() {
+fn an_outside_ask_naming_a_picture_its_file_keeps_from_showing_stores_nothing_and_exits_1() {
     let setup = Setup::new("pictures-refused");
     let folder = work(&setup);
     let shots = folder.join(".priory");
@@ -262,22 +262,25 @@ fn each_picture_priory_refuses_shows_its_caption_and_why_and_the_asker_hears_it(
 
     let asked = ask_in(&setup, &folder, "page.refused", &text);
 
-    assert!(asked.status.success(), "{asked:?}");
-    let pictures = listed(&setup, "page.refused")["pictures"].clone();
+    assert_eq!(asked.status.code(), Some(1), "{asked:?}");
     let said = String::from_utf8_lossy(&asked.stderr);
-    for (at, (path, why)) in refused.iter().enumerate() {
+    assert!(
+        said.starts_with("priory ask: ask not stored, since a picture it names will not show: "),
+        "{said}"
+    );
+    for (path, why) in refused {
         let path = path.trim_matches(['<', '>']);
-        let picture = &pictures[at];
-        assert_eq!(
-            (&picture["alt"], &picture["reason"], &picture["url"]),
-            (&json!(format!("Shot {at}")), &json!(why), &Value::Null),
-            "{path}: {picture}"
-        );
         assert!(
-            said.contains(&format!("priory ask: {path} shows no picture: {why}\n")),
+            said.contains(&format!("{path} shows no picture: {why}")),
             "{path}: {said}"
         );
     }
+    let listed = setup.priory(&["asks", "--json"]);
+    let asks = String::from_utf8_lossy(&listed.stdout);
+    assert!(
+        listed.status.success() && !asks.contains("page.refused"),
+        "{asks}"
+    );
 }
 
 #[test]
@@ -495,17 +498,24 @@ fn a_bare_picture_name_reads_priory_first_and_never_escapes_it() {
     fs::create_dir_all(folder.join(".priory/shots")).unwrap();
     fs::write(folder.join(".priory/shots/nested.png"), png(8, 8)).unwrap();
     let outside = "put the file itself in .priory/, not a symlink or a file outside .priory/";
-    let text = "![Gone](gone.png)\n![Out](../outside.png)\n![Both](both.png)\n\
-                ![Ours](.priory/both.png)\n![Nested](shots/nested.png)";
+    let shown_text = "![Both](both.png)\n![Ours](.priory/both.png)\n![Nested](shots/nested.png)";
+    let text = format!("![Gone](gone.png)\n![Out](../outside.png)\n{shown_text}");
 
-    let asked = ask_with_plan(&setup, &folder, "page.bare", text, PLAN);
+    let refused = ask_with_plan(&setup, &folder, "page.bare", &text, PLAN);
+    let asked = ask_with_plan(&setup, &folder, "page.bare", shown_text, PLAN);
 
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    for line in [
+        "gone.png shows no picture: there is no file gone.png in .priory/;".to_owned(),
+        format!("../outside.png shows no picture: {outside}."),
+    ] {
+        assert!(said.contains(&line), "{line}: {said}");
+    }
     assert!(asked.status.success(), "{asked:?}");
     assert_eq!(
         shown(&setup, "page.bare"),
         [
-            json!(["gone.png", null, "there is no file gone.png in .priory/"]),
-            json!(["../outside.png", null, outside]),
             json!(["both.png", 7, null]),
             json!([".priory/both.png", 7, null]),
             json!(["shots/nested.png", 8, null]),
@@ -563,32 +573,30 @@ fn a_plan_in_a_subfolder_reads_its_pictures_beside_itself_and_says_where_a_missi
     .unwrap();
     let outside = "put the file itself in .priory/shots/, not a symlink or a file outside .priory/";
 
-    let asked = ask_with_plan(
-        &setup,
-        &folder,
-        "page.shots",
-        "See the plan.",
-        ".priory/shots/plan.md",
-    );
+    let ask = || {
+        ask_with_plan(
+            &setup,
+            &folder,
+            "page.shots",
+            "See the plan.",
+            ".priory/shots/plan.md",
+        )
+    };
 
-    assert!(asked.status.success(), "{asked:?}");
+    let refused = ask();
+    fs::write(folder.join(".priory/shots/plan.md"), "![Shot](shot.png)\n").unwrap();
+    let asked = ask();
+
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     assert_eq!(
-        shown(&setup, "page.shots"),
-        [
-            json!(["shot.png", 5, null]),
-            json!([
-                "gone.png",
-                null,
-                "there is no file gone.png in .priory/shots/"
-            ]),
-            json!(["linked.png", null, outside]),
-        ]
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&asked.stderr),
+        String::from_utf8_lossy(&refused.stderr),
         format!(
-            "priory ask: gone.png shows no picture: there is no file gone.png in .priory/shots/\n\
-             priory ask: linked.png shows no picture: {outside}\n"
+            "priory ask: ask not stored, since a picture it names will not show: \
+             gone.png shows no picture: there is no file gone.png in .priory/shots/; \
+             linked.png shows no picture: {outside}. Put each file in place, or take the picture \
+             out of the text, then ask again. An image inside a fenced code block names no file\n"
         )
     );
+    assert!(asked.status.success(), "{asked:?}");
+    assert_eq!(shown(&setup, "page.shots"), [json!(["shot.png", 5, null])]);
 }
