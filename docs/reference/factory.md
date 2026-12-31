@@ -265,6 +265,9 @@ A mapped check hides the pull request's own failure of those checks while the tr
 for at most `red_base_timeout` (see the known limits in
 [waits.md](../daemon/waits.md#a-red-base-branch)).
 
+Priory 1.3.161 and older refuse a factory with `base_checks` as an unknown key. Upgrade every
+machine that loads the factory before you add it.
+
 ## `[kit]`
 
 A kit repository whose skills, instructions and memories every run gets, before the factory's own.

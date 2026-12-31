@@ -9,7 +9,7 @@ fn base_checks_map_trunk_checks_and_an_empty_list_names_its_line() {
     };
     let ok = check(&factory(
         "base-checks-ok",
-        &with("factory.toml", &text("\"ci\", \"web-e2e / build-apps\"")),
+        &with("factory.toml", &text("\"ci\", \"e2e / build\"")),
     ));
     let empty = check(&factory(
         "base-checks-empty",
