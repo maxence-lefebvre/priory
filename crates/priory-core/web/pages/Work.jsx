@@ -14,7 +14,7 @@ import { go, replace, selecting } from "../router.js";
 import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
-import { rowKey, searched, taskFacets, taskHref, taskLabel, taskViews, filtered } from "../tasks.js";
+import { rowKey, sayId, searched, taskFacets, taskHref, taskLabel, taskViews, filtered } from "../tasks.js";
 import { GROUPS, byTurn, reader, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Holders } from "../components/Jam.jsx";
@@ -38,7 +38,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { runbooksKey } from "../runbookkeys.js";
 import { Floor } from "./Floor.jsx";
 import { Runbooks } from "./Runbooks.jsx";
-import { TaskHead, sayId } from "./TaskPage.jsx";
+import { TaskHead } from "./TaskPage.jsx";
 import { openPulls } from "../rebase.js";
 import { usePlace } from "./place.js";
 

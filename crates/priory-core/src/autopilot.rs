@@ -1160,7 +1160,13 @@ fn reverse(
             "priory answer --revision {} {} OPTION",
             ask["revision"], ask["ask"]
         )),
-        (_, false) => Ok(format!("priory say {task} TEXT")),
+        (_, false) => {
+            let refused = factory.map(|factory| tools::say_refusal(&tx, &factory.workflows, task));
+            match refused.transpose()?.flatten() {
+                Some(why) => Err(why),
+                None => Ok(format!("priory say {task} TEXT")),
+            }
+        }
     }))
 }
 

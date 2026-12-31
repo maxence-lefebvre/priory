@@ -1,9 +1,9 @@
-// Say, and another runner's task page's actions: those its hold allows, Say while it is kept, and a note
-// once an act is on its way, or while its runner is away (DESIGN.md, Task detail).
+// Say, and another runner's task page's actions: those its hold allows, Say while it is kept and its runner
+// takes a say, and a note once an act is on its way, or while its runner is away (DESIGN.md, Task detail).
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
 import { acts, disarmTask, draft, writeTask } from "../acts.js";
 import { namedPull } from "../rebase.js";
-import { remoteActs, remoteId, remoteNote } from "../tasks.js";
+import { remoteActs, remoteId, remoteNote, sayId } from "../tasks.js";
 import { age } from "../times.js";
 import { useStore } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
@@ -54,7 +54,7 @@ export const RemoteActs = memo(function RemoteActs({ task, say = true, only }) {
   return (
     <>
       <TaskActs task={id} only={only ?? remoteActs(task)} generation={task.generation} />
-      {say && task.hold === "kept" ? <Say id={id} generation={task.generation} /> : null}
+      {say && sayId(task) != null ? <Say id={id} generation={task.generation} /> : null}
       {note ? <p className="note acts-note" role="status"><Icon name="corner-down-right" size="s15" /><span className={TONE[note.tone]}>{`${note.text}.`}</span></p> : null}
     </>
   );

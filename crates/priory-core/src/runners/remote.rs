@@ -337,6 +337,18 @@ pub fn remote_task(db: &Connection, runner: &str, key: &str) -> rusqlite::Result
     }
     task["id"] = Value::Null;
     task["runner"] = json!(runner);
+    // Only an owner of this release says it, so an older one's task keeps Say.
+    let refusal: Option<String> = db
+        .query_row(
+            "SELECT refusal FROM claim_say_refusals WHERE key = ?1 AND runner = ?2",
+            [key, runner],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    if let Some(refusal) = refusal {
+        task["say_refusal"] = json!(refusal);
+    }
     let mut runs = posts::remote_runs(db, None, None)?
         .into_iter()
         .filter(|run| run["runner"] == runner && run["key"] == key)
