@@ -47,12 +47,14 @@ export const AbbotPhone = inFrame(AbbotMeta, AbbotWork, "cobalt", "phone");
 export const Settings = inFrame(SettingsMeta, OneMachine, "cobalt", "desktop", { play: undefined });
 export const SettingsPhone = inFrame(SettingsMeta, OneMachine, "cobalt", "phone", { play: undefined });
 
-// At 760 px the places sit in the bottom bar with Add; at 761 px they move to the top bar.
+// At 760 px the places sit in the bottom bar, ending with Reports, and Add stays in the top; at 761 px the places move to the top bar.
 const navAt = (bottom) => async ({ canvasElement }) => {
   const page = within(canvasElement);
   const places = await page.findByRole("navigation", { name: "Places" });
   await expect(places.classList.contains("tabbar")).toBe(bottom);
-  await expect(within(places).queryByRole("button", { name: "Add" }) !== null).toBe(bottom);
+  await expect(within(places).queryByRole("button", { name: /Add/ })).toBeNull();
+  await expect([...places.querySelectorAll("a")].at(-1).getAttribute("href")).toBe("/reports");
+  await expect(canvasElement.ownerDocument.querySelector("[data-action=add-open]")).not.toBeNull();
   await expect(canvasElement.ownerDocument.querySelector(".wtop .places") !== null).toBe(!bottom);
 };
 export const NavAt760 = inFrame(DeskMeta, Busy, "cobalt", "edge", { play: navAt(true) });
