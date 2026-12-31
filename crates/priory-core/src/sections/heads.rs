@@ -15,16 +15,21 @@ pub struct Filter {
 
 /// Every report's head on any runner, with `number`, its task's number on its runner.
 const HEADS: &str = "SELECT reports.task AS task, heads.date AS date, heads.greeting AS greeting,
+       titles.headline AS headline, titles.line AS line,
        reports.put AS put, NULL AS runner, NULL AS key, heads.writer AS writer,
        heads.abbot AS abbot, heads.series AS series, heads.picks_open AS picks_open,
        heads.picks_total AS picks_total, heads.comments_open AS comments_open,
        reports.task AS number
      FROM reports JOIN report_heads AS heads ON heads.task = reports.task
+       LEFT JOIN report_titles AS titles ON titles.task = reports.task
      UNION ALL SELECT reports.runner || ':' || reports.task, heads.date, heads.greeting,
+       titles.headline, titles.line,
        reports.put, reports.runner, reports.key, heads.writer, heads.abbot, heads.series,
        heads.picks_open, heads.picks_total, heads.comments_open, reports.task
      FROM remote_reports AS reports JOIN remote_report_heads AS heads
-       ON heads.runner = reports.runner AND heads.task = reports.task";
+       ON heads.runner = reports.runner AND heads.task = reports.task
+       LEFT JOIN remote_report_titles AS titles
+         ON titles.runner = reports.runner AND titles.task = reports.task";
 
 /// The series of a task's reports: its trigger's, or for a request by hand, its workflow and its
 /// key with each date as `*` when the key holds one. None for a one-off request.
@@ -175,7 +180,7 @@ pub(super) fn neighbours(db: &Connection, mut report: Value) -> rusqlite::Result
 pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     let mut statement = db.prepare(&format!(
         "SELECT task, date, greeting, put, runner, key, writer, series, picks_open, picks_total,
-           comments_open
+           comments_open, coalesce(headline, greeting), line
          FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2)
          ORDER BY {}",
         super::remote::NEWEST
@@ -194,6 +199,8 @@ pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> 
                 "series": text(7)?,
                 "picks": { "open": row.get::<_, i64>(8)?, "total": row.get::<_, i64>(9)? },
                 "comments_open": row.get::<_, i64>(10)?,
+                "headline": text(11)?,
+                "line": text(12)?,
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

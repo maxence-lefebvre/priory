@@ -702,3 +702,42 @@ fn a_file_at_274_gains_the_head_of_each_report_it_holds() {
         ]
     );
 }
+
+#[test]
+fn a_file_at_275_gains_the_headline_and_line_of_each_report_it_holds_and_keeps_them() {
+    let mut db = at(275);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+             (1, 'cli:a', 'bonjour', 'write', 'done', 'cli', 'e');
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (1, 1, '{"date":"2026-11-20","greeting":"Hi","headline":"Ship","line":"One pick","sections":[]}', 'now');
+           INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+             ('a', 7, 'cli:b', 1, 1, 'now', '{"date":"2026-11-20","greeting":"Yo","sections":[]}');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+    db.execute(
+        r#"UPDATE remote_reports SET report = '{"greeting":"Yo","headline":"Later"}'"#,
+        [],
+    )
+    .unwrap();
+
+    let titles: Vec<(Option<String>, Option<String>)> = db
+        .prepare(
+            "SELECT headline, line FROM report_titles
+             UNION ALL SELECT headline, line FROM remote_report_titles",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        titles,
+        [
+            (Some("Ship".into()), Some("One pick".into())),
+            (Some("Later".into()), None)
+        ]
+    );
+}

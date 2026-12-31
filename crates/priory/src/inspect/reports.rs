@@ -481,8 +481,20 @@ fn report_show(args: &[String]) -> ExitCode {
                 named(&report["runner"])
             ));
         }
+        for summary in [&report["headline"], &report["line"]] {
+            if summary.is_string() {
+                state::emit(&listing::shown(summary));
+            }
+        }
         for section in report["sections"].as_array().into_iter().flatten() {
             state::emit(&listing::shown(&section["title"]));
+            let block = serde_json::from_value::<sections::Section>(section.clone()).ok();
+            if let Some(lines) = block.as_ref().and_then(sections::blocks::lines) {
+                for line in lines {
+                    state::emit(&format!("  {}", listing::visible(&line)));
+                }
+                continue;
+            }
             for row in section["rows"].as_array().into_iter().flatten() {
                 let pick = &row["pick"];
                 let choice = match &pick["chosen"] {
@@ -546,7 +558,7 @@ fn report_list(args: &[String]) -> ExitCode {
                 "task {} {}: {}",
                 named(&head["task"]),
                 text("date"),
-                text("greeting")
+                text("headline")
             ));
         }
         Ok(())

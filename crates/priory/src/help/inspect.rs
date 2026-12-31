@@ -105,9 +105,11 @@ It redacts the text, and prints at most `N` bytes."#,
         about: r#"Stores and reads the reports workflows write, acts on their picks and comments, or measures
 steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They
-include every runner's reports: `TASK` is `<runner>:<number>` for another runner's. `list --series`
-and `--abbot` keep the reports of one series or one abbot.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by
+headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`list --series` and `--abbot` keep the reports of one series or one abbot. `show` prints a
+section's block as text: each number or chart point on a line, a table in aligned columns, and
+prose line by line.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
 `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
