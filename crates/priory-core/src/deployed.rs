@@ -26,8 +26,16 @@ pub(crate) const READ: &str = "github.deployment.read";
 /// A `holds` row's kind, with `deploy` for a deploy hold. The row itself says `time`, since the
 /// table's kinds are fixed: its `until` stays null until the deploy, so a release before 228 waits
 /// until the delay's end once this one wrote it.
-pub(crate) const KIND: &str = "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
-  WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END";
+macro_rules! deploy_kind {
+    () => {
+        "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
+  WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END"
+    };
+}
+pub(crate) use deploy_kind;
+
+/// [`deploy_kind!`] as a constant, for `format!`.
+pub(crate) const KIND: &str = deploy_kind!();
 
 /// The days a deploy is waited for before a person is asked, unless the hold says.
 const GIVE_UP_DAYS: u32 = 14;
