@@ -324,6 +324,44 @@ impl Setup {
         self.start_with(exe, &[]);
     }
 
+    /// Starts the daemon with its loop's writes logged, for [`Self::assert_blocks_commit_with_their_repairs`].
+    pub(crate) fn start_probing(&mut self) {
+        self.start_with(
+            Path::new(env!("CARGO_BIN_EXE_priory")),
+            &[("PRIORY_PROBE_WRITES", "1")],
+        );
+    }
+
+    /// Asserts that the loop set each task it blocked to its next state in the transaction that
+    /// blocked it, so no reader saw the block, and that it did so at least once. Needs
+    /// [`Self::start_probing`].
+    pub(crate) fn assert_blocks_commit_with_their_repairs(&self) {
+        let log = fs::read_to_string(self.dir.join("daemon.log")).unwrap();
+        let writes: Vec<&str> = log
+            .lines()
+            .filter_map(|line| line.strip_prefix("priory probe: a write in "))
+            .filter_map(|line| Some(line.split_once(" from ")?.1.split_once(": ")?.1))
+            .collect();
+        let mut lifted = 0;
+        for (block, _) in (writes.iter().enumerate())
+            .filter(|(_, sql)| sql.starts_with("UPDATE tasks SET state = 'blocked'"))
+        {
+            let after = &writes[block + 1..];
+            let Some(set) =
+                (after.iter()).position(|sql| sql.starts_with("UPDATE tasks SET state = ?2"))
+            else {
+                continue;
+            };
+            assert!(
+                !after[..set].iter().any(|sql| sql.starts_with("BEGIN")),
+                "a commit ends the block before its repair: {:#?}",
+                &after[..=set]
+            );
+            lifted += 1;
+        }
+        assert!(lifted > 0, "no repaired block in the probe's log:\n{log}");
+    }
+
     pub(crate) fn start_with(&mut self, exe: &Path, env: &[(&str, &str)]) {
         let factory = self.dir.join("factory");
         self.start_on(exe, env, &factory);

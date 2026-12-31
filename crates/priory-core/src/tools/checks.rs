@@ -308,6 +308,20 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
             .find(|event| event.head == head)
             .map(|event| event.seq)
     };
+    // GitHub's head read since the result replaces the local commit only once the pull request was
+    // seen at that commit before the read's head: a commit it never had may be unpushed or not seen.
+    let pushed = seen
+        .iter()
+        .find(|event| {
+            event.kind == crate::head_reads::HEAD_READ
+                && event.seq > since
+                && !event.head.is_empty()
+        })
+        .filter(|event| {
+            read.as_deref().is_some_and(|read| {
+                first_seen(read).is_some_and(|at| Some(at) < first_seen(&event.head))
+            })
+        });
     let commit = match (pinned, &read) {
         (Some(pinned), _) => pinned,
         (None, Some(read)) => seen
@@ -318,11 +332,16 @@ pub(crate) fn judge(tx: &Transaction, wait: i64, factory: &Factory) -> rusqlite:
                     && event.head != *read
                     && first_seen(&event.head) > Some(since)
             })
+            .or(pushed)
             .map_or_else(|| read.clone(), |event| event.head.clone()),
         (None, None) => newest.head.clone(),
     };
     // A lower head the result moved on from, or a late event of one, is not green.
     if lower && newest.head != commit {
+        // GitHub tells a local branch the worker never pushed from a push the intake missed.
+        if read.as_deref() == Some(commit.as_str()) && pushed.is_none() {
+            crate::head_reads::read(tx, &resource, (&commit, newest.seq, since), false)?;
+        }
         return Ok((stack_green(tx, wait, task, (false, &commit), &stack)?, None));
     }
     if newest.head != commit {
