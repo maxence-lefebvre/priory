@@ -168,6 +168,7 @@ mod files;
 mod kit_skills;
 mod machines;
 mod options;
+mod repos;
 mod sandbox;
 mod scorers;
 mod settings;

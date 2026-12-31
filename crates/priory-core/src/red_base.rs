@@ -9,23 +9,80 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// What the base branch says about a gate's red checks.
 pub(crate) enum Base {
-    /// The base fails these checks or has not passed them yet, so the gate waits for it.
-    Red(BTreeSet<String>),
-    /// The gate waited, and the base passed each check it waits on: at the tip `sha`, as the inbox
+    /// The base, or a branch under it, fails these checks or has not passed them yet, so the gate
+    /// waits for `branch`.
+    Red {
+        branch: String,
+        checks: BTreeSet<String>,
+    },
+    /// The gate waited, and `branch` passed each check it waits on: at the tip `sha`, as the inbox
     /// entry `seq` says.
-    Green { sha: String, seq: i64 },
+    Green {
+        branch: String,
+        sha: String,
+        seq: i64,
+    },
     /// The pull request fails a check of its own, or nothing is known of the base.
     Unshared,
 }
 
+/// Which trunk checks stand for which pull request checks, as `[repos] base_checks` maps them.
+type Stands = BTreeMap<String, Vec<String>>;
+
 /// The newest snapshot of the checks at the tip of `branch` in `repo`.
 struct Tip {
     seq: i64,
+    branch: String,
     sha: String,
     red: BTreeSet<String>,
+    pending: BTreeSet<String>,
     passed: BTreeSet<String>,
     /// The first error line of each red check that has one.
     errors: BTreeMap<String, String>,
+    /// The base of the open pull request that heads `branch`, when one does.
+    below: Option<String>,
+}
+
+impl Tip {
+    /// The checks of this tip that stand for the pull request check `name`: itself, and each trunk
+    /// check `stands` maps to it.
+    fn standing<'a>(&self, name: &'a str, stands: &'a Stands) -> impl Iterator<Item = &'a str> {
+        std::iter::once(name).chain(
+            stands
+                .iter()
+                .filter(move |(_, pulls)| pulls.iter().any(|pull| pull == name))
+                .map(|(check, _)| check.as_str()),
+        )
+    }
+
+    /// Whether the pull request check `name`, failing with `line`, fails here too. A check that
+    /// fails here with another error line fails differently on the pull request, as when the pull
+    /// request fixes the base and breaks something else. A mapped check ignores error lines.
+    fn fails(&self, name: &str, line: Option<&String>, stands: &Stands) -> bool {
+        let same = match (line, self.errors.get(name)) {
+            (Some(line), Some(here)) => line == here,
+            _ => true,
+        };
+        (self.red.contains(name) && same)
+            || self
+                .standing(name, stands)
+                .skip(1)
+                .any(|check| self.red.contains(check))
+    }
+
+    /// Whether the pull request check `name` passed here: None when no check that stands for it
+    /// ran at this tip.
+    fn passed(&self, name: &str, stands: &Stands) -> Option<bool> {
+        let ran: Vec<&str> = self
+            .standing(name, stands)
+            .filter(|check| {
+                self.red.contains(*check)
+                    || self.pending.contains(*check)
+                    || self.passed.contains(*check)
+            })
+            .collect();
+        (!ran.is_empty()).then(|| ran.iter().all(|check| self.passed.contains(*check)))
+    }
 }
 
 fn tip(tx: &Transaction, repo: &str, branch: &str) -> rusqlite::Result<Option<Tip>> {
@@ -41,12 +98,33 @@ fn tip(tx: &Transaction, repo: &str, branch: &str) -> rusqlite::Result<Option<Ti
         let data: Value = serde_json::from_str(&data).unwrap_or_default();
         Tip {
             seq,
+            branch: branch.to_owned(),
             sha: data["head_sha"].as_str().unwrap_or_default().to_owned(),
             red: names(&data["red"]),
+            pending: names(&data["pending"]),
             passed: names(&data["passed"]),
             errors: serde_json::from_value(data["errors"].clone()).unwrap_or_default(),
+            below: data["base_branch"].as_str().map(str::to_owned),
         }
     }))
+}
+
+/// The newest snapshots of `branch` and of each branch under it, base first, down to the trunk or
+/// the first branch with no snapshot.
+fn chain(tx: &Transaction, repo: &str, branch: &str) -> rusqlite::Result<Vec<Tip>> {
+    let mut tips: Vec<Tip> = Vec::new();
+    let mut next = Some(branch.to_owned());
+    while let Some(branch) = next.take() {
+        if tips.iter().any(|tip| tip.branch == branch) {
+            break;
+        }
+        let Some(tip) = tip(tx, repo, &branch)? else {
+            break;
+        };
+        next = tip.below.clone();
+        tips.push(tip);
+    }
+    Ok(tips)
 }
 
 fn names(list: &Value) -> BTreeSet<String> {
@@ -58,40 +136,49 @@ fn names(list: &Value) -> BTreeSet<String> {
 }
 
 /// Judges the gate `wait`, whose pull request into `branch` of `repo` fails the checks `red`, each
-/// with its error line when the intake read one, against the base's newest checks.
+/// with its error line when the intake read one, against the newest checks of the base and of
+/// each branch under it.
 pub(crate) fn judge(
     tx: &Transaction,
+    factory: &Factory,
     wait: i64,
     repo: &str,
     branch: &str,
     red: &BTreeMap<String, Option<String>>,
 ) -> rusqlite::Result<Base> {
-    let parked: Option<String> = tx
+    let parked: Option<(String, String)> = tx
         .query_row(
-            "SELECT checks FROM parked_gates WHERE wait = ?1",
+            "SELECT branch, checks FROM parked_gates WHERE wait = ?1",
             [wait],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some(tip) = tip(tx, repo, branch)? else {
-        return Ok(Base::Unshared);
-    };
-    if red.is_empty() {
+    let tips = chain(tx, repo, branch)?;
+    if tips.is_empty() || red.is_empty() {
         return Ok(Base::Unshared);
     }
-    // A check the base fails with another error line fails differently on the pull request, as
-    // when the pull request fixes the base and breaks something else: the agent's to fix.
-    let shared = |(name, line): (&String, &Option<String>)| {
-        tip.red.contains(name)
-            && match (line, tip.errors.get(name)) {
-                (Some(line), Some(base)) => line == base,
-                _ => true,
-            }
+    let none = Stands::new();
+    let stands = factory
+        .settings
+        .as_ref()
+        .and_then(|settings| settings.value.repos.get(repo))
+        .map_or(&none, |settings| &settings.base_checks);
+    let explains = |tip: &Tip, (name, line): (&String, &Option<String>)| {
+        tip.fails(name, line.as_ref(), stands)
     };
+    let shared = |check| tips.iter().any(|tip| explains(tip, check));
     let checks: BTreeSet<String> = red.keys().cloned().collect();
-    let Some(parked) = parked else {
+    // The lowest branch that fails a check is the one whose repair the gate waits for.
+    let lowest = tips
+        .iter()
+        .rposition(|tip| red.iter().any(|check| explains(tip, check)));
+    let red_at = |branch: &str| Base::Red {
+        branch: branch.to_owned(),
+        checks: checks.clone(),
+    };
+    let Some((at, parked)) = parked else {
         return Ok(match red.iter().all(shared) {
-            true => Base::Red(checks),
+            true => red_at(&tips[lowest.unwrap_or_default()].branch),
             false => Base::Unshared,
         });
     };
@@ -103,12 +190,40 @@ pub(crate) fn judge(
     {
         return Ok(Base::Unshared);
     }
-    // A check with no run yet at the tip, such as a job that `needs` another, is not green.
-    Ok(match checks.is_subset(&tip.passed) {
-        false => Base::Red(checks),
+    let place = tips.iter().position(|tip| tip.branch == at);
+    if let (Some(lowest), Some(place)) = (lowest, place)
+        && lowest > place
+    {
+        return Ok(red_at(&tips[lowest].branch));
+    }
+    // A gate that waits on a branch the chain no longer reaches still reads that branch.
+    let read;
+    let waited = match place {
+        Some(place) => &tips[place],
+        None => {
+            read = tip(tx, repo, &at)?;
+            match &read {
+                Some(tip) => tip,
+                None => return Ok(red_at(&at)),
+            }
+        }
+    };
+    let passed: Vec<Option<bool>> = checks
+        .iter()
+        .map(|check| waited.passed(check, stands))
+        .collect();
+    // At the base, a check with no run yet, such as a job that `needs` another, is not green. Under
+    // it, a check the branch never runs holds nothing.
+    let green = match waited.branch == branch {
+        true => passed.iter().all(|passed| *passed == Some(true)),
+        false => !passed.contains(&Some(false)) && passed.contains(&Some(true)),
+    };
+    Ok(match green {
+        false => red_at(&at),
         true => Base::Green {
-            sha: tip.sha,
-            seq: tip.seq,
+            branch: at,
+            sha: waited.sha.clone(),
+            seq: waited.seq,
         },
     })
 }
@@ -126,8 +241,8 @@ pub(crate) fn park(
     let checks = serde_json::to_string(shared).expect("names serialize");
     tx.execute(
         "INSERT INTO parked_gates (wait, repo, branch, checks) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (wait) DO UPDATE SET checks = excluded.checks
-           WHERE checks IS NOT excluded.checks",
+         ON CONFLICT (wait) DO UPDATE SET checks = excluded.checks, branch = excluded.branch
+           WHERE checks IS NOT excluded.checks OR branch IS NOT excluded.branch",
         params![wait, repo, branch, checks],
     )?;
     let names: Vec<&str> = shared.iter().map(String::as_str).collect();
