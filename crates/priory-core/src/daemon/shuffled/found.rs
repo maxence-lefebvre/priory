@@ -120,3 +120,45 @@ fn a_say_answered_after_an_ask_and_two_results_leaves_a_restart_nothing_to_chang
         Step::Restart,
     ]);
 }
+
+/// GitHub's reads of a stack's two unread lower heads land before, between or after its green
+/// checks, bottom first or top first, and the stack posts its one report.
+#[test]
+fn a_stack_posts_one_green_report_wherever_the_reads_of_its_lower_heads_land() {
+    let mut opened = vec![Step::Request { issue: 0 }];
+    opened.extend(super::result_answered(3));
+    opened.extend([
+        Step::Say { task: 0 },
+        Step::Elapse { seconds: 2 },
+        Step::Unread { task: 0, pull: 0 },
+        Step::Unread { task: 0, pull: 1 },
+    ]);
+    opened.extend(super::result_answered(3));
+    for order in [[0, 1, 2], [2, 1, 0]] {
+        for first in 0..=3 {
+            for second in first..=3 {
+                let mut steps = opened.clone();
+                for (at, pull) in order.into_iter().enumerate() {
+                    let reads = usize::from(first == at) + usize::from(second == at);
+                    steps.extend((0..reads).map(|_| Step::HeadRead { fails: false }));
+                    steps.push(Step::AllGreen { task: 0, pull });
+                }
+                // Reads that found nothing due yet land at the end.
+                steps.extend([
+                    Step::HeadRead { fails: false },
+                    Step::HeadRead { fails: false },
+                ]);
+                let shuffle = super::play_in(Shuffle::new(0), &steps).expect("the rules hold");
+                let reports: i64 = shuffle
+                    .db
+                    .query_row(
+                        "SELECT count(*) FROM inbox WHERE json_extract(data, '$.line') LIKE '%is green%'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .expect("the reports read");
+                assert_eq!(reports, 1, "{steps:?}");
+            }
+        }
+    }
+}
