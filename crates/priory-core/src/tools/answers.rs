@@ -44,6 +44,7 @@ pub(crate) fn answer_in_tx(
         && unfit("", &answer.text).is_none()
         && by_person(&answer.by)
         && let Some(task) = autopilot_answered(tx, answer)?
+        && say_refusal(tx, &trace.factory.workflows, task)?.is_none()
     {
         why.push_str(&format!(
             " by autopilot, and its task went on: tell it with `priory say {task} TEXT`"

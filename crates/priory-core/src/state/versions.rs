@@ -36,7 +36,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_250, SCHEMA_251, SCHEMA_252, SCHEMA_253, SCHEMA_254, SCHEMA_255, SCHEMA_256, SCHEMA_257,
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
     SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269, SCHEMA_270, SCHEMA_271, SCHEMA_272, SCHEMA_273,
-    SCHEMA_274, SCHEMA_275, SCHEMA_276, SCHEMA_277,
+    SCHEMA_274, SCHEMA_275, SCHEMA_276, SCHEMA_277, SCHEMA_278,
 ];
 
 /// What a migration does to the releases before it.
@@ -435,6 +435,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 277 only adds `stopped_watches` and the trigger that forgets a row: a release before it wakes
     // the worker on a `stop` as before, and leaves the rows.
+    Kind::Additive,
+    // 278 only adds `claim_say_refusals`: a release before it sends no refusal in a held, so
+    // its tasks' pages keep Say, and leaves the rows.
     Kind::Additive,
 ];
 

@@ -160,6 +160,13 @@ fn a_task_endpoint_names_the_stage_of_the_step_a_task_runs_or_waits_at() {
                 .find(|task| task["id"] == 1);
             one.map(|task| task["stage"].clone())
         };
+        let refusal = api(&address, "/api/tasks/1")["say_refusal"].clone();
+        let refused = format!("task 1 is at step {step}, which no agent runs");
+        let expected = match (state, step) {
+            ("asleep", "approve") | ("queued", "open") => json!(refused),
+            _ => Value::Null,
+        };
+        assert_eq!(refusal, expected, "{state} at {step}");
         let shown = api(&address, "/api/tasks/1")["stage"].clone();
         assert_eq!(listed("/api/tasks?all=1"), Some(shown.clone()), "{state}");
         if state != "done" {
