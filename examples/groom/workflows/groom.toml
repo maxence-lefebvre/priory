@@ -16,6 +16,7 @@ id = "approve-plan"
 decides = "human"
 effect = "none"
 options = ["approved", "rejected"]
+rationale = "Its plan was graded red, so a person reads it first"
 next = { approved = "implement", rejected = "stop" }
 
 [[steps]]

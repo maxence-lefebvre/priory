@@ -7,6 +7,7 @@ id = "changelog"
 decides = "human"
 effect = "none"
 options = ["written", "abort"]
+rationale = "Only the person knows whether the changelog is written"
 next = { written = "test", abort = "stop" }
 
 # Answering `run` runs `cargo test` once in the repo target; a failure asks this step again.
@@ -15,6 +16,8 @@ id = "test"
 decides = "human"
 effect = "read"
 options = ["run", "skip", "abort"]
+recommendation = "run"
+rationale = "Running the tests changes nothing, and a failure asks this step again"
 command = { argv = ["cargo", "test"], target = "repo", runs = ["run"] }
 next = { run = "tag", skip = "tag", abort = "stop" }
 
@@ -23,4 +26,5 @@ id = "tag"
 decides = "human"
 effect = "none"
 options = ["tagged", "abort"]
+rationale = "Only the person knows whether the tag is pushed"
 next = { tagged = "done", abort = "stop" }

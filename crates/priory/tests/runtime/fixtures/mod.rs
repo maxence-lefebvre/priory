@@ -27,6 +27,17 @@ key = "issue.number"
 
 pub(crate) const OUTPUT: &str = "factory.intake";
 
+/// The instant at `time`, such as `10:00:00`, on 1 January three years after the real clock's
+/// year, read once per process: a date the real clock never reaches during a test.
+pub(crate) fn years_on(time: &str) -> String {
+    static YEAR: std::sync::OnceLock<i16> = std::sync::OnceLock::new();
+    let year = YEAR.get_or_init(|| {
+        let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+        now.year() + 3
+    });
+    format!("{year}-01-01T{time}Z")
+}
+
 /// Undoes migration 117, which adds labels, an unaccepted request's reason and its index, and
 /// drops the later inbox indexes over columns an older schema lacks.
 macro_rules! undo_labels {

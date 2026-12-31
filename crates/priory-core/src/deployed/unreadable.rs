@@ -203,13 +203,14 @@ pub(super) fn ask(tx: &Transaction) -> rusqlite::Result<()> {
         let ask = match open {
             None => {
                 tx.execute(
-                    "INSERT INTO asks (task, step, kind, question, options, name)
-                     SELECT id, step, 'agent', ?2, ?3, ?4 FROM tasks WHERE id = ?1",
+                    "INSERT INTO asks (task, step, kind, question, options, name, rationale)
+                     SELECT id, step, 'agent', ?2, ?3, ?4, ?5 FROM tasks WHERE id = ?1",
                     params![
                         first.task,
                         question,
                         options,
-                        format!("{NAME}{}-{}", first.task, first.hold)
+                        format!("{NAME}{}-{}", first.task, first.hold),
+                        "Priory cannot read whether the change is live, so it cannot tell which option is safe"
                     ],
                 )?;
                 tx.last_insert_rowid()
