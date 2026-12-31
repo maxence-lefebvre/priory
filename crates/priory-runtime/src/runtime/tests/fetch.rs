@@ -233,12 +233,14 @@ fn an_object_origin_refuses_fails_only_a_cloud_start_that_reaches_it() {
 
     let reason = isolate(&github, "priory/3", &old, "old").unwrap_err();
     assert!(!reason.contains('\n'), "{reason}");
-    assert!(
-        reason.starts_with("git clone: remote: fatal: could not fetch"),
-        "{reason}"
-    );
+    // Under load, git may end before it relays the `remote: fatal: could not fetch` line, so the
+    // clone part names either that line or upload-pack's own `fatal:` line.
     let unfilled = "; the clone stays partial: git fetch of missing objects (1): fatal: ";
-    assert!(reason.contains(unfilled), "{reason}");
+    let (clone, refused) = reason.split_once(unfilled).expect(&reason);
+    assert!(clone.starts_with("git clone: "), "{reason}");
+    assert!(clone.contains("fatal: "), "{reason}");
+    let object = refused.rsplit_once("not our ref ").expect(&reason).1;
+    assert!(object.chars().all(|c| c.is_ascii_hexdigit()), "{reason}");
 }
 
 #[test]
@@ -280,8 +282,34 @@ fn a_failed_clone_is_named_by_its_first_fatal_line() {
         fatal_line(stderr),
         "remote: fatal: could not fetch 0264b57e from promisor remote"
     );
+    let unrelayed = stderr.replace(
+        "remote: fatal: could not fetch 0264b57e from promisor remote\n",
+        "",
+    );
+    assert_eq!(
+        fatal_line(&unrelayed),
+        "fatal: git upload-pack: aborting due to possible repository corruption on the remote side."
+    );
     assert_eq!(
         fatal_line("error: one\nerror: two\n"),
         "error: one; error: two"
     );
+}
+
+#[test]
+fn a_failed_clone_of_a_partial_clone_says_why_it_stays_partial_with_or_without_the_remote_line() {
+    let unfilled = || {
+        Err(
+            "git fetch of missing objects (1): fatal: git upload-pack: not our ref 37081c6"
+                .to_owned(),
+        )
+    };
+    let tail = "; the clone stays partial: git fetch of missing objects (1): fatal: git upload-pack: not our ref 37081c6";
+    for cause in [
+        "remote: fatal: could not fetch 0264b57e from promisor remote",
+        "fatal: git upload-pack: aborting due to possible repository corruption on the remote side.",
+    ] {
+        let reason = stays_partial(&format!("git clone: {cause}"), unfilled());
+        assert_eq!(reason, format!("git clone: {cause}{tail}"));
+    }
 }
