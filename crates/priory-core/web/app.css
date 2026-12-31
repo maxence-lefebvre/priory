@@ -2085,6 +2085,15 @@ button.turnrow { width: 100%; background: none; border: 0; border-top: 1px solid
 .work .trow:not(:has(.move[aria-expanded="true"])) { content-visibility: auto; contain-intrinsic-size: auto 76px; }
 .drag[data-dnd-dragging] > .trow { background: var(--surface); box-shadow: 0 0 0 1px var(--line), var(--shadow-sheet); }
 .wgroup .wgroup + .wgroup { border-top: 1px solid var(--line); }
+/* Waiting on the world by kind: a fold per kind, its hint while shut, and a strip per pull request. */
+.wkind > summary { display: flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 var(--gutter); border-bottom: 1px solid var(--line); list-style: none; cursor: pointer; font: 600 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.wkind > summary::-webkit-details-marker { display: none; }
+.wkind > summary .ico { flex: none; color: var(--text-3); transform: rotate(-90deg); }
+.wkind[open] > summary .ico { transform: none; }
+.wkind .wkc { font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.wkind .wkh { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-weight: 400; color: var(--text-3); }
+.wpull { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px var(--gutter) 4px; background: var(--bg); font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.wpull > .mono { font: 500 var(--type-mono) var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
 /* The floor: a band per machine, a column per stage, and cards of one height on a laptop, so each row
    lines up across the stages. Two lines of title and two of the sentence; the reader holds the rest.
    Where the floor is narrower than 741 px, the stages stack and each card takes its natural height. */

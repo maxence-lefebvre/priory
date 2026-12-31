@@ -371,7 +371,8 @@ Every task in start order. Without `all=1`, the tasks still going and the tasks 
 has `id`, `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `position` (its place in
 the queue from 1, or null), `generation`, `retired`, `tldr`, `since`
 (when the task last changed state), `grade` (`red`, `yellow`, `green` or null), `grade_reason`,
-`progress`, `conditions`, a held task's [conditions](#conditions) or null, `title` (its TL;DR, else
+`progress`, `conditions`, a held task's [conditions](#conditions) or null, `waits`, an asleep
+task's open waits, each with `id`, `kind`, `resource`, `until` and `task`, or null, `title` (its TL;DR, else
 the first line of its request, else for a schedule's task its [schedule title](#schedule-titles),
 cut to 120 characters), `batch` (the id of the batch it is an entry
 or the planning task of, or null), `labels` (its labels as an object, which
@@ -1106,7 +1107,8 @@ A held task lists each condition of its hold, in the order it was given, under `
 
 | Field | Meaning |
 | ----- | ------- |
-| `kind` | `person`, `time`, `task`, `issue`, `merge`, `blockers`, or a batch entry's `merged` or `waiting` (see [batches.md](../daemon/batches.md)) |
+| `id` | The hold row's id, which a held task's [turn](#turn) names in `on.id`; null on another runner's task |
+| `kind` | `person`, `time`, `deploy` (a hold until a commit is live, see [runs.md](../daemon/runs.md#waiting-for-a-deploy)), `task`, `issue`, `merge`, `blockers`, `parked`, or a batch entry's `merged` or `waiting` (see [batches.md](../daemon/batches.md)) |
 | `until` | A time condition's instant |
 | `task` | The other task of a task, `merged` or `waiting` condition |
 | `resource` | `linear:<issue>` for an issue or blockers condition, `github:<owner/name>#<number>` for a merge |
