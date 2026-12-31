@@ -37,7 +37,7 @@ pub enum Kind {
     Stats,
     /// Bars or a line, in `chart`.
     Chart,
-    /// Columns and rows of cells, each text or a number, in `table`.
+    /// Columns and rows of text cells, in `table`.
     Table,
     /// Markdown, in `text`.
     Prose,
@@ -105,40 +105,13 @@ pub enum Form {
     Line,
 }
 
-/// A table of cells, each text or a number.
+/// A table of text cells.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Table {
     pub columns: Vec<Column>,
     /// Rows of cells, one cell per column.
-    pub cells: Vec<Vec<Cell>>,
-}
-
-/// A table's cell: a number, kept as a JSON number, or text.
-#[derive(Serialize, Deserialize, JsonSchema, Clone)]
-#[serde(untagged)]
-pub enum Cell {
-    Number(f64),
-    Text(String),
-}
-
-impl Cell {
-    fn text(&self) -> Option<&String> {
-        match self {
-            Cell::Text(text) => Some(text),
-            Cell::Number(_) => None,
-        }
-    }
-}
-
-/// A number prints as Rust prints it, such as `41` or `3.5`.
-impl std::fmt::Display for Cell {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Cell::Number(number) => write!(f, "{number}"),
-            Cell::Text(text) => f.write_str(text),
-        }
-    }
+    pub cells: Vec<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -212,7 +185,7 @@ fn characters(section: &Section) -> usize {
     let chart = chart.flat_map(|chart| chart.labels.iter().chain(&chart.unit).chain(&chart.note));
     let table = section.table.iter().flat_map(|table| {
         let titles = table.columns.iter().map(|column| &column.title);
-        titles.chain(table.cells.iter().flatten().filter_map(Cell::text))
+        titles.chain(table.cells.iter().flatten())
     });
     stats
         .chain(chart)
@@ -290,10 +263,7 @@ fn table(table: &Table) -> Result<(), String> {
             ));
         }
         for cell in row {
-            match cell {
-                Cell::Text(text) => most("cell", text, CELL)?,
-                Cell::Number(number) => finite(*number)?,
-            }
+            most("cell", cell, CELL)?;
         }
     }
     Ok(())
@@ -359,10 +329,11 @@ fn table_stand_ins(table: &Table) -> Vec<String> {
         .iter()
         .map(|column| column.title.as_str())
         .collect();
-    let rows = table.cells.iter().take(STAND_INS).map(|cells| {
-        let cells: Vec<String> = cells.iter().map(Cell::to_string).collect();
-        cells.join(" · ")
-    });
+    let rows = table
+        .cells
+        .iter()
+        .take(STAND_INS)
+        .map(|cells| cells.join(" · "));
     let more = match table.cells.len().saturating_sub(STAND_INS) {
         0 => None,
         1 => Some("1 more row".to_owned()),
@@ -416,11 +387,7 @@ fn grid(table: &Table) -> Vec<String> {
         .iter()
         .map(|column| column.title.clone())
         .collect();
-    let cells = table
-        .cells
-        .iter()
-        .map(|row| row.iter().map(Cell::to_string).collect());
-    let rows: Vec<Vec<String>> = std::iter::once(titles).chain(cells).collect();
+    let rows: Vec<Vec<String>> = std::iter::once(titles).chain(table.cells.clone()).collect();
     let widths: Vec<usize> = (0..table.columns.len())
         .map(|at| {
             rows.iter()

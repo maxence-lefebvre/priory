@@ -981,7 +981,7 @@ pub(crate) fn tools() -> Value {
                     "line": text("Optional one-line summary, at most 280 characters."),
                     "sections": {
                         "type": "array",
-                        "description": "In order. Each: {id, title, count?, rows}, or a block {id, title, kind, ...}: stats {stats: [{label, value, previous?, unit?, better?: up|down}]} for up to 8 key numbers; chart {chart: {form: bars|line, labels, values, previous?, unit?, note?}} for up to 60 numbers over time; table {table: {columns: [{title, align?}], cells}} for a grid of text or numbers; prose {text} for Markdown. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
+                        "description": "In order. Each: {id, title, count?, rows}, or a block {id, title, kind, ...}: stats {stats: [{label, value, previous?, unit?, better?: up|down}]} for up to 8 key numbers; chart {chart: {form: bars|line, labels, values, previous?, unit?, note?}} for up to 60 numbers over time; table {table: {columns: [{title, align?}], cells}} for a grid of text; prose {text} for Markdown. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
                         "items": { "type": "object" },
                     },
                     "links": links,

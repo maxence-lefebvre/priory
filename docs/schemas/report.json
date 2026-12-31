@@ -101,18 +101,6 @@
       ],
       "type": "string"
     },
-    "Cell": {
-      "anyOf": [
-        {
-          "format": "double",
-          "type": "number"
-        },
-        {
-          "type": "string"
-        }
-      ],
-      "description": "A table's cell: a number, kept as a JSON number, or text."
-    },
     "Chart": {
       "additionalProperties": false,
       "description": "A chart's data: one value per label, never a picture or markup.",
@@ -388,7 +376,7 @@
         },
         {
           "const": "table",
-          "description": "Columns and rows of cells, each text or a number, in `table`.",
+          "description": "Columns and rows of text cells, in `table`.",
           "type": "string"
         },
         {
@@ -918,13 +906,13 @@
     },
     "Table": {
       "additionalProperties": false,
-      "description": "A table of cells, each text or a number.",
+      "description": "A table of text cells.",
       "properties": {
         "cells": {
           "description": "Rows of cells, one cell per column.",
           "items": {
             "items": {
-              "$ref": "#/definitions/Cell"
+              "type": "string"
             },
             "type": "array"
           },

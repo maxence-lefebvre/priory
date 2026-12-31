@@ -167,7 +167,7 @@ section without a `kind` holds rows, so every report written before blocks reads
 | ---- | ----- | ----- | ----- |
 | `stats` | `stats` | numbers, each `{label, value, previous?, unit?, better?}` | 1 to 8 numbers |
 | `chart` | `chart` | `{form, labels, values, previous?, unit?, note?}`, `form` `bars` or `line` | 1 to 60 points |
-| `table` | `table` | `{columns: [{title, align?}], cells: [[text or number]]}` | 1 to 12 columns, 2,000 cells of 500 characters |
+| `table` | `table` | `{columns: [{title, align?}], cells: [[text]]}` | 1 to 12 columns, 2,000 cells of 500 characters |
 | `prose` | `text` | Markdown | 20,000 characters |
 
 A block holds at most 20,000 characters of text in all: its labels, units, note, column titles,
@@ -196,7 +196,7 @@ Priory refuses, naming the section:
 - a block field in a section of another kind, or in one without a `kind`;
 - a block section with a row of its own, one that holds more than `text`.
 
-Values are numbers, and each cell is text or a number, never a picture or markup. A number in a cell stays a JSON number in `priory report show --json`, and prints as the shortest decimal that reads back as it, such as `41` or `3.5`, in `report show` and in the stand-in rows. Prose is Markdown that an agent
+Values are numbers and cells are text, never a picture or markup. Prose is Markdown that an agent
 wrote, so a web view draws it as untrusted agent text ([markdown.md](markdown.md)).
 
 ### Older readers

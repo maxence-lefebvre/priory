@@ -237,29 +237,6 @@ fn each_block_prints_as_text_and_stands_in_as_rows() {
     );
 }
 
-#[test]
-fn a_table_cell_holds_a_number_kept_as_a_json_number_and_printed_as_written() {
-    let grid = json!({ "columns": [{ "title": "Repo" }, { "title": "Open", "align": "right" }],
-                        "cells": [["web", 41], ["api", 3.5], ["docs", "n/a"]] });
-    let report = parsed(section("table", "table", grid)).unwrap();
-    let table = &report.sections[0];
-
-    let cells = &serde_json::to_value(table).unwrap()["table"]["cells"];
-    assert_eq!(cells[0][1].as_f64(), Some(41.0));
-    assert_eq!([&cells[1][1], &cells[2][1]], [&json!(3.5), &json!("n/a")]);
-    assert_eq!(
-        lines(table).unwrap(),
-        ["Repo  Open", "web     41", "api    3.5", "docs   n/a"]
-    );
-    let stood: Vec<String> = stand_ins(table).into_iter().map(|row| row.text).collect();
-    assert_eq!(
-        stood,
-        ["Repo · Open", "web · 41", "api · 3.5", "docs · n/a"]
-    );
-    let flag = json!({ "columns": [{ "title": "a" }], "cells": [[true]] });
-    assert!(parsed(section("table", "table", flag)).is_err());
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
