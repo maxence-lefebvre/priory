@@ -257,7 +257,7 @@ export const openOf = (asks, task) => (task.id == null ? [...new Map([...(task.a
  * The open ask the dock answers: the one the address names, else one whose answer is held, so the
  * next ask never takes its place under the finger before the hold ends, else the oldest not snoozed.
  */
-export const dockAsk = (open, target, now = Date.now()) =>
+const dockAsk = (open, target, now = Date.now()) =>
   open.find((ask) => `ask-${ask.id}` === target) ?? open.find(heldOf) ?? open.find((ask) => !snoozed(ask, now)) ?? open[0];
 
 /**

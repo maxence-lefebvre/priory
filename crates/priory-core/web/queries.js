@@ -77,7 +77,9 @@ export function client({ api, failed = () => {}, refused = () => {} }) {
 
 const active = (cache) => cache.getQueryCache().findAll({ type: "active" });
 const errored = (cache) => active(cache).filter((query) => query.state.status === "error");
-const moving = (query) => !once(query) || query.state.status === "error" || query.state.data === undefined;
+// A read with `meta.every` is read again by a refresh only once that many ms passed since it landed.
+const recent = (query) => Boolean(query.meta?.every) && Date.now() - query.state.dataUpdatedAt < query.meta.every;
+const moving = (query) => (!once(query) && !recent(query)) || query.state.status === "error" || query.state.data === undefined;
 
 // A page's own read, from a file under reads/, rather than a listing or a task.
 const own = (query) => Boolean(query.meta?.read);

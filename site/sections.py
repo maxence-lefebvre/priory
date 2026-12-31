@@ -34,6 +34,7 @@ SECTIONS = [
             ("docs/adopting-pull-requests.md", "adopting-pull-requests"),
             ("docs/filtering-and-enriching-events.md", "filtering-and-enriching-events"),
             ("docs/skipping-quiet-schedule-firings.md", "skipping-quiet-schedule-firings"),
+            ("docs/comparing-a-report-with-last-week.md", "comparing-a-report-with-last-week"),
             ("docs/setting-up-a-nightly-dream.md", "setting-up-a-nightly-dream"),
             ("docs/journals.md", "journals"),
         ]),

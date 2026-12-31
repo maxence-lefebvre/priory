@@ -56,7 +56,7 @@ effect = "none"
 approves = ["open-pr"]
 options = ["open", "stop"]
 next = { open = "open-pr", stop = "stop" }
-
+rationale = "Its answer opens a pull request, so a person reads the work first"
 [[steps]]
 id = "open-pr"
 decides = "code"

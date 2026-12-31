@@ -487,7 +487,21 @@ pub(super) fn route(
             }),
             Err(error) => return Reply::error(500, &error),
         },
-        "/api/reports" => listing::revised(db, "reports", |db| sections::list(db).map(Some)),
+        "/api/reports" => {
+            let mut filter = sections::Filter::default();
+            for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+                let (slot, value) = match pair.split_once('=') {
+                    Some(("series", value)) => (&mut filter.series, value),
+                    Some(("abbot", value)) => (&mut filter.abbot, value),
+                    _ => return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT"),
+                };
+                let Some(value) = decode(value) else {
+                    return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT");
+                };
+                *slot = Some(value);
+            }
+            listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
+        }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             Ok(Some(
                 sections::show(db, None)?.unwrap_or(serde_json::Value::Null),

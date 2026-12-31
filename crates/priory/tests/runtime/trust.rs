@@ -63,7 +63,7 @@ fn a_resume_with_no_session_start_goes_on_in_a_new_session_that_names_the_old_tr
     let mut setup = Setup::new("unresumed");
     setup.calls(&[ask()]);
     setup.publish(&requested(42));
-    setup.start();
+    setup.start_probing();
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "asleep")
     });
@@ -98,6 +98,7 @@ fn a_resume_with_no_session_start_goes_on_in_a_new_session_that_names_the_old_tr
         repaired.contains("\"action\":\"new session\""),
         "{repaired}"
     );
+    setup.assert_blocks_commit_with_their_repairs();
 }
 
 #[test]

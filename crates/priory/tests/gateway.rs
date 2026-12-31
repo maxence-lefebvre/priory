@@ -668,7 +668,7 @@ fn gateway_hands_over_only_schema_arguments_of_8_kib_6_new_calls_a_minute_and_pr
     let address = setup.start("2026-11-26T12:00:30Z");
     let ask = |question: &str| {
         json!({ "question": question, "options": ["yes", "no"], "recommendation": "yes",
-            "tradeoff": "It adds a box." })
+            "tradeoff": "It adds a box.", "rationale": "The person knows the page." })
     };
 
     let mut command = ask("Run it?");
