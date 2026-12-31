@@ -475,7 +475,7 @@ test("its Reports view lists only its own reports, newest first, and beside anot
 
 test("an abbot that wrote no report says so in one line, with no due time the server does not send", (t) => {
   const html = draw(t, CHIEF, [], { href: "/abbots/bonjour#reports", reports: [], size: "compact" });
-  assert.match(html, /<p class="empty">Chief has written no report yet\.<\/p>/);
+  assert.match(html, /<p class="abrief t-dim">Chief has written no report yet\.<\/p>/);
   assert.doesNotMatch(html, /due|Next report/);
 });
 

@@ -28,7 +28,7 @@ export const OwnReports = memo(function OwnReports({ panel }) {
     <>
       <h2 className="ah" tabIndex={-1}>Reports{rows?.length ? <span className="t-dim num">{rows.length}</span> : null}</h2>
       {!rows ? <PageState what="its reports" error={read.error} onRetry={() => read.refetch()} />
-        : !rows.length ? <p className="empty">{none(panel)}</p>
+        : !rows.length ? <p className="abrief t-dim">{none(panel)}</p>
           : <ol className="areports">{rows.map((row) => (
             <li key={row.task}><a className="areport" href={reportHref(panel.id, row.task)}>
               <span className="when">{row.when}{row.runner ? `, on ${row.runner}` : ""}</span>

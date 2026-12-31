@@ -13,7 +13,7 @@ import { AVATAR_SVG, CHIEF, RAIL, SAID } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 
 // An abbot's own reports: its Reports view, the newest three beside another view, and one report
-// in the reader Reports uses, on the abbot's page. Another runner's report, a:7, is the newest.
+// in the reader Reports uses, on the abbot's page. Another runner's report, laptop:7, is the newest.
 const AVATAR = RAIL[0].avatar;
 const page = (entries) => ({ pages: [{ entries, next: null }], pageParams: [null] });
 const seeded = (cache) => {
@@ -37,7 +37,7 @@ const put = (ago) => {
 };
 const entry = (task, ago, rest = {}) => ({ task, date: local(ago), put: put(ago), greeting: "Good morning", headline: null, line: null, picks: { open: 0, total: 0 }, runner: null, key: null, ...rest });
 const OWN = [
-  entry("a:7", 0, { headline: "A calm night for orders, a loud one for the old checkout page", line: "41 orders, $2,318. 14 card errors, all on the old checkout page.", picks: { open: 4, total: 5 }, runner: "a" }),
+  entry("laptop:7", 0, { headline: "A calm night for orders, a loud one for the old checkout page", line: "41 orders, $2,318. 14 card errors, all on the old checkout page.", picks: { open: 4, total: 5 }, runner: "laptop" }),
   entry(23, 1, { headline: "A slow weekend, and the supplier moved a price", picks: { open: 1, total: 3 } }),
   entry(19, 4, { headline: "Orders back to normal after the sale" }),
   entry(15, 7),
@@ -45,7 +45,7 @@ const OWN = [
 const routes = (own = { reports: OWN }) => ({
   "GET /api/reports?abbot=bonjour": own,
   "GET /api/reports": { reports: OWN },
-  "GET /api/reports/a:7": fixture,
+  "GET /api/reports/laptop:7": fixture,
   "GET /api/tasks": { tasks: [], older: 0 },
 });
 
@@ -82,7 +82,7 @@ const opensAndGoesBack = async (canvasElement, step) => {
   await step("a card opens its report in the reader, on the abbot's page", async () => {
     const card = (await view.findAllByRole("link", { name: NEWEST }))[0];
     await tap(card);
-    await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour?report=a%3A7#reports"));
+    await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour?report=laptop%3A7#reports"));
     await waitFor(() => expect(canvasElement.querySelector(".report .rdate")).not.toBeNull());
     await expect(view.queryByRole("radiogroup", { name: "View" })).toBeNull();
   });
@@ -114,8 +114,17 @@ export const ReportsViewOnAPhone = {
   play: ({ canvasElement, step }) => opensAndGoesBack(canvasElement, step),
 };
 
-/** Beside Talk at 1280 px: its three newest, then a link to all four. The open report is marked there. */
-export const ReportsBesideTalk = {
+/** Beside Talk at 1280 px: its three newest, then a link to all four. */
+export const ReportsBesideTalk = { args: { href: "/abbots/bonjour#talk" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes() } };
+
+/** A report open at 1280 px: the reader in the main column, the directory and the side column kept. */
+export const ReportOpen = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes() } };
+
+/** A report open on a phone: it takes the screen, under a back link named after the abbot. */
+export const ReportOpenOnAPhone = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "phone" } }, parameters: { server: routes() } };
+
+/** From beside Talk: a report opens, is marked there, and "All 4 of its reports" opens the Reports view. */
+export const ReportsBesideTalkOpenOne = {
   args: { href: "/abbots/bonjour#talk" },
   globals: { viewport: { value: "wide" } },
   parameters: { server: routes() },
