@@ -16,7 +16,7 @@ globalThis.window ??= { origin: "null", addEventListener() {}, removeEventListen
 globalThis.self ??= globalThis.window;
 
 test("the router replaces a retired address with its new one, so Back never lands on it", async () => {
-  for (const [old, now] of [["/reports/7", "/history?report=7"], ["/costs?view=attention", "/history?lens=attention"], ["/inbox?view=unrouted#dropped", "/history?kind=unrouted#dropped"], ["/tasks?view=changed&q=eng", "/history?q=eng"]]) {
+  for (const [old, now] of [["/history?report=7", "/reports/7"], ["/history?kind=report", "/reports"], ["/costs?view=attention", "/history?lens=attention"], ["/inbox?view=unrouted#dropped", "/history?kind=unrouted#dropped"], ["/tasks?view=changed&q=eng", "/history?q=eng"]]) {
     const from = createMemoryHistory({ initialEntries: [old] });
     const router = makeRouter(from);
     await router.load();

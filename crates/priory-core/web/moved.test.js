@@ -4,9 +4,6 @@ import { moved } from "./moved.js";
 
 test("each address History took lands on its filter, with the rest of its query and its hash", () => {
   assert.equal(moved("/tasks?view=changed&lane=payments&q=eng"), "/history?lane=payments&q=eng");
-  assert.equal(moved("/reports"), "/history?kind=report");
-  assert.equal(moved("/reports/21"), "/history?report=21");
-  assert.equal(moved("/reports/laptop%3A4"), "/history?report=laptop%3A4");
   assert.equal(moved("/costs"), "/history?lens=costs");
   assert.equal(moved("/costs?view=attention"), "/history?lens=attention");
   assert.equal(moved("/inbox"), "/history?kind=unrouted");
@@ -49,8 +46,16 @@ test("each address Work took lands on its group, with the rest of its query and 
   assert.equal(moved("/?view=all"), "/work");
 });
 
+test("History's report page and its Reports filter land on Reports, with the rest of the query and the hash", () => {
+  assert.equal(moved("/history?report=21"), "/reports/21");
+  assert.equal(moved("/history?report=laptop%3A4"), "/reports/laptop%3A4");
+  assert.equal(moved("/history?kind=report&report=21#report-2"), "/reports/21#report-2");
+  assert.equal(moved("/history?kind=report"), "/reports");
+  assert.equal(moved("/history?kind=report&range=week"), "/reports?range=week");
+});
+
 test("every other address stays", () => {
-  for (const href of ["/", "/?view=other", "/tasks/7", "/tasks/laptop:ENG-1", "/runs/7", "/asks/3", "/work", "/work/runbooks/x", "/history?kind=report", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
+  for (const href of ["/", "/?view=other", "/tasks/7", "/tasks/laptop:ENG-1", "/runs/7", "/asks/3", "/work", "/work/runbooks/x", "/reports", "/reports/21", "/reports/laptop%3A4", "/history?kind=asks", "/costs/x/y", "/inboxes"]) assert.equal(moved(href), null, href);
 });
 
 test("each page Settings took lands under /menu, with its query and its hash", () => {

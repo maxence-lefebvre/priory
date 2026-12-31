@@ -82,8 +82,8 @@ export const SettingsLink = memo(function SettingsLink({ current = null }) {
   return <a className="iconbtn" href="/menu" aria-label="Settings" title="Settings" aria-current={SETTINGS.includes(current) ? "page" : "false"}><Icon name="settings" size="s20" /></a>;
 });
 
-/** The places from 761 px, or in the bottom bar: Desk with the person's turns, Work, History, then Abbots in a factory that has one. */
-const placesOf = (layout, tab) => [...navPanels(layout).filter((panel) => panel !== "workflow"), ...(tab ? ["abbots"] : [])];
+/** The places from 761 px, or in the bottom bar: Desk with the person's turns, Work, History, Abbots in a factory that has one, then Reports. */
+const placesOf = (layout, tab) => [...navPanels(layout).filter((panel) => panel !== "workflow" && panel !== "reports"), ...(tab ? ["abbots"] : []), "reports"];
 
 const Place = memo(function Place({ panel, current, open, layout }) {
   const [label, name] = PANELS[panel] ?? ["Abbots", "users"];
@@ -95,8 +95,8 @@ const Place = memo(function Place({ panel, current, open, layout }) {
   );
 });
 
-const AddButton = memo(function AddButton({ onAdd, label }) {
-  return <button type="button" className="add" data-action="add-open" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" /><span>{label}</span></button>;
+const AddButton = memo(function AddButton({ onAdd }) {
+  return <button type="button" className="add" data-action="add-open" aria-keyshortcuts="N" aria-haspopup="dialog" onClick={onAdd}><Icon name="plus" size="s20" /><span>Add task</span></button>;
 });
 
 /**
@@ -108,16 +108,15 @@ const TopBar = memo(function TopBar({ factory, onAdd, places, current }) {
     <header className="wtop">
       <span className="brand"><svg className="mark" viewBox="0 0 32 32" aria-hidden="true"><path fillRule="evenodd" d={MARK} /><path d="M18 20h4v11l-2-2.5L18 31Z" /></svg>Priory</span>
       <FactoryName factory={factory} /><Connection />{places}<span className="sp" /><UsageButton /><SearchButton />
-      <AddButton onAdd={onAdd} label="Add task" /><ModeButton /><SettingsLink current={current} />
+      <AddButton onAdd={onAdd} /><ModeButton /><SettingsLink current={current} />
     </header>
   );
 });
 
-/** The places, in the top bar from 761 px, else in the bottom bar with Add in the middle. */
-const Places = memo(function Places({ layout, current, open, tab, bottom, onAdd }) {
+/** The places, in the top bar from 761 px, else in the bottom bar. */
+const Places = memo(function Places({ layout, current, open, tab, bottom }) {
   const places = placesOf(layout, tab).map((panel) => <Place key={panel} panel={panel} current={current} open={open} layout={layout} />);
-  if (!bottom) return <nav className="places" aria-label="Places">{places}</nav>;
-  return <nav className="tabbar" aria-label="Places">{places.slice(0, 2)}<AddButton onAdd={onAdd} label="Add" />{places.slice(2)}</nav>;
+  return <nav className={bottom ? "tabbar" : "places"} aria-label="Places">{places}</nav>;
 });
 
 /**
@@ -128,7 +127,7 @@ export const Frame = memo(function Frame({ shell, size, factory, tab = false, la
   const strip = <StaleStrip key="strip" onRetry={onRetry} />;
   const compact = size === "compact";
   const below = compact || bottom;
-  const places = (at) => <Places layout={layout} current={shell.nav} open={open} tab={tab} bottom={at} onAdd={onAdd} />;
+  const places = (at) => <Places layout={layout} current={shell.nav} open={open} tab={tab} bottom={at} />;
   // One tree for every size, so a rotation keeps the page's elements.
   return (
     <>

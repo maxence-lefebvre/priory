@@ -1,22 +1,26 @@
-// A report (DESIGN.md, Reports panel), opened from its History row: its sections in its own order, picks
-// with an Undo, and threads on rows through the report endpoints.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+// Reports (DESIGN.md, Reports): the shelf, and the reader of one report: its sections in its own
+// order, picks with an Undo, and threads on rows through the report endpoints.
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { askFor, asked, cache, refresh } from "../data.js";
 import { sectionInView } from "../desk.js";
+import { pathOf, searchOf, where } from "../frame.js";
 import { keyOf } from "../queries.js";
 import { picking } from "../picking.js";
 import { dossier, nextPick, refusal } from "../reports.js";
+import { go } from "../router.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
+import { shelfOf } from "../shelf.js";
 import { store } from "../store.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
-import { PageTop, Panel } from "../components/PhonePage.jsx";
+import { BackTop, Panel } from "../components/PhonePage.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { Linked } from "../components/Text.jsx";
 import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { listClass, usePlace } from "./place.js";
+import { usePlace } from "./place.js";
+import { Shelf, shelfQuery } from "./ReportShelf.jsx";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 
@@ -312,13 +316,13 @@ const Report = memo(function Report({ read, reports, tasks }) {
   }, [model.task]);
   return (
     <Panel label="Report" kind="report">
-      <div className="rbar"><a className="iconbtn" href="/history?kind=report" aria-label="Every report"><Icon name="chevron-left" size="s20" /></a><span className="rdate">{model.date}</span><span className="sp" />
+      <div className="rbar"><span className="rdate">{model.date}</span><span className="sp" />
         {model.views[1].count ? <button type="button" className="btn secondary" onClick={() => reachNextPick(model)}>Next pick</button> : null}
-        <button type="button" className="iconbtn" aria-label="Search this report" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button></div>
+        <button type="button" className="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="/" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button></div>
       {held.query == null ? null : (
         <div className="rsearch"><label className="sr" htmlFor="report-query">Search this report</label>
           {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-          <input id="report-query" type="search" placeholder="Search this report" value={held.query} autoComplete="off" autoFocus onChange={(event) => set({ query: event.target.value })} />
+          <input id="report-query" type="search" data-search="" placeholder="Search this report" value={held.query} autoComplete="off" autoFocus onChange={(event) => set({ query: event.target.value })} />
           {model.found == null ? null : <span className="num" role="status">{`${model.found} found`}</span>}</div>
       )}
       <div className="scroll" data-sections="" ref={scroller}>
@@ -338,9 +342,8 @@ const Report = memo(function Report({ read, reports, tasks }) {
   );
 });
 
-/** The report of task `id`, a number here or `<runner>:<number>`, which History opens from its row. */
-export const ReportDetail = memo(function ReportDetail({ id }) {
-  const { size } = usePlace();
+/** The report of task `id`, a number here or `<runner>:<number>`, in the reader. */
+const Reader = memo(function Reader({ id }) {
   const wanted = useStore(asked);
   const { data: read, error } = useReport({ ...wanted, reportShown: id });
   const reports = useReports().data;
@@ -356,10 +359,49 @@ export const ReportDetail = memo(function ReportDetail({ id }) {
   }, [read]);
   // A pick still waiting out its Undo does not go once its page is left.
   useEffect(() => () => picks.cancel(), []);
-  const head = size === "compact" ? <PageTop title="Report" /> : <div className="lhead"><h1>Report</h1></div>;
   // `read` is undefined until the first read lands, and null once it found no report.
-  let body = <Panel label="Report"><PageState what="the report" error={error} /></Panel>;
-  if (read) body = <Report read={read} reports={reports} tasks={tasks} />;
-  else if (read === null) body = <Panel label="Report"><p className="empty">No report has this address. <a href="/history?kind=report">See every report</a>.</p></Panel>;
-  return <div className={listClass(size, "list")}>{head}{body}</div>;
+  if (read) return <Report read={read} reports={reports} tasks={tasks} />;
+  if (read === null) return <Panel label="Report"><p className="empty">No report has this address. <a href="/reports">See every report</a>.</p></Panel>;
+  return <Panel label="Report"><PageState what="the report" error={error} /></Panel>;
 });
+
+const heldOf = (href) => {
+  const query = new URLSearchParams(searchOf(href));
+  return { day: query.get("day"), week: query.get("week") };
+};
+
+/**
+ * Reports (DESIGN.md, Reports): the shelf beside the reader, which shows the report the address
+ * names, else the shelf's first. On a phone the shelf, then a report in its place.
+ */
+export const Reports = memo(function Reports() {
+  const { size, href, at } = usePlace();
+  const { data: reports, error } = useReports();
+  const now = useMinute() * 60000;
+  const { day, week } = heldOf(href);
+  const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week }) : null), [reports, now, day, week]);
+  const held = useMemo(() => ({ day, week }), [day, week]);
+  if (size === "compact" && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
+  if (size === "compact") return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} />;
+  const shown = at.report ?? shelf?.days[0]?.rows[0]?.task ?? null;
+  return (
+    <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} />
+      <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} />}</div></div>
+  );
+});
+
+/** J and K open the shelf's next and previous report, and [ and ] show its earlier and later week. */
+export function reportsKey(event) {
+  if (where(location.pathname).here !== "reports") return false;
+  if (event.key === "[" || event.key === "]") {
+    const link = document.querySelector(`.wstrip [data-step="${event.key === "[" ? "earlier" : "later"}"]`);
+    if (link) go(link.getAttribute("href"));
+    return Boolean(link);
+  }
+  const rows = event.key === "j" || event.key === "k" ? [...document.querySelectorAll(".shelf .srow")] : [];
+  if (!rows.length) return false;
+  const at = rows.findIndex((row) => row.getAttribute("aria-current") === "page");
+  const next = rows[event.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1)];
+  if (next !== rows[at]) go(next.getAttribute("href"));
+  return true;
+}
