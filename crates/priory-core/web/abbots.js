@@ -92,29 +92,61 @@ export function unplaced(workers, projects) {
 export function dayMeter(spend) {
   if (!spend || spend.day == null) return null;
   const sum = (dollars) => amount(dollars, spend.rate);
-  return { share: spend.day > 0 ? spend.today / spend.day : 1, words: `${sum(spend.today)} of ${sum(spend.day)} today`, short: `${sum(spend.today)} / ${sum(spend.day)}` };
+  const share = spend.day > 0 ? spend.today / spend.day : 1;
+  const near = share >= 1 ? "it spent its day" : share >= 0.8 ? `${Math.floor(share * 100)}% of its day` : null;
+  return { share, near, words: `${sum(spend.today)} of ${sum(spend.day)} today`, short: `${sum(spend.today)} of ${sum(spend.day)}` };
 }
 
 /**
- * The directory row's third line: its state in a word when that matters, when it wakes next and how
- * far its plan has come, each said once.
+ * A directory row's words: `state`, its state beside the name when it is not asleep, with `kind` for
+ * its colour, and `line`, when it wakes next for the third line. Its asks are For you's, so they
+ * hide no state, and its plan is the side column's.
  */
 export function directoryLine(panel, now) {
-  const turn = turnOf(panel, now);
-  const word = { paused: "Paused", capped: "Capped", awake: "Awake now", retired: "Retired", silent: `${panel.from?.runner} is silent`, elsewhere: null, asleep: null }[turn.word] ?? null;
+  const kind = stateOf(panel, now).word;
+  const state = { paused: "Paused", capped: "Capped", awake: "Awake", retired: "Retired", silent: `${panel.from?.runner} is silent` }[kind] ?? null;
+  // A paused or capped abbot does not wake on time, so its row leaves the next wake out, as its page does.
+  if (kind === "paused" || kind === "capped") return { state, kind, line: null };
   const wake = nextWake(panel);
-  const next = wake ? `next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "no trigger";
-  const plans = (panel.projects ?? []).map((project) => project.progress).filter(Boolean);
-  const done = plans.reduce((sum, plan) => sum + plan.done, 0);
-  const planned = plans.reduce((sum, plan) => sum + plan.planned, 0);
-  const plan = planned ? `${done} of ${planned} steps done` : null;
-  const line = [word, next, plan].filter(Boolean).join(", ");
-  // A machine's name keeps its own case.
-  return turn.word === "silent" ? line : line.charAt(0).toUpperCase() + line.slice(1);
+  const line = wake ?`Next wake ${nextLabel(wake.at)}` : (panel.automations ?? []).some((each) => !compacts(panel, each.trigger)) ? null : "No trigger";
+  return { state, kind, line };
 }
 
-/** How many of its open items are asks. */
-export const askCount = (panel) => (panel.needs ?? []).filter((item) => item.kind === "ask").length;
+const STOPPED = { blocked: "'s task stopped", failed: "'s task failed", prompt: "'s task waits at its pane" };
+
+/**
+ * "For you": one row per open ask and stopped task of `panels`, stopped ones first, each group in
+ * the abbots' order and then oldest first, so a refresh moves no row. An ask opens on its abbot.
+ */
+export function forYou(panels) {
+  const rows = panels.flatMap((panel) => (panel.needs ?? []).map((item) => {
+    const stopped = item.kind !== "ask" || panel.breaker?.ask === item.id;
+    const title = item.kind === "ask" ? (stopped ? `${panel.name} paused itself` : `${panel.name} asks`) : `${panel.name}${STOPPED[item.kind] ?? "'s task stopped"}`;
+    const href = item.kind === "ask" ? `/abbots/${encodeURIComponent(panel.id)}?ask=${encodeURIComponent(item.id)}` : `/tasks/${encodeURIComponent(item.task)}`;
+    return { key: `${panel.id}:${item.kind}:${item.id}`, stopped, title, words: withoutOptions(item.what), at: item.since, href };
+  }));
+  return [...rows.filter((row) => row.stopped), ...rows.filter((row) => !row.stopped)];
+}
+
+const VERDICTS = [["act", "acted"], ["note", "wrote a note"], ["ignore", "went back to sleep"], ["ask", "asked you"]];
+
+/**
+ * Its last wakes as bars, oldest first, each as tall as its cost against the dearest, with the
+ * first and last wake's times and a count in words, "6 acted, 2 went back to sleep". Null with none.
+ */
+export function wakeBars(wakes) {
+  if (!wakes?.length) return null;
+  const oldest = [...wakes].reverse();
+  const top = Math.max(...oldest.map((wake) => wake.cost ?? 0));
+  const bars = oldest.map((wake) => ({ id: wake.id, verdict: wake.verdict ?? null, share: wake.verdict === "ignore" ? 0 : top > 0 ? (wake.cost ?? 0) / top : 1 }));
+  const count = (verdict) => oldest.filter((wake) => (wake.verdict ?? null) === verdict).length;
+  const said = VERDICTS.map(([verdict, words]) => [count(verdict), words]);
+  const running = oldest.filter((wake) => !wake.verdict && wake.state === "running").length;
+  const silent = oldest.length - said.reduce((sum, [n]) => sum + n, 0) - running;
+  said.push([running, "still running"], [silent, "left no verdict"]);
+  const words = said.filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(", ");
+  return { bars, first: nextLabel(oldest[0].at), last: oldest.length > 1 ? nextLabel(oldest.at(-1).at) : null, words: `${words.charAt(0).toUpperCase()}${words.slice(1)}.` };
+}
 
 /** "16:00" today, else "Mon 09:00". */
 export function nextLabel(iso) {
@@ -222,12 +254,19 @@ export function fromLine(from, now, ago) {
  * it last did and when it wakes next. `word` is its short form and `at` the row's time.
  */
 export function turnOf(abbot, now) {
-  const needs = abbot.needs ?? [];
+  // A stopped task is no ask: For you lists it, and it hides no state.
+  const asks = (abbot.needs ?? []).filter((item) => item.kind === "ask");
+  if (abbot.state === "paused") return stateOf(abbot, now);
+  if (asks.length) return { word: `${asks.length} ${asks.length === 1 ? "ask" : "asks"}`, yours: asks.length, words: withoutOptions(asks[0].what), at: asks[0].since };
+  return stateOf(abbot, now);
+}
+
+/** What an abbot does, whatever waits on the person: its state, or a silent runner's. */
+function stateOf(abbot, now) {
   const wake = abbot.wakes?.[0];
   // Its daily compaction is no wake.
   const next = (abbot.automations ?? []).filter((each) => !compacts(abbot, each.trigger)).map((each) => each.next).filter(Boolean).sort()[0];
   if (abbot.state === "paused") return { word: "paused", words: "Paused by its breaker until you answer its ask.", at: abbot.state_since };
-  if (needs.length) return { word: `${needs.length} yours`, yours: needs.length, words: withoutOptions(needs[0].what), at: needs[0].since };
   if (abbot.state == null) return { word: "elsewhere", words: "Its state shows on the machine that runs it." };
   if (abbot.from && now - Date.parse(abbot.from.at) > STALE_MS) return { word: "silent", words: `${abbot.from.runner} is silent since ${shortTime(abbot.from.at)}. It may still run there.`, at: abbot.from.at };
   if (abbot.state === "capped") return { word: "capped", words: abbot.state_until ? `It spent its day. Its wakes wait until ${endTime(abbot.state_until)}.` : "It spent its day." };

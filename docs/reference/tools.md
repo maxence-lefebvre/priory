@@ -230,7 +230,7 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `nextAction` | What the agent does once it has the answer                           |
 | `command`    | An object: a command that an answer runs (see Commands an answer runs) |
 | `confidence` | `high`, `medium` or `low`: how sure the agent is that its recommendation is what the person would pick (see Confidence) |
-| `rationale`  | Why, in one line of at most 200 characters a person can check later |
+| `rationale`  | Why, in one line of at most 200 characters a person can check later. Without a `confidence`: why the agent has no preference |
 | `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
 | `links`      | Up to 10 links a person opens before answering (see Links)          |
 | `plans`      | Up to 2 paths of Markdown files in the task's worktree, shown in the ask's Plan section (see [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)) |
@@ -254,8 +254,14 @@ an ask](../daemon/asks.md#pictures-in-an-ask)).
 The tool refuses a `confidence` with no `rationale`, a rationale with a line break or over 200
 characters, a confidence other than `high`, `medium` or `low`, and a confidence on an ask whose
 `recommendation` is not one of its `options`, word for word. Each refusal names its reason, such as
-`a confidence needs a rationale: one line on why`. An ask without a confidence behaves as one did
-before, and an ask with no options takes no confidence.
+`a confidence needs a rationale: one line on why`. An ask with no options takes no confidence.
+
+An ask with options needs a `confidence`, a `rationale`, or both. The tool refuses one with neither,
+whatever its recommendation, with `an ask with options needs a confidence: add confidence (high,
+medium or low) and a one-line rationale on why. With no preference, leave confidence out, and say
+why in rationale`. A `rationale` with no confidence says why the agent has no preference: its
+recommendation may then be empty. Such an ask stores no confidence, so no automatic answer takes it.
+An outside ask, from `priory ask`, needs neither.
 
 With a confidence, the tool also takes a recommendation that starts with one option and goes on
 with its why, such as `sqlite: one file`. The option ends at a `:`, `,`, `;`, `.` or ` -` followed
@@ -1119,9 +1125,11 @@ its next tool call. The tool refuses a task without a live run that holds a gran
 task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
 <id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
-## `report(date, since, greeting, sections, links?)`
+## `report(date, since, greeting, headline?, line?, sections, links?)`
 
-`report` stores the task's report: ordered sections of rows, some with a pick. It replaces the
+`report` stores the task's report: ordered sections of rows, some with a pick, or of blocks:
+numbers, a chart, a table or prose ([Blocks](../daemon/reports.md#blocks)). `headline` titles it in
+the list of reports and `line` sums it up. It replaces the
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
 [reports.md](../daemon/reports.md). `links` lists up to 10 links, which the report page draws under

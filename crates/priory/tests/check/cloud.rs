@@ -29,7 +29,7 @@ fn a_cloud_step_warns_when_a_local_step_commits_before_it_with_no_human_step_bet
     let cloud = WORKFLOW
         .replace("passed = \"approve-pr\"", "pushed = \"approve-pr\"")
         .replace("start = \"implement\"", "start = \"draft\"");
-    let gate = "[[steps]]\nid = \"look\"\ndecides = \"human\"\neffect = \"none\"\noptions = [\"go\", \"stop\"]\nnext = { go = \"implement\", stop = \"stop\" }\n";
+    let gate = "[[steps]]\nid = \"look\"\ndecides = \"human\"\neffect = \"none\"\noptions = [\"go\", \"stop\"]\nrationale = \"A person reads the draft first\"\nnext = { go = \"implement\", stop = \"stop\" }\n";
     let outcome = |name: &str, to: &str, gate: &str| {
         let workflow = format!("{cloud}\n{}\n{gate}", local.replace("TO", to));
         let mut files = with("agents/implementer/agent.md", CLOUD_AGENT);

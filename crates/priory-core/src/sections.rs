@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod blocks;
+mod heads;
 pub mod remote;
+
+pub use heads::Filter;
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
 /// kept, with a revision that each write and each pick raises.
@@ -20,6 +24,12 @@ pub struct Report {
     pub since: String,
     /// The line the report opens with.
     pub greeting: String,
+    /// The report's title in a list, of at most 120 characters. The list falls back to `greeting`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headline: Option<String>,
+    /// One line that sums the report up, of at most 280 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
     /// The sections, in the order a front end draws them.
     pub sections: Vec<Section>,
     /// Up to 10 links to what the report's agent made for a person to read, drawn under the
@@ -37,7 +47,24 @@ pub struct Section {
     /// The number a front end shows beside the title, when it is not the number of rows.
     #[serde(default)]
     pub count: Option<u64>,
+    /// What the section holds in place of rows. Without one it holds rows. With one, `rows` is
+    /// empty in a write, and Priory fills it with rows that stand in for the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<blocks::Kind>,
+    #[serde(default)]
     pub rows: Vec<Row>,
+    /// A stats section's numbers, at most 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<Vec<blocks::Stat>>,
+    /// A chart section's bars or line, at most 60 points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<blocks::Chart>,
+    /// A table section's columns and cells: at most 12 columns and 2,000 cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<blocks::Table>,
+    /// A prose section's Markdown, at most 20,000 characters, untrusted like all agent text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -67,6 +94,38 @@ pub struct Row {
     #[serde(default)]
     #[schemars(length(max = 0))]
     pub comments: Vec<Value>,
+}
+
+impl Row {
+    /// Whether the row holds only `text`, as the rows that stand in for a block do.
+    fn stands_in(&self) -> bool {
+        let others = [
+            &self.id,
+            &self.key,
+            &self.meta,
+            &self.state,
+            &self.owner,
+            &self.time,
+        ];
+        others.iter().all(|other| other.is_none())
+            && self.pick.is_none()
+            && self.comments.is_empty()
+    }
+
+    /// A row with only `text`, as one that stands in for a block.
+    fn stand_in(text: String) -> Row {
+        Row {
+            id: None,
+            key: None,
+            text,
+            meta: None,
+            state: None,
+            owner: None,
+            time: None,
+            pick: None,
+            comments: Vec::new(),
+        }
+    }
 }
 
 /// A choice a person makes with `priory report pick`.
@@ -129,11 +188,18 @@ fn check(report: &Report) -> Result<(), String> {
         .since
         .parse::<jiff::Timestamp>()
         .map_err(|error| format!("since {:?}: {error}", report.since))?;
+    if let Some(headline) = &report.headline {
+        blocks::most("headline", headline, 120)?;
+    }
+    if let Some(line) = &report.line {
+        blocks::most("line", line, 280)?;
+    }
     let (mut sections, mut picks) = (HashSet::new(), HashSet::new());
     for section in &report.sections {
         if !sections.insert(&section.id) {
             return Err(format!("two sections have the id {:?}", section.id));
         }
+        blocks::check(section)?;
         for row in &section.rows {
             if !row.comments.is_empty() {
                 return Err(format!(
@@ -183,8 +249,14 @@ fn picks(report: &mut Report) -> impl Iterator<Item = &mut Pick> {
 }
 
 /// Stores `report` as `task`'s, keeping the choices already made on its picks and what the workflow
-/// did with them when the write says nothing.
-pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String, String> {
+/// did with them when the write says nothing. The report's first write takes its writer and series
+/// from `factory`, and later writes keep them.
+pub fn put(
+    db: &mut Connection,
+    task: i64,
+    mut report: Report,
+    factory: Option<&priory_factory::factory::Factory>,
+) -> Result<String, String> {
     let at = |error: rusqlite::Error| error.to_string();
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -246,6 +318,11 @@ pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String,
             ));
         }
     }
+    for section in &mut report.sections {
+        if section.kind.is_some() {
+            section.rows = blocks::stand_ins(section);
+        }
+    }
     let text = serde_json::to_string(&report).expect("a report serializes");
     let revision: i64 = tx
         .query_row(
@@ -263,6 +340,7 @@ pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String,
         params![task, revision],
     )
     .map_err(at)?;
+    heads::stamp(&tx, factory, task).map_err(at)?;
     tx.commit().map_err(at)?;
     Ok(format!("task {task}'s report is at revision {revision}"))
 }
@@ -270,7 +348,15 @@ pub fn put(db: &mut Connection, task: i64, mut report: Report) -> Result<String,
 /// The report `task` names, or the one written last on any runner, with its task and revision;
 /// none when there is none. `task` is a task number of this machine, or `<runner>:<number>` for a
 /// report another runner posted.
+/// It carries `older` and `newer`, its neighbours in its series.
 pub fn show(db: &Connection, task: Option<&str>) -> rusqlite::Result<Option<Value>> {
+    let shown = shown(db, task)?;
+    shown
+        .map(|report| heads::neighbours(db, report))
+        .transpose()
+}
+
+fn shown(db: &Connection, task: Option<&str>) -> rusqlite::Result<Option<Value>> {
     let Some(task) = task else {
         return match remote::newest(db)? {
             Some((runner, task)) => remote::show(db, &runner, task),
@@ -289,7 +375,7 @@ pub fn show(db: &Connection, task: Option<&str>) -> rusqlite::Result<Option<Valu
     }
 }
 
-/// `task`'s report of this machine, or the one it wrote last, with its task and revision.
+/// `task`'s report of this machine, or the one it wrote last, with its task, revision and head.
 pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result<Option<Value>> {
     let found = db
         .query_row(
@@ -311,31 +397,17 @@ pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result
                 serde_json::from_str(&text).expect("a report is stored as JSON");
             report["task"] = task.into();
             report["revision"] = revision.into();
-            threads(db, report)
+            heads::headed(db, None, task, threads(db, report)?)
         })
         .transpose()
 }
 
-/// Every task's report on any runner, newest first in the order `show` picks the latest: its
-/// task, date, greeting and when it was written. Another runner's report has the task
-/// `<runner>:<number>`, and its `runner` and `key`.
-pub fn list(db: &Connection) -> rusqlite::Result<Value> {
-    crate::listing::rows(
-        db,
-        &format!(
-            "SELECT task, date, greeting, put, runner, key FROM (
-               SELECT task, json_extract(report, '$.date') AS date,
-                 json_extract(report, '$.greeting') AS greeting, put, NULL AS runner, NULL AS key,
-                 task AS number
-               FROM reports
-               UNION ALL SELECT runner || ':' || task, json_extract(report, '$.date'),
-                 json_extract(report, '$.greeting'), put, runner, key, task
-               FROM remote_reports)
-             ORDER BY {}",
-            remote::NEWEST
-        ),
-        [],
-    )
+/// Every task's report on any runner that `filter` keeps, newest first in the order `show` picks
+/// the latest: its task, date, greeting, headline and line, when it was written, its writer,
+/// series and counts.
+/// Another runner's report has the task `<runner>:<number>`, and its `runner` and `key`.
+pub fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
+    heads::list(db, filter)
 }
 
 /// `report` with each row's `comments` filled with its threads, oldest first.
@@ -387,6 +459,7 @@ pub(crate) fn tool(
     session: &str,
     arguments: &Value,
     secrets: &[crate::evidence::Secret],
+    factory: &priory_factory::factory::Factory,
 ) -> Result<String, String> {
     checked(arguments, secrets).and_then(|report| {
         let task = db
@@ -398,7 +471,7 @@ pub(crate) fn tool(
             .optional()
             .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("no live run has session {session}"))?;
-        put(db, task, report)
+        put(db, task, report, Some(factory))
     })
 }
 

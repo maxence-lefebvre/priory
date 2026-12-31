@@ -43,7 +43,8 @@ test("a report draws its bar, its head, its section chips and its rows", (t) => 
   assert.match(html, /^<div class="list"><div class="lhead"><h1>Report<\/h1><\/div><div class="panel report" role="region" aria-label="Report"><div class="rbar"><a class="iconbtn" href="\/history\?kind=report" aria-label="Every report">/);
   assert.match(html, /<span class="rdate">Nov 20<\/span><span class="sp">/);
   assert.match(html, /<span class="sp"><\/span><button type="button" class="btn secondary">Next pick<\/button><button type="button" class="iconbtn" aria-label="Search this report" aria-pressed="false">/);
-  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Sam<\/p><p class="meta">Nov 20, <a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
+  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Sam<\/p><p class="meta"><a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
+  assert.equal(html.match(/>Nov 20</g).length, 1, "the bar says the report's date, and the head does not say it again");
   assert.match(html, /<p class="prog"><progress max="4" value="2" aria-label="Picks agreed"><\/progress><span class="num">2 of 4 agreed<\/span><\/p><\/header>/);
   assert.match(html, /<nav class="jump" aria-label="Sections"><a href="#report-0" aria-current="true">Reading<span class="num">2<\/span><\/a><a href="#report-1" aria-current="false">/);
   assert.match(html, /<section class="sect" id="report-2" aria-labelledby="report-2-title"><h2 class="sh" id="report-2-title">Sentry<span class="meta num">3<\/span><\/h2><div class="rfilter"><div role="group" aria-label="Show in Sentry"><button type="button" aria-pressed="true">All<span class="num">2<\/span><\/button>/);
@@ -83,7 +84,7 @@ test("a row's threads take a reply, a resolve or a reopen, and the newest report
 test("another runner's report links to its task there, and one cut on the log says where its sections are", (t) => {
   const remote = structuredClone({ ...READ, report: { ...READ.report, task: "desktop:41", runner: "desktop", key: "schedule:bonjour" } });
   const html = draw(t, { read: remote, reports: [{ task: "desktop:41" }] });
-  assert.match(html, /<p class="meta">Nov 20, <a class="mono" href="\/tasks\/desktop:schedule%3Abonjour" title="task desktop:41">schedule:bonjour<\/a>\. Since /);
+  assert.match(html, /<p class="meta"><a class="mono" href="\/tasks\/desktop:schedule%3Abonjour" title="task desktop:41">schedule:bonjour<\/a>\. Since /);
   assert.ok(!html.includes("more than the log carries"));
   const cut = structuredClone({ ...remote, report: { ...remote.report, sections: [], cut: 82000 } });
   assert.match(draw(t, { read: cut, reports: [{ task: "desktop:41" }] }), /<p class="empty">This report is 81 KB, more than the log carries, so its sections are only on runner desktop\.<\/p>/);

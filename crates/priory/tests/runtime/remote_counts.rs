@@ -306,7 +306,7 @@ fn a_view_only_machine_drops_the_live_run_of_a_runner_retired_or_lapsed() {
 
     // Years on, runner `a`'s lease is over.
     laptop.crash();
-    let address = laptop.start_viewing("2030-01-01T00:00:00Z");
+    let address = laptop.start_viewing(&years_on("00:00:00"));
     let queue = until_get(&address, "/api/queue", |queue| live(queue) == 0);
     let (_, runs) = runner_http(&address, "GET", "/api/runs?all=1", "");
     assert!(keyed(&runs["runs"], ASKED_KEY).is_empty(), "{runs} {queue}");

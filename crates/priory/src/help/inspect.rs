@@ -90,7 +90,7 @@ It redacts the text, and prints at most `N` bytes."#,
         usage: &[
             "priory report put TASK FILE|- [--link TITLE=URL]...",
             "priory report show [TASK] [--json]",
-            "priory report list [--json]",
+            "priory report list [--series SERIES] [--abbot ABBOT] [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
             "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
@@ -105,8 +105,11 @@ It redacts the text, and prints at most `N` bytes."#,
         about: r#"Stores and reads the reports workflows write, acts on their picks and comments, or measures
 steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They
-include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by
+headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`list --series` and `--abbot` keep the reports of one series or one abbot. `show` prints a
+section's block as text: each number or chart point on a line, a table in aligned columns, and
+prose line by line.
 
 `pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
 `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
@@ -141,6 +144,14 @@ investigators and debate steps did."#,
             (
                 "--task TASK",
                 "the report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row",
+            ),
+            (
+                "--series SERIES",
+                "lists only the reports of that series, such as trigger/morning",
+            ),
+            (
+                "--abbot ABBOT",
+                "lists only the reports that abbot wrote, by its id",
             ),
             ("--workflow <name>", "the workflow to measure"),
             ("--since <instant-or-duration>", "the window to measure"),
@@ -260,6 +271,68 @@ compares two commits of the factory on a benchmark."#,
         ],
     },
     Command {
+        verb: "cases",
+        summary: "Mines cases from a repository's past commits, and seals a share of them",
+        usage: &[
+            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
+            "priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]",
+        ],
+        about: r#"Mines cases from a repository's past commits, and seals a share of them.
+
+`mine` tries each commit that is not a merge or a release, newest first. A commit whose added
+Rust tests pass 3 times at the commit, and fail or do not compile on its parent with only the
+tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they
+read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It
+logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it
+makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and
+prints how many it tried, the valid cases by kind and the others by reason. A signal stops it,
+with cargo and the tests cargo runs.
+
+`seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
+from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree.
+It makes the salt FILE with mode 600 when it is missing, refuses a salt inside the bank or a git
+work tree, and makes no new salt once DIR holds a sealed case. Seal a bank before you commit
+it."#,
+        see: &["reference/cases.md#mined-cases"],
+        flags: &[
+            ("--out DIR", "the case bank, where the cases go"),
+            (
+                "--state DIR",
+                "where the log, the worktree and the target go, outside the bank",
+            ),
+            ("--commit REV", "a commit to try, instead of the history"),
+            ("--since REV", "try only the commits after REV"),
+            ("--stop-at N", "stop once DIR holds N valid cases"),
+            (
+                "--minutes N",
+                "how long one cargo test may run, 20 by default",
+            ),
+            (
+                "--work DIR",
+                "a new folder for the worktree to build in, STATE/work by default",
+            ),
+            (
+                "--target DIR",
+                "the cargo target folder, STATE/target by default",
+            ),
+            (
+                "--workflow NAME",
+                "the workflow a case names, implement by default",
+            ),
+            (
+                "--ends-at STEP",
+                "the step a replay ends at, open-pr by default",
+            ),
+            ("--repo OWNER/NAME", "the repository a case names"),
+            ("--sealed DIR", "where the sealed cases go"),
+            ("--salt FILE", "the salt of the hash"),
+            (
+                "--share FRACTION",
+                "the share of cases to seal, 0.3 by default",
+            ),
+        ],
+    },
+    Command {
         verb: "improve",
         summary: "Names a workflow's weakest step, with the runs that show it",
         usage: &[
@@ -267,8 +340,8 @@ compares two commits of the factory on a benchmark."#,
         ],
         about: r#"Names the weakest step of a workflow, with the runs that show it.
 
-`evidence` prints a report in the shape `priory report put` stores: the step whose tasks were
-judged wrong most often, how sure that is, the runs that show it and what they share. With too few
+`evidence` prints a report in the shape `priory report put` stores: the step whose wrong tasks
+luck explains least, among the steps it chose from, how sure that is, the runs that show it and what they share. With too few
 runs, or no step that stands out, it names no step and says why. `--out` writes the same evidence
 as JSON, and `--task` holds the chosen step for that improver task while it is active."#,
         see: &["daemon/verdicts.md#the-evidence-step"],

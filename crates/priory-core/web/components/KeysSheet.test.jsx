@@ -25,3 +25,20 @@ test("the sheet's Work group lists Work's own keys", () => {
   const rows = [...group.matchAll(/<dd><span>(.*?)<\/span><\/dd>/g)].map(([, keys]) => [...keys.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map(([, key]) => key).join(" "));
   assert.deepEqual(rows, ["Alt ↑ ↓", "m", "s"]);
 });
+
+// Every row of the sheet as [group, name, keys].
+const rowsOf = (html) => [...html.matchAll(/<h3>([^<]+)<\/h3><dl>(.*?)<\/dl>/g)].flatMap(([, group, list]) =>
+  [...list.matchAll(/<dt>([^<]+)<\/dt><dd><span>(.*?)<\/span><\/dd>/g)].map(([, name, keys]) => [group, name, [...keys.matchAll(/<kbd>([^<]+)<\/kbd>/g)].map(([, key]) => key).join(" ")]));
+
+test("the sheet's review group lists each key of the review page", () => {
+  const rows = rowsOf(renderToStaticMarkup(<KeysMap />)).filter(([group]) => group === "A review").map(([, , keys]) => keys);
+  assert.deepEqual(rows, ["] [", "↓ ↑", "Shift ↓ ↑", "c", "v", "j k", "0", "f", "/", "d", "p", "a", "z", "t", "Esc"]);
+});
+
+test("S, L and T mean one thing on every page that has them", () => {
+  const rows = rowsOf(renderToStaticMarkup(<KeysMap />));
+  const named = (key) => [...new Set(rows.filter(([, , keys]) => keys === key).map(([, name]) => name.replace(/ to the picked task| to the agent/, "")))];
+  assert.deepEqual(named("s"), ["Say"]);
+  assert.deepEqual(named("l"), ["Later, back in 1 h"]);
+  assert.deepEqual(named("t"), ["Open its task"]);
+});

@@ -2,7 +2,9 @@
 const HOSTILE = '<img src=x onerror="alert(1)">';
 // The desk appends an ask's options to its question as JSON; the asks listing carries them as a list.
 export const ASK = { kind: "ask", id: 4, task: 1, key: "schedule:standup@2026-12-18T06:00:00Z", step: "implement", what: 'Post the summary to the team channel? ["post","skip"]', since: "2026-12-18T06:05:00Z" };
-export const LISTED = { id: 4, task: 1, key: ASK.key, step: "implement", state: "open", revision: 2, since: ASK.since, question: "Post the summary to the team channel?", options: ["post", "skip"], recommendation: null, dismissable: true };
+/** A task of its own that failed, as a desk item: "For you" puts it before every ask. */
+const FAILED ={ kind: "failed", id: 12, task: 12, key: "schedule:links@2026-12-18T05:00:00Z", step: "implement", what: "The link checker timed out after 20 minutes, twice in a row, on the docs site's sitemap.", since: "2026-12-18T05:20:00Z" };
+export const LISTED ={ id: 4, task: 1, key: ASK.key, step: "implement", state: "open", revision: 2, since: ASK.since, question: "Post the summary to the team channel?", options: ["post", "skip"], recommendation: null, dismissable: true };
 const CLOSED = { id: 3, key: "schedule:standup@2026-12-17T06:00:00Z", state: "done", since: "2026-12-17T06:30:00Z", title: "Standup", tldr: HOSTILE };
 export const STANDUP = { trigger: "standup", source: "schedule", on: null, workflow: "day", when: "Weekdays at 07:00", next: "2026-12-21T06:00:00Z", held: false, paused: false, journal: true };
 export const FULL = { id: "bonjour", name: "Bonjour", avatar: null, description: "Runs the morning standup.", lane: "me/standup", agent: "bonjour", journal: "abbot-bonjour", needs: [ASK], closed: [CLOSED], closed_count: 3, automations: [STANDUP] };
@@ -106,7 +108,7 @@ export const EIGHT_PANELS = NAMES.map((name, index) => {
   const base = { id, name, journal: `abbot-${id}`, description: null };
   const panels = [
     { ...CHIEF, needs: [ASK] }, { ...BUSY, needs: [] }, { ...ASLEEP, automations: [STANDUP] }, { ...PAUSED, needs: [] },
-    { ...CAPPED, automations: [STANDUP] }, { ...OFFLINE, needs: [] }, { ...ASLEEP, automations: [] }, { ...NEAR_CAP, needs: [ASK, { ...ASK, id: 5 }] },
+    { ...CAPPED, automations: [STANDUP] }, { ...OFFLINE, needs: [FAILED] }, { ...ASLEEP, automations: [] }, { ...NEAR_CAP, needs: [ASK, { ...ASK, id: 5 }] },
   ];
   return { ...panels[index], ...base };
 });

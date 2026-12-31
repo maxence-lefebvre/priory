@@ -755,6 +755,7 @@ pub(super) fn broken(
         .or_else(|| unheard(&shuffle.db))
         .or_else(|| quiet_release(shuffle, before, done))
         .or_else(|| unapproved_build(shuffle))
+        .or_else(|| super::moves::broken(shuffle))
 }
 
 /// No build starts after a plan without a person's approval: an answer to the task's own approval

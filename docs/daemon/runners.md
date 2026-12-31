@@ -404,8 +404,9 @@ A held task's hold message also carries its hold: its reason and the conditions 
 So `priory queue`, `priory tasks`, their JSON and the task's page show another runner's held task
 with the same `reason` and `conditions` as a local one, such as
 `held: later, until a person releases it`. A
-`task` condition names the other task's key. The reason has no release note for an issue's
-blockers, and a runner on a build that sends no hold shows none.
+`task` condition names the other task's key. A deploy hold shows its phase, as its owner's reason
+says it, and its owner sends the hold again each time the phase changes. The reason has no release
+note for an issue's blockers, and a runner on a build that sends no hold shows none.
 
 The task's `id` stays null here, since its number is its runner's. Its row opens its page at
 `/tasks/<runner>:<key>`, which `/api/tasks/<runner>:<key>` serves from what crosses the log:
@@ -547,6 +548,10 @@ post with the highest revision of each runner's task. So `priory report list|sho
   newer revision comes.
 - A report over 512 KB travels in one post, with no sections and with `cut`, its size in bytes.
   Every other machine then says its sections are only on its runner.
+- A post carries the report's `writer`, `series`, `picks` and `comments_open`, outside its
+  sections, so a report too big for its sections keeps them. A post from a release before them
+  has no writer. Its series is `trigger/<name>` when its key is a schedule's firing,
+  `schedule:<name>@<time>`, and null otherwise.
 - The inbox keeps no report post, so a post read twice changes nothing.
 
 A runner that upgrades to a build with report posts treats every report its agent wrote before
@@ -768,6 +773,10 @@ claim. The new owner holds the task with the same reason and the conditions not 
 hold waits on is named by its key, and the condition is met once the log says that key ended. A key
 the new owner knows nothing of keeps the task held. A held batch entry's wait on another entry stays
 on the old runner, so on the new runner a hold left with no other condition waits for a person.
+A [deploy hold](runs.md#waiting-for-a-deploy) keeps its commit or pull request, environment, delay
+and give-up time, so the task still releases itself after the deploy. The new owner judges it on
+its own deployment events, and the delay counts from GitHub's success time, so it ends when it
+would have on the old owner.
 
 `priory give` reads this machine's state file to find the owner. It refuses a key no runner holds or
 whose task ended, a runner without a runner file, and a lead or consult task, which stays on the
@@ -785,7 +794,8 @@ Each runner measures its room on its own machine, so another runner cannot tell 
 room. A runner says so on the log with
 [`priory.runner.wanted`](../reference/events.md#prioryrunnerwanted), a want. The
 [runner moves design](../design/runner-moves.md) uses wants to move waiting tasks and place picks.
-Nothing answers a want yet.
+An offer answers a want, as [Moving a task to a runner with room](#moving-a-task-to-a-runner-with-room)
+describes.
 
 A runner sends a want when it could start one more task now. Its queue's last pass started
 nothing, no queued task waits for room, and its machine has room for an agent's default `memory`
@@ -827,6 +837,81 @@ runner  alive  features  room  full
 desktop  0s ago  -  21 GB memory, 140 GB disk, load 3.2 under 19.8; want 60s old  lanes owner/name
 laptop  30s ago  -  no room: its want is 4m old  -
 ```
+
+## Moving a task to a runner with room
+
+With [`[moves]`](../reference/factory.md#moves), a task that waits for room on a busy runner goes
+to a runner that has room, and starts there once. Without the table no runner offers a task, and
+its alive messages stay as before.
+
+A runner keeps since when each of its queued tasks waits for room: its reason says `waits for room`,
+or that it waits behind a task that does. A task that stops waiting, even for one pass, starts over.
+Once a task waited `offer_after`, 10 minutes by default, its runner offers it to another runner's
+live want with [`priory.task.offered`](../reference/events.md#priorytaskoffered). It offers its
+tasks in start order, one per want. With `prefer_clones`, a want from a runner with a clone of the
+task's repository goes first.
+
+A runner never offers a task that cannot run elsewhere or must stay:
+
+- a task with a run or an action, or one its runner published as `kept`;
+- a task a person gave to its runner, or a pick of a pool that names its runner;
+- a task stacked on another task, whose base stays on its runner;
+- a task with an ask, since its answer stays on its runner, as a `pre` script's answered question
+  does;
+- a lead's, an investigator's, a sweeper's or a jam's task, or a task of a batch;
+- a task whose labels the other runner's filters refuse now, or whose lane or trigger its want
+  lists as full;
+- a task that other runner declined in the last hour.
+
+No runner offers while a runner whose last alive message names no `offers` feature has a runner
+file: an older build would read the move as the task's end. A runner sends no `offers` either
+when its own copy of the factory has no `[moves]`. A runner whose lease ended holds moves off too,
+since it may wake with that build and read the log since. The desk then says `moves are off:
+runner laptop does not read offers`. Delete the runner file of a machine that will not come back
+before moves can work. A runner file with no alive message does not hold moves off. A view-only
+machine sends no alive message, so the gate cannot see its build: run the release with moves on
+every view-only machine before you set `[moves]`, or it reads a move as the task's end and does not
+show the task on its new runner. Once `[moves]` is gone from a runner's factory, it forgets the
+desk's line and every wait for room, so that a later `[moves]` starts each wait over.
+
+The first offer of a want that a runner reads takes the want, so no other task is offered to it.
+The runner the offer names checks it on its own state. It answers each want once, its want must
+still be live, no pause, usage cap or factory spend cap may hold, and no task of its own may wait
+for room. Its own filters must accept the task, and
+it must have the task's workflow and the variable of each secret the workflow's steps and agents
+name. It then claims the key with a claim that names the offer. Otherwise it sends
+[`priory.task.declined`](../reference/events.md#priorytaskdeclined) with its reason. A decline
+because another offer took the want, `want taken`, does not block the task's next offer to that
+runner.
+
+The claim alone moves nothing. Its owner reads it and consents, if its task still waits and never
+started, and nothing of the key waits in its queue to go out. It drops its task and publishes an
+`ended` hold with outcome `moved`, `to` and `offer`, with the task's hold, says, band, place and
+age at that moment. Every runner moves the key to the claimant at that hold, while the owner still
+holds the key: it finds the offer and the claim that answered it by their ids, so a hold or another
+offer of the owner that landed in between changes nothing. The new owner creates the task from its
+request, without asking the intake's model again. It runs a shared pool's pick that named the old
+owner, as any runner that holds the key of a pick does after a takeover. It then publishes `kept` and starts it on read-back, as any first start does. Until its
+first hold, every runner records the says and hold the move carried as the new owner's, so a
+takeover of it carries them on.
+
+Until the claim, any hold of the key or any other claim of it voids the offer, so a `kept` that
+lands first keeps the task on its runner. A new task request of the key does not void it. After the
+claim, only a hold from the owner voids it: that is the owner keeping the task. A claim that answers
+an offer and wins a takeover, because the owner's lease ended, takes the key as any takeover does.
+A takeover or a person's give that lands before the owner's consent takes the key, and the consent
+then passes nothing. The old owner tells the person of each say its consent carried that the
+winning claim does not carry.
+
+The task keeps what a person put on it: its band and hold, its says, its place among the tasks a
+person ordered, and its age in the queue, so it starts before the tasks that queued after it there.
+Its approved plan, its answers and its pictures travel as they do for a takeover. The old task's
+reason says `moved to runner laptop: no room on desktop for 12 minutes`. The new task's events
+list the owner's `moved` hold, and its `moved` field says `moved from runner desktop: no room there
+for 12 minutes`. `priory desk` lists each move of the last 24 hours, as `moved
+github:acme/widgets#42 to laptop after 12 minutes waiting for room on desktop`.
+
+[claims-model.md](claims-model.md) checks the exchange with TLA+.
 
 ## Limits
 

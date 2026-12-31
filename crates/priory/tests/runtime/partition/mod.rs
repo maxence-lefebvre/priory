@@ -699,7 +699,7 @@ fn a_gateway_holds_every_write_worker_busy_within_its_roles_connection_limit() {
                 let (gateway, token) = (&gateway, &tokens[n / 2]);
                 scope.spawn(move || {
                     let ask = json!({ "question": format!("Q{n}?"), "options": ["yes", "no"],
-                        "recommendation": "yes", "tradeoff": "None." });
+                        "recommendation": "yes", "tradeoff": "None.", "rationale": "Either works." });
                     gateway.call(token, "ask", ask)
                 })
             })
