@@ -79,7 +79,11 @@ test("a link to a page goes there, with its search and hash", (t) => {
 test("a link to a section of the page scrolls to it, and keeps the address", (t) => {
   go("/tasks/1");
   assert.deepEqual(click(t, "#say"), { prevented: true, scrolled: [["say", "auto"]], at: "/tasks/1" });
-  assert.deepEqual(click(t, "#gone"), { prevented: true, scrolled: [], at: "/tasks/1" });
+});
+
+test("a link to a hash this page does not draw goes to the address, as a view's hash does", (t) => {
+  go("/tasks/1");
+  assert.deepEqual(click(t, "#gone"), { prevented: true, scrolled: [], at: "/tasks/1#gone" });
 });
 
 test("a modified click, another button, another target or another site is the browser's", (t) => {

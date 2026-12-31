@@ -71,13 +71,12 @@ export const toHash = (hash, behavior = smooth()) => {
   return Boolean(element);
 };
 
-/** Follows a click on a link: to another page here, or to a section of this page. */
+/** Follows a click on a link: to a section this page draws, else to its address, as a view's hash is. */
 export function followLink(event) {
   const link = event.target.closest?.("a[href]");
   const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
   if (event.defaultPrevented || event.button !== 0 || modified || !link || link.origin !== window.location.origin || link.target) return;
   event.preventDefault();
   const inPage = link.pathname === window.location.pathname && link.search === window.location.search;
-  if (inPage && link.hash) toHash(link.hash);
-  else go(link.pathname + link.search + link.hash);
+  if (!inPage || !link.hash || !toHash(link.hash)) go(link.pathname + link.search + link.hash);
 }
