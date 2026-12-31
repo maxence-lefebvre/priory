@@ -500,7 +500,7 @@ pub(super) fn route(
                 };
                 *slot = Some(value);
             }
-            listing::revised(db, "reports", |db| sections::list(db, &filter).map(Some))
+            listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
         }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             Ok(Some(
