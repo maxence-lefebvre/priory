@@ -70,8 +70,7 @@ pub(super) fn threads(db: &Connection, mut report: Value) -> rusqlite::Result<Va
             }
             None => continue,
         };
-        let Some(parsed) = &parsed else { continue };
-        let (placed, anchor) = anchors::place(parsed, &stored);
+        let (placed, anchor) = anchors::place(&report, parsed.as_ref(), &stored);
         let shows_on = anchor.row.clone().filter(|_| placed != Placed::Gone);
         thread["anchor"] = serde_json::to_value(anchor).expect("an anchor serializes");
         thread["quote"] = stored.quote.into();

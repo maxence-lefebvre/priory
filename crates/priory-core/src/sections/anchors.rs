@@ -299,6 +299,18 @@ fn located(
     }
 }
 
+/// Row `id` of the stored `report`, which the row form already found in it, read from its JSON so
+/// a report of any shape takes a comment on a row.
+pub(super) fn row(report: &serde_json::Value, id: &str) -> Located {
+    let sections = report["sections"].as_array().into_iter().flatten();
+    let mut rows = sections.flat_map(|section| section["rows"].as_array().into_iter().flatten());
+    let found = rows.find(|row| row["id"] == id);
+    let text = found
+        .and_then(|row| row["text"].as_str())
+        .unwrap_or_default();
+    located(Part::Row, None, Some(id.to_owned()), text, 0)
+}
+
 /// The one part of `report` that `anchor` names, or why it names none or more than one.
 pub(super) fn locate(report: &Report, anchor: &Anchor) -> Result<Located, String> {
     if let Some(misshapen) = anchor.misshapen() {
@@ -381,9 +393,14 @@ pub enum Placed {
     Gone,
 }
 
-/// Where the part `stored` names is in `report`, and the anchor that names it now: the place it
-/// holds, or the one it held when it is gone.
-pub(super) fn place(report: &Report, stored: &Stored) -> (Placed, Anchor) {
+/// Where the part `stored` names is in the stored report `raw`, `report` when it parses, and the
+/// anchor that names it now: the place it holds, or the one it held when it is gone. A row by its
+/// id is read from `raw`, so a report of any shape keeps its threads on rows.
+pub(super) fn place(
+    raw: &serde_json::Value,
+    report: Option<&Report>,
+    stored: &Stored,
+) -> (Placed, Anchor) {
     let kind = Part::parse(&stored.kind).unwrap_or(Part::Row);
     let mut anchor = Anchor {
         kind,
@@ -400,14 +417,18 @@ pub(super) fn place(report: &Report, stored: &Stored) -> (Placed, Anchor) {
     };
     if kind == Part::Row && stored.section.is_none() {
         let id = stored.key.clone().unwrap_or_default();
-        let rows = report.sections.iter().flat_map(|section| &section.rows);
+        let sections = raw["sections"].as_array().into_iter().flatten();
+        let rows = sections.flat_map(|section| section["rows"].as_array().into_iter().flatten());
         let texts: Vec<&str> = rows
-            .filter(|row| row.id.as_deref() == Some(&id))
-            .map(|row| row.text.as_str())
+            .filter(|row| row["id"] == id.as_str())
+            .map(|row| row["text"].as_str().unwrap_or_default())
             .collect();
         anchor.row = Some(id);
         return (by_text(&texts), anchor);
     }
+    let Some(report) = report else {
+        return (Placed::Gone, anchor);
+    };
     if kind == Part::Headline {
         return (by_text(&[headline(report)]), anchor);
     }

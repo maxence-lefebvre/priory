@@ -35,7 +35,11 @@ fn stored(located: Located) -> Stored {
 /// Where the part `named` in `before` is in `after`, by what a comment on it stores.
 fn moved(before: Value, named: Value, after: Value) -> (Placed, Anchor) {
     let located = locate(&report(before), &anchor(named)).unwrap();
-    place(&report(after), &stored(located))
+    placed(&report(after), &stored(located))
+}
+
+fn placed(report: &Report, stored: &Stored) -> (Placed, Anchor) {
+    place(&serde_json::to_value(report).unwrap(), Some(report), stored)
 }
 
 fn stats(labels: &[(&str, f64)]) -> Value {
@@ -204,7 +208,7 @@ fn a_part_whose_text_changed_says_so_and_one_the_report_drops_is_gone() {
     let located = locate(&before, &anchor(headline)).unwrap();
     let mut after = report(json!([]));
     after.headline = Some("One fix ships".into());
-    assert_eq!(place(&after, &stored(located)).0, Placed::Changed);
+    assert_eq!(placed(&after, &stored(located)).0, Placed::Changed);
 }
 
 #[test]

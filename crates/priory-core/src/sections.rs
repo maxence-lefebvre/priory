@@ -902,19 +902,21 @@ pub(crate) fn comment_in(
             }
             let located = match root {
                 None => {
-                    let anchor = anchor
-                        .cloned()
-                        .unwrap_or_else(|| anchors::Anchor::row(&row));
                     let text: String = tx.query_row(
                         "SELECT report FROM reports WHERE task = ?1",
                         [task],
                         |found| found.get(0),
                     )?;
-                    let report = match serde_json::from_str::<Report>(&text) {
-                        Ok(report) => report,
-                        Err(error) => return Ok(Err(format!("task {task}'s report: {error}"))),
+                    let located = match anchor {
+                        None => Ok(anchors::row(
+                            &serde_json::from_str(&text).unwrap_or_default(),
+                            &row,
+                        )),
+                        Some(anchor) => serde_json::from_str::<Report>(&text)
+                            .map_err(|error| format!("task {task}'s report: {error}"))
+                            .and_then(|report| anchors::locate(&report, anchor)),
                     };
-                    match anchors::locate(&report, &anchor) {
+                    match located {
                         Ok(located) => Some(located),
                         Err(refused) => return Ok(Err(refused)),
                     }
