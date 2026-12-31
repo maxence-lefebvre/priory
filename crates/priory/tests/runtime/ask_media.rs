@@ -96,7 +96,7 @@ pub(super) fn get(address: &str, path: &str, token: bool) -> (u16, String, Vec<u
     )
 }
 
-const SHOWN: &str = "![Before: 12 results](.priory/before.png) ![After: 24 results](.priory/after.gif)\n\n\
+pub(super) const SHOWN: &str = "![Before: 12 results](.priory/before.png) ![After: 24 results](.priory/after.gif)\n\n\
     ![Paging forward](.priory/walk.mp4)\n\n![On the web](https://example.com/x.png)";
 
 #[test]

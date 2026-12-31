@@ -189,6 +189,7 @@ mod trust;
 mod unanswered;
 mod usage_budget;
 mod usage_caps;
+mod view_pictures;
 mod waiters;
 mod waits;
 mod wants;
