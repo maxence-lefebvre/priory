@@ -34,17 +34,25 @@ const EVENTS_PATH: &str = "repos/owner/repo/issues/events?per_page=100&page=1";
 /// Labeled issues start `agent-label`'s and `ops-label`'s requests, each with its own script.
 struct Setup {
     dir: PathBuf,
+    /// The URL of a Postgres log the intake publishes on as a restricted role, in place of
+    /// herdr-bus.
+    log_url: Option<String>,
 }
 
 impl Setup {
     /// A factory with `factory.toml` holding `settings`, after a first poll that records where
     /// polling stands.
     fn new(name: &str, settings: &str) -> Self {
+        Setup::on(name, settings, None)
+    }
+
+    /// `new`, publishing on the Postgres log at `log_url` when it names one.
+    fn on(name: &str, settings: &str, log_url: Option<String>) -> Self {
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
             .join("pre-beside")
             .join(name);
         priory_runtime::runtime::remove_sealed(&dir);
-        let setup = Setup { dir };
+        let setup = Setup { dir, log_url };
         let factory = format!("name = \"demo\"\n{settings}");
         for (path, content) in [
             ("factory/factory.toml", factory.as_str()),
@@ -116,6 +124,11 @@ impl Setup {
             .env("HERDR_BUS_DB", self.dir.join("bus.db"))
             .env("PRIORY_DB", self.dir.join("priory.db"))
             .env("PRIORY_HOME", self.dir.join("home"));
+        if let Some(url) = &self.log_url {
+            command
+                .env("PRIORY_LOG_URL", url)
+                .env("PRIORY_LOG_RESTRICTED", "1");
+        }
         command
     }
 
@@ -415,4 +428,118 @@ fn an_intake_killed_while_a_debounced_events_script_runs_starts_its_leading_task
     assert_eq!(requests[0].data["key"], "github:owner/repo#42");
     assert_eq!(requests[0].data["debounce"]["edge"], "leading");
     assert_eq!(setup.runs(), ["42", "42"], "decided once after the kill");
+}
+
+/// An intake role in a schema of its own of the test database, that holds at most `connections`
+/// connections, dropped with the schema when dropped.
+#[cfg(feature = "postgres")]
+struct IntakeRole {
+    admin: String,
+    schema: String,
+    name: String,
+}
+
+#[cfg(feature = "postgres")]
+impl IntakeRole {
+    /// None when `PRIORY_TEST_POSTGRES_URL` is not set: the test skips.
+    fn new(test: &str, connections: usize) -> Option<Self> {
+        use priory_intake::log::postgres::client;
+        let Ok(admin) = std::env::var("PRIORY_TEST_POSTGRES_URL") else {
+            eprintln!("skipped: PRIORY_TEST_POSTGRES_URL is not set");
+            return None;
+        };
+        let name = format!("priory_pre_{test}_{}", std::process::id());
+        let role = IntakeRole {
+            admin,
+            schema: name.clone(),
+            name,
+        };
+        let mut sql = client::Client::connect(&role.admin, client::NoTls).unwrap();
+        sql.batch_execute(&format!(
+            "DROP SCHEMA IF EXISTS {0} CASCADE; CREATE SCHEMA {0}",
+            role.schema
+        ))
+        .unwrap();
+        let mut sql = client::Client::connect(&role.in_schema(&role.admin), client::NoTls).unwrap();
+        sql.batch_execute(&priory_intake::log::sql::intake_role(&role.name).unwrap())
+            .unwrap();
+        sql.batch_execute(&format!(
+            "ALTER ROLE {} PASSWORD 'intake' CONNECTION LIMIT {connections}",
+            role.name
+        ))
+        .unwrap();
+        Some(role)
+    }
+
+    fn in_schema(&self, base: &str) -> String {
+        let separator = if base.contains('?') { '&' } else { '?' };
+        format!("{base}{separator}options=-csearch_path%3D{}", self.schema)
+    }
+
+    /// The URL the intake connects with, as this role.
+    fn url(&self) -> String {
+        let (credentials, host) = self.admin.split_once('@').unwrap();
+        let (scheme, _) = credentials.split_once("://").unwrap();
+        self.in_schema(&format!("{scheme}://{}:intake@{host}", self.name))
+    }
+
+    /// The task requests on the log, as the admin reads them.
+    fn requests(&self) -> Vec<String> {
+        use priory_intake::log::Log;
+        let url = self.in_schema(&self.admin);
+        let log =
+            priory_intake::log::postgres::Postgres::connect(&url, Duration::from_secs(10), true)
+                .unwrap();
+        let mut keys: Vec<String> = log
+            .messages("factory.intake", None, 1000)
+            .unwrap()
+            .into_iter()
+            .filter(|stored| stored.message.kind == "factory.task.requested")
+            .map(|stored| stored.message.data["key"].as_str().unwrap().to_owned())
+            .collect();
+        keys.sort();
+        keys
+    }
+}
+
+#[cfg(feature = "postgres")]
+impl Drop for IntakeRole {
+    fn drop(&mut self) {
+        use priory_intake::log::postgres::client;
+        if let Ok(mut sql) = client::Client::connect(&self.admin, client::NoTls) {
+            let _ = sql.batch_execute(&format!(
+                "DROP SCHEMA {0} CASCADE; DROP OWNED BY {1}; DROP ROLE IF EXISTS {1}",
+                self.schema, self.name
+            ));
+        }
+    }
+}
+
+#[cfg(feature = "postgres")]
+#[test]
+fn postgres_scripts_that_decide_together_publish_within_the_intake_roles_connections() {
+    // The poll's connection and one for the scripts' publishes.
+    let Some(role) = IntakeRole::new("together", 2) else {
+        return;
+    };
+    let settings = "[log]\nbackend = \"postgres\"\ntimeout = \"10s\"\n";
+    let setup = Setup::on("postgres-together", settings, Some(role.url()));
+    let together = "#!/bin/sh\ncat >/dev/null\nsleep 1\n";
+    setup.script("slow", together);
+    setup.script("fast", together);
+    setup.poll(&[
+        labeled(101, 42, "agent"),
+        labeled(102, 43, "ops"),
+        labeled(103, 44, "agent"),
+        labeled(104, 45, "ops"),
+    ]);
+
+    succeeded(&setup.intake().output().unwrap());
+
+    assert_eq!(
+        role.requests(),
+        (42..=45)
+            .map(|issue| format!("github:owner/repo#{issue}"))
+            .collect::<Vec<_>>()
+    );
 }

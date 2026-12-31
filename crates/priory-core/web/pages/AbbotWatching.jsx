@@ -7,7 +7,7 @@ import { Icon } from "../components/Icon.jsx";
 import { Time } from "../components/Text.jsx";
 import { useJournalEntries, useJournals } from "../hooks/useJournals.js";
 import { useMinute } from "../hooks/useScreen.js";
-import { OUTCOMES, amount, automationLine, latestReading, meter, nextLabel, nextWake, sourceIcon, triageSaid, untilWords } from "../abbots.js";
+import { OUTCOMES, amount, automationLine, latestReading, meter, nextLabel, nextWake, sourceIcon, triageSaid, untilWords, wakeBars } from "../abbots.js";
 import { abbotJournal, ownerOf, summary } from "../journals.js";
 import { replace } from "../router.js";
 import { taskHref, taskLabel } from "../tasks.js";
@@ -29,15 +29,38 @@ export const Watching = memo(function Watching({ panel, journal, hash, query }) 
       {panel.automations.length ? <div className="watches">{panel.automations.map((automation) => <Watch key={automation.trigger} panel={panel} automation={automation} />)}</div>
         : <p className="empty">It owns no trigger yet. A message in Talk still wakes it.</p>}
       <h2 className="ah">Wake log<span className="t-dim">{panel.wakes?.length ? `last ${panel.wakes.length}` : ""}</span></h2>
-      {panel.wakes === null ? <p className="empty">{ELSEWHERE}</p> : <WakeLog panel={panel} wakes={panel.wakes ?? []} />}
+      {panel.wakes === null ? <p className="empty">{ELSEWHERE}</p> : <><WakeBars panel={panel} log /><WakeLog panel={panel} wakes={panel.wakes ?? []} /></>}
       {panel.spend ? <><h2 className="ah">Caps</h2><Caps spend={panel.spend} /></> : null}
       <Latest panel={panel} />
     </>
   );
 });
 
+/**
+ * Its last wakes as bars, oldest first, with both ends named and a count in words. Under the wake
+ * log's own head with `log`; beside the view, under "Last N wakes". Nothing on a view-only machine.
+ */
+export const WakeBars = memo(function WakeBars({ panel, log = false }) {
+  const shown = wakeBars(panel.wakes);
+  if (panel.wakes === null) return null;
+  const head = log ? null : <h2 className="ah">{panel.wakes?.length > 1 ? `Last ${panel.wakes.length} wakes` : "Last wake"}</h2>;
+  if (!shown) return log ? null : <>{head}<p className="alatest">It has not woken yet.</p></>;
+  return (
+    <>
+      {head}
+      <figure className="wakebars">
+        <span className="wplot"><span className="wbar-row" role="img" aria-label={`${shown.bars.length === 1 ? "1 wake" : `${shown.bars.length} wakes`}, oldest first, from ${shown.first}${shown.last ? ` to ${shown.last}` : ""}. ${shown.words}`}>
+          {shown.bars.map((bar) => <i key={bar.id} className={bar.verdict ?? "none"} style={{ height: bar.share ? `${Math.round(30 + bar.share * 70)}%` : undefined }} />)}
+        </span>
+        <span className="wends num" aria-hidden="true"><span>{shown.first}</span>{shown.last ? <span>{shown.last}</span> : null}</span></span>
+        <figcaption>{shown.words}</figcaption>
+      </figure>
+    </>
+  );
+});
+
 /** When it wakes next, large, how long until then, and the trigger and rule that fire it. */
-export const WakesNext = memo(function WakesNext({ panel, brief = false }) {
+const WakesNext = memo(function WakesNext({ panel }) {
   const now = useMinute() * 60000;
   const wake = nextWake(panel);
   const awake = panel.state === "awake" ? "Awake now. " : "";
@@ -48,7 +71,7 @@ export const WakesNext = memo(function WakesNext({ panel, brief = false }) {
     <>
       <h2 className="ah">Wakes next</h2>
       <p className="anext"><b className="num">{nextLabel(wake.at)}</b>{until || awake ? <span>{`${awake}${until ?? ""}`}</span> : null}</p>
-      {brief ? null : <p className="anext-why">{why}</p>}
+      <p className="anext-why">{why}</p>
     </>
   );
 });
@@ -112,7 +135,7 @@ const Caps = memo(function Caps({ spend }) {
 });
 
 /** Its journal's newest entry, and the way into the journal it counts, which opens under Watching. */
-export const Latest = memo(function Latest({ panel }) {
+const Latest = memo(function Latest({ panel }) {
   const read = useJournalEntries(panel.journal, null);
   const entry = read.data?.pages[0]?.entries[0];
   const count = useJournals().data?.journals.find((each) => each.trigger === panel.journal)?.entries;

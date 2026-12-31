@@ -16,6 +16,7 @@ decides = "human"
 effect = "none"
 approves = ["post-comment"]
 options = ["post", "skip"]
+rationale = "Its answer posts a comment that notifies people, so a person reads it first"
 next = { post = "post-comment", skip = "done" }
 
 # A posted comment notifies everyone who watches the issue.

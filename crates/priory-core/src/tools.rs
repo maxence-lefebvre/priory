@@ -39,6 +39,7 @@ mod settling;
 pub(crate) mod stacks;
 mod staging;
 pub(crate) mod steps;
+pub(crate) mod stops;
 mod tells;
 mod unread;
 mod waits;

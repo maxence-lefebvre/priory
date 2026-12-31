@@ -484,6 +484,7 @@ fn take_line(
                 &call.session,
                 &call.arguments,
                 &crate::evidence::secrets(trace.factory),
+                trace.factory,
             )),
             None,
         )),

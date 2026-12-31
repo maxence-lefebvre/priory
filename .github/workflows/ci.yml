@@ -234,6 +234,8 @@ jobs:
         run: |
           cargo test -p priory-intake --features postgres --test log
           cargo test -p priory-intake --features postgres --test notices
+          cargo test -p priory-intake --features postgres --test server_errors
+          cargo test -p priory --features postgres --test pre_beside postgres_
           cargo test -p priory --features postgres --test check
           cargo test -p priory --features postgres --test runtime partition::
 

@@ -187,17 +187,17 @@ impl Command {
     }
 
     /// The `priory` this command runs, as an absolute path, when its target is the worktree, its
-    /// program is a bare `priory` that the daemon's own `PATH` finds outside the worktree, and its
-    /// verb is one only a person runs and reads no file the agent wrote. It then keeps the person's
-    /// rights, since it acts on Priory's own state as the person approved.
+    /// program is a bare `priory` that the daemon's own `PATH` finds outside the worktree, its
+    /// verb is a person's verb that [`rights`] keeps, and none of its arguments names a path that
+    /// exists from the target folder. It then keeps the person's rights, since it acts on Priory's
+    /// own state as the person approved.
     pub fn persons_priory(&self) -> Option<PathBuf> {
         let (program, words) = self.argv.split_first()?;
         if self.target != WORKTREE || program != "priory" {
             return None;
         }
-        let verb = words.first()?;
-        if verb.starts_with('-')
-            || READS_FILES.contains(&verb.as_str())
+        if rights(words) != Some(true)
+            || names_a_path(&self.dir, &words[1..])
             || !priory_factory::guard::person_verb(words)
         {
             return None;
@@ -206,8 +206,104 @@ impl Command {
     }
 }
 
-/// The person's verbs that read or start a file they name, which in a worktree the agent wrote.
-const READS_FILES: [&str; 3] = ["upgrade", "eval", "bench"];
+/// The person's verbs that keep the person's rights in an answer's command in the worktree, each
+/// with the flags that lose them: they act on Priory's own state and read or start no file the
+/// caller names.
+pub const KEEPS_RIGHTS: &[(&[&str], &[&str])] = &[
+    (&["ack"], &[]),
+    // `--run` starts another ask's command.
+    (&["answer"], &["--run"]),
+    (&["autopilot"], &[]),
+    (&["batch", "edit"], &[]),
+    (&["cancel"], &[]),
+    (&["dismiss"], &[]),
+    (&["give"], &[]),
+    (&["handover"], &[]),
+    (&["hold"], &[]),
+    (&["label"], &[]),
+    (&["memories", "accept"], &[]),
+    (&["memories", "drop"], &[]),
+    (&["move"], &[]),
+    (&["overturn"], &[]),
+    (&["patterns", "close"], &[]),
+    (&["patterns", "dismiss"], &[]),
+    (&["pause"], &[]),
+    (&["quiet"], &[]),
+    (&["release"], &[]),
+    (&["report", "pick"], &[]),
+    (&["report", "reopen"], &[]),
+    (&["report", "resolve"], &[]),
+    (&["resume"], &[]),
+    (&["revive"], &[]),
+    (&["runbook", "close"], &[]),
+    (&["runbook", "new"], &[]),
+    (&["say"], &[]),
+    (&["seen"], &[]),
+    (&["snooze"], &[]),
+    (&["subscribe"], &[]),
+    (&["todo", "add"], &[]),
+    (&["todo", "done"], &[]),
+    (&["unpause"], &[]),
+    (&["unsay"], &[]),
+    (&["unsubscribe"], &[]),
+];
+
+/// The person's verbs that lose the person's rights in an answer's command in the worktree, as
+/// every verb in neither list does: they read, write or start a file or folder, or start a
+/// program, or they serve or decide for a person's own session.
+pub const LOSES_RIGHTS: &[&[&str]] = &[
+    &["attach"],
+    &["bench"],
+    &["check"],
+    &["claim"],
+    &["deliver"],
+    &["eval"],
+    &["hook"],
+    &["improve"],
+    &["journal"],
+    &["log"],
+    &["mcp"],
+    &["patterns", "capture"],
+    &["preview"],
+    &["score"],
+    &["upgrade"],
+];
+
+/// Whether `words`, the arguments after `priory`, keep the person's rights in an answer's
+/// command: `None` for a verb in neither [`KEEPS_RIGHTS`] nor [`LOSES_RIGHTS`].
+pub fn rights(words: &[String]) -> Option<bool> {
+    let starts = |verb: &[&str]| {
+        words.len() >= verb.len() && verb.iter().zip(words).all(|(verb, word)| verb == word)
+    };
+    let flagged = |flags: &[&str]| {
+        words.iter().any(|word| {
+            flags.iter().any(|flag| {
+                word == flag
+                    || word
+                        .strip_prefix(flag)
+                        .is_some_and(|rest| rest.starts_with('='))
+            })
+        })
+    };
+    if let Some((_, loses)) = KEEPS_RIGHTS.iter().find(|(verb, _)| starts(verb)) {
+        return Some(!flagged(loses));
+    }
+    LOSES_RIGHTS
+        .iter()
+        .any(|verb| starts(verb))
+        .then_some(false)
+}
+
+/// Whether an argument of `args`, or the value of a `--flag=value`, names a path that exists from
+/// `dir`, such as a factory folder the agent wrote.
+fn names_a_path(dir: &std::path::Path, args: &[String]) -> bool {
+    args.iter()
+        .flat_map(|arg| {
+            let value = arg.strip_prefix("--").and_then(|flag| flag.split_once('='));
+            std::iter::once(arg.as_str()).chain(value.map(|(_, value)| value))
+        })
+        .any(|arg| dir.join(arg).symlink_metadata().is_ok())
+}
 
 /// The first file `name` in an absolute folder of `path` that may run.
 fn on_path(path: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
@@ -262,6 +358,40 @@ mod tests {
             event_values(&TEXTS[1..], Some(&data)),
             Err("the task's event has base_branch \"--upload-pack=touch\", which a command cannot take".to_owned())
         );
+    }
+
+    fn words(line: &str) -> Vec<String> {
+        line.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_persons_verb_keeps_its_rights_only_from_the_kept_list_and_without_a_losing_flag() {
+        for (line, kept) in [
+            ("cancel 7", Some(true)),
+            ("report pick 3 a --expected 1", Some(true)),
+            ("answer 4 yes --revision 2", Some(true)),
+            ("answer --run 4 yes", Some(false)),
+            ("answer --run=yes 4 yes", Some(false)),
+            ("patterns capture 3 --into out", Some(false)),
+            ("score --calibrate judge", Some(false)),
+            ("report", None),
+            ("--version", None),
+        ] {
+            assert_eq!(rights(&words(line)), kept, "{line}");
+        }
+    }
+
+    #[test]
+    fn an_argument_naming_a_path_from_the_folder_loses_the_persons_rights() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+
+        for (args, named) in [
+            ("src KEY", true),
+            ("--at=src KEY", true),
+            ("7 hello", false),
+        ] {
+            assert_eq!(names_a_path(dir, &words(args)), named, "{args}");
+        }
     }
 
     proptest! {

@@ -147,6 +147,12 @@ pub(super) fn check_workflow(
             ),
             (!step.options.is_empty(), Decider::Human, "`options`"),
             (step.question.is_some(), Decider::Human, "a `question`"),
+            (
+                step.recommendation.is_some(),
+                Decider::Human,
+                "a `recommendation`",
+            ),
+            (step.rationale.is_some(), Decider::Human, "a `rationale`"),
             (!step.approves.is_empty(), Decider::Human, "`approves`"),
             (
                 step.approves_plan.is_some(),
@@ -416,6 +422,21 @@ pub(super) fn check_workflow(
             && let Some(why) = plan_carry_refused(step, option, &steps)
         {
             report(format!("`approves_plan` is `{option}`, but {why}"));
+        }
+        if let Some(option) = &step.recommendation
+            && step.decides == Decider::Human
+            && !step.options.contains(option)
+        {
+            report(format!(
+                "`recommendation` is `{option}`, which is not one of its options"
+            ));
+        }
+        if let Some(rationale) = &step.rationale
+            && (rationale.trim().is_empty()
+                || rationale.contains(['\n', '\r'])
+                || rationale.chars().count() > 200)
+        {
+            report("`rationale` needs one line of at most 200 characters".into());
         }
         let autonomous = step
             .autonomous

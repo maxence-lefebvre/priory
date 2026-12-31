@@ -556,6 +556,8 @@ pub(crate) fn answer_in(
                 params![task, line],
             )?;
         }
+    } else if chosen == "stop" && super::stops::stopped(tx, answer.ask, task)? {
+        // A person stopped a CI watch: only a new head, a merge or a close reopens its gates.
     } else {
         withdraw_waits(tx, answer.ask, "answered-elsewhere")?;
         let line = answer_prompt(&label, answer.revision, &answer.text);

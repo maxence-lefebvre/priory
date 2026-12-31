@@ -6,6 +6,7 @@ pub(crate) fn ask() -> serde_json::Value {
         "options": ["sqlite", "postgres"],
         "recommendation": "sqlite: one file",
         "tradeoff": "postgres scales, sqlite needs no server",
+        "rationale": "I cannot tell how large the cache grows",
     } })
 }
 
@@ -53,6 +54,7 @@ pub(crate) fn command_ask(command: serde_json::Value) -> serde_json::Value {
         "options": ["deploy", "wait"],
         "recommendation": "deploy",
         "tradeoff": "Deploying now ships the fix, waiting keeps the release calm.",
+        "rationale": "I cannot tell how calm the release is",
         "command": command,
     } })
 }
