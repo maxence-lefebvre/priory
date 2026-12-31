@@ -44,6 +44,13 @@ pub(crate) fn check_later(title: &str, until: &str) -> serde_json::Value {
     } })
 }
 
+/// An RFC 3339 instant 30 days from the real clock, whole seconds: inside `check_later`'s 90 days,
+/// and never past during a test.
+pub(crate) fn in_30_days() -> String {
+    let at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(30 * 24);
+    at.round(jiff::Unit::Second).unwrap().to_string()
+}
+
 /// The rows of `priory tasks` whose key is a later check of `parent`.
 pub(crate) fn checks_of(rows: &[Vec<String>], parent: &str) -> Vec<Vec<String>> {
     let prefix = format!("later:{parent}:");
@@ -182,7 +189,7 @@ fn later_check_whose_date_passed_while_the_daemon_was_down_starts_on_its_next_st
 #[test]
 fn later_check_the_same_call_twice_leaves_one_check() {
     let mut setup = leaving("later-twice");
-    let call = check_later("Compare errors", "2026-12-31T00:00:00Z");
+    let call = check_later("Compare errors", &in_30_days());
     setup.calls(&[json!([call.clone(), call, result("passed")])]);
     setup.publish(&requested(42));
     setup.start();
