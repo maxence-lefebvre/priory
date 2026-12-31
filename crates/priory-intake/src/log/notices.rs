@@ -52,7 +52,7 @@ pub use listening::listen;
 
 #[cfg(feature = "postgres")]
 mod listening {
-    use super::super::postgres::{CHANNEL, config, connected};
+    use super::super::postgres::{CHANNEL, config, connected, described};
     use postgres::Client;
     use postgres::fallible_iterator::FallibleIterator;
     use std::time::Duration;
@@ -89,7 +89,11 @@ mod listening {
                 let mut heard = false;
                 let ended = match connected(&config, true) {
                     Ok(mut client) => session(&mut client, timeout, &wake, &mut heard),
-                    Err(error) => Ended::Lost(error.to_string()),
+                    Err(error) => Ended::Lost(
+                        error
+                            .downcast_ref::<postgres::Error>()
+                            .map_or_else(|| error.to_string(), described),
+                    ),
                 };
                 if heard && off {
                     eprintln!("priory daemon: the log's notices are back");
@@ -126,7 +130,7 @@ mod listening {
         wake: &impl Fn(),
         heard: &mut bool,
     ) -> Ended {
-        let lost = |error: postgres::Error| Ended::Lost(error.to_string());
+        let lost = |error: postgres::Error| Ended::Lost(described(&error));
         // Apart, so the listen is in place before its own notice commits.
         for statement in [format!("LISTEN {CHANNEL}"), format!("NOTIFY {CHANNEL}")] {
             if let Err(error) = client.batch_execute(&statement) {

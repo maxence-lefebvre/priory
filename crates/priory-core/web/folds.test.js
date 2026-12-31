@@ -29,9 +29,11 @@ test("each cause says what holds work, what waits under it and what clears it, a
   assert.deepEqual(causes.map((cause) => [cause.id, cause.title]), [
     ["pause", "Paused until 14:00: moving the till database"],
     ["cap:lane:shop/orders.day", "Spend cap reached: lane shop/orders spent $12.40 of its day cap of $10.00"],
-    ["cap:usage.seven_day", "Usage cap: seven_day at 41% of its ceiling of 40%"],
+    ["cap:usage.seven_day", "New runs wait at the 7-day cap"],
     ["intake:9", "Cleared: The intake fails to poll github"],
   ], "a return whose cause holds again is the cause, not a second row");
+  assert.equal(causes[2].line, "Plan usage shows the 7-day window's reading, its cap, its pace and when it resets.", "the reading and the ceiling are the meters' to say");
+  assert.equal(causesOf({ returned: [{ cause: "cap:usage.five_hour", line: "usage cap: five_hour at 81% of its ceiling of 80%", at: "2026-12-28T11:00:00Z", items: [] }] }, clock)[0].title, "Cleared: the 5-hour cap");
   assert.deepEqual(causes.map((cause) => cause.clears), ["The pause ends at 14:00.", "It clears when the next day begins, or once the cap is raised in the factory's files.", "It clears with a higher ceiling (`priory budget set`), a lower reading, or the end of its window.", null]);
   assert.deepEqual(causes.map(causeLine), ["1 task waits under it", "0 tasks wait under it", "1 task waits under it", "2 came back to the desk"]);
   assert.equal(causesOf({ pause: { line: "paused since 2026-12-28T10:25:00Z: budget", until: null, folded: [] } }, clock)[0].clears, "It clears with `priory unpause`.");

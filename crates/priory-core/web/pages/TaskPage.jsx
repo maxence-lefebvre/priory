@@ -41,7 +41,7 @@ import { shown } from "../shown.js";
 import { openPulls, pullName } from "../rebase.js";
 import { checkSum } from "../stack.js";
 import { reviewHref, reviewable } from "../review.js";
-import { clockOf, isStopped, ownerAway, remoteActs, remoteId, sentAt, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
+import { clockOf, isStopped, ownerAway, remoteActs, remoteId, sayId, sentAt, stateWord, stoppedSince, taskLabel, workStep } from "../tasks.js";
 import { ago } from "../times.js";
 import { AskDock, AskPanel, TookBack, undoLast } from "./Asks.jsx";
 
@@ -180,11 +180,6 @@ const PullPin = memo(function PullPin({ pr }) {
   );
 });
 
-// The id of the say field the task's page draws, or null when it draws none: a done task keeps it while
-// a pull request is open, since a say reopens it there, and another runner's only while it is kept.
-export const sayId = (task) => (task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
-  : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
-
 // Whether the rebase button sends its line and resumes the task: this machine's blocked task.
 const resumes = (task) => task.id != null && task.state === "blocked";
 
@@ -257,7 +252,7 @@ export const openOf = (asks, task) => (task.id == null ? [...new Map([...(task.a
  * The open ask the dock answers: the one the address names, else one whose answer is held, so the
  * next ask never takes its place under the finger before the hold ends, else the oldest not snoozed.
  */
-export const dockAsk = (open, target, now = Date.now()) =>
+const dockAsk = (open, target, now = Date.now()) =>
   open.find((ask) => `ask-${ask.id}` === target) ?? open.find(heldOf) ?? open.find((ask) => !snoozed(ask, now)) ?? open[0];
 
 /**

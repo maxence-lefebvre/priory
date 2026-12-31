@@ -2,6 +2,7 @@
 // asks at one human step, a cause and what it holds, what the lead can take, and what was answered
 // for the person while away. Each keeps the rows it first drew: one that comes later waits behind a
 // line that says so, and one that leaves stays drawn with what became of it.
+import { openUsage } from "../components/UsageMeters.jsx";
 import { memo, useCallback, useMemo, useState } from "react";
 import { cache } from "../data.js";
 import { agentOf, cardHref, cardKey, pipsOf, plural } from "../desk.js";
@@ -126,6 +127,7 @@ export const CausePage = memo(function CausePage({ cause, data, place, list, pho
       context={<>{cause.since ? <><span>Since</span><Time iso={cause.since} /></> : null}<span>Nothing to decide</span></>}
       dock={<><ListButton onList={onList} /><span className="calm">{cause.cleared ? "It cleared. What came back is on the Desk." : "Nothing to decide. It clears by itself."}</span><span className="drowgap" /><a className="ghost" href="/work?group=room">Open the queue</a></>}>
       <p className="pri">{cause.line}</p>
+      {cause.usage ? <p><button type="button" className="btn secondary" aria-haspopup="dialog" aria-keyshortcuts="U" onClick={(event) => openUsage(event.currentTarget)}>Open plan usage</button></p> : null}
       {cause.cleared ? <>
         <h3 className="ph">{back.length === 1 ? "1 came back" : `${back.length} came back`}</h3>
         <div className="lines">{back.map((item) => <a key={cardKey(item)} className="line" href={cardHref(cardKey(item))}><span>{titleOf(item)}</span><Icon name="chevron-right" size="s15" /></a>)}</div>

@@ -44,6 +44,7 @@ pub(crate) fn answer_in_tx(
         && unfit("", &answer.text).is_none()
         && by_person(&answer.by)
         && let Some(task) = autopilot_answered(tx, answer)?
+        && say_refusal(tx, &trace.factory.workflows, task)?.is_none()
     {
         why.push_str(&format!(
             " by autopilot, and its task went on: tell it with `priory say {task} TEXT`"
@@ -555,6 +556,8 @@ pub(crate) fn answer_in(
                 params![task, line],
             )?;
         }
+    } else if chosen == "stop" && super::stops::stopped(tx, answer.ask, task)? {
+        // A person stopped a CI watch: only a new head, a merge or a close reopens its gates.
     } else {
         withdraw_waits(tx, answer.ask, "answered-elsewhere")?;
         let line = answer_prompt(&label, answer.revision, &answer.text);

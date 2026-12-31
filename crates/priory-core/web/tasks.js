@@ -1,5 +1,7 @@
 // The tasks' pure parts, as Work and History list them: their views, facets and search. No drawing, no IO.
 
+import { openPulls } from "./rebase.js";
+
 const ENDED = ["done", "failed", "dropped"];
 
 // Newest `since` first: when a task last changed state, or when another runner claimed it.
@@ -89,6 +91,14 @@ export function remoteActs(task) {
 
 /** Another runner's task's id in `/api/tasks/{id}/{act}`: its runner and key, percent-encoded. @param {any} task */
 export const remoteId = (task) => `${task.runner}:${encodeURIComponent(task.key)}`;
+
+/**
+ * The id of the say field a task's page draws, or null when it draws none: none while its runner refuses
+ * every say there (`say_refusal`), a done task's only while a pull request is open, since a say reopens it
+ * there, and another runner's only while it is kept. @param {any} task
+ */
+export const sayId = (task) => (task.say_refusal ? null : task.id == null ? (task.hold === "kept" ? remoteId(task) : null)
+  : !ENDED.includes(task.state) || (task.state === "done" && openPulls(task).length) ? task.id : null);
 
 /**
  * Where a row of task `id` and `key` opens: its own page, by its number here or by `runner` and key

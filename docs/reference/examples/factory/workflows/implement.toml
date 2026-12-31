@@ -16,6 +16,7 @@ id = "approve-plan"
 decides = "human"              # a person picks one of the options
 effect = "none"
 options = ["approved", "rejected"]
+rationale = "The plan was graded red, so a person reads it first"  # why it recommends no option
 next = { approved = "implement", rejected = "stop" }
 
 [[steps]]
@@ -33,6 +34,7 @@ decides = "human"
 effect = "none"
 approves = ["open-pr"]         # the irreversible step this answer approves
 options = ["open", "stop"]
+recommendation = "open"        # the option its ask recommends; it states no confidence
 next = { open = "open-pr", stop = "stop" }
 
 [[steps]]

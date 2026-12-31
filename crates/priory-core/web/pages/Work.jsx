@@ -14,7 +14,7 @@ import { go, replace, selecting } from "../router.js";
 import { linkedRun, runHref } from "../runs.js";
 import { post, refuse } from "../session.js";
 import { store } from "../store.js";
-import { rowKey, searched, taskFacets, taskHref, taskLabel, taskViews, filtered } from "../tasks.js";
+import { rowKey, sayId, searched, taskFacets, taskHref, taskLabel, taskViews, filtered } from "../tasks.js";
 import { GROUPS, byTurn, reader, dropMove, paneId, ownAsk, queueHeld, roomBands, span, stepMove, withParam, workAt, workRows } from "../work.js";
 import { Icon } from "../components/Icon.jsx";
 import { Holders } from "../components/Jam.jsx";
@@ -28,6 +28,7 @@ import { Segmented } from "../components/Segmented.jsx";
 import { TaskActs } from "../components/TaskActs.jsx";
 import { TitleBar } from "../components/TitleBar.jsx";
 import { TaskListRow } from "../components/TaskRows.jsx";
+import { WorldKinds } from "../components/WorldKinds.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader, TurnSentence } from "../components/Turn.jsx";
 import { useDesk, useQueue, useReads, useRuns, useStore, useTask, useTasks } from "../hooks/useData.js";
@@ -37,7 +38,7 @@ import { useMinute } from "../hooks/useScreen.js";
 import { runbooksKey } from "../runbookkeys.js";
 import { Floor } from "./Floor.jsx";
 import { Runbooks } from "./Runbooks.jsx";
-import { TaskHead, sayId } from "./TaskPage.jsx";
+import { TaskHead } from "./TaskPage.jsx";
 import { openPulls } from "../rebase.js";
 import { usePlace } from "./place.js";
 
@@ -332,7 +333,7 @@ const TurnGroups = memo(function TurnGroups({ rows, every, queue, tasks, wide, p
   return [
     <Group key="agents" id="agents" title={GROUPS[0][1]} count={quiet ? `${agents.length}, ${quiet} quiet too long` : agents.length} wide={wide} keep={`${keep} agents`}>{agents.length ? rowsOf(agents, props) : <Empty text={queue ? idleText(queue) : "No agent runs now."} />}</Group>,
     <Group key="room" id="room" title={GROUPS[1][1]} count={groups.room.length} wide={wide} keep={`${keep} room`}>{jams.map((jam) => <Jam key={jam.id} jam={jam} />)}{hold ? <div className="whold"><TurnSentence party={hold.party} why={hold.why} /></div> : null}{room}{queue ? <UpNext queue={queue} /> : null}</Group>,
-    <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : rowsOf(groups[name], props)}</Group> : null))}</Group>,
+    <Group key="rest" id="rest" wide={wide} keep={`${keep} rest`}>{GROUPS.slice(2).map(([name, title]) => (groups[name].length ? <Group key={name} id={name} title={title} count={groups[name].length}>{name === "you" ? <Yours rows={groups.you} props={props} /> : <WorldKinds rows={groups.world} filtered={rows.length < every.length} draw={(each) => rowsOf(each, props)} />}</Group> : null))}</Group>,
   ];
 });
 

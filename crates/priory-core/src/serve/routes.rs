@@ -75,7 +75,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
-    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk, and
+    /// whether a task's page offers Say.
     pub(super) leads: crate::handover::Workflows,
     /// The model a review guide's run uses, which a read with no guide names.
     guide_model: String,
@@ -487,7 +488,21 @@ pub(super) fn route(
             }),
             Err(error) => return Reply::error(500, &error),
         },
-        "/api/reports" => listing::revised(db, "reports", |db| sections::list(db).map(Some)),
+        "/api/reports" => {
+            let mut filter = sections::Filter::default();
+            for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+                let (slot, value) = match pair.split_once('=') {
+                    Some(("series", value)) => (&mut filter.series, value),
+                    Some(("abbot", value)) => (&mut filter.abbot, value),
+                    _ => return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT"),
+                };
+                let Some(value) = decode(value) else {
+                    return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT");
+                };
+                *slot = Some(value);
+            }
+            listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
+        }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             Ok(Some(
                 sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
@@ -552,6 +567,7 @@ pub(super) fn route(
                     return Ok(None);
                 };
                 task["spent_usd"] = crate::spend::spent_usd(db, &served.book, id)?.into();
+                task["say_refusal"] = crate::tools::say_refusal(db, &served.leads, id)?.into();
                 Ok(Some(task))
             })
             .and_then(|task| crate::diff::attach(db, home, id, task)),

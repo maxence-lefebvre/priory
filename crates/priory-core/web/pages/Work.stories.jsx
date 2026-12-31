@@ -92,6 +92,36 @@ export const PickedEsc = {
   },
 };
 
+// The world's tasks by kind: one of each, two on one pull request, and a date's fold that a tap opens.
+const held = (id, title, condition, more = {}) => task(id, "held", { title, conditions: [{ id, until: null, task: null, resource: null, met: null, met_as: null, ...condition }], turn: { ...turn("world", more.why ?? "held"), on: { kind: "hold", id, task: null } }, ...more });
+const WORLD = [
+  ...TASKS,
+  held(80, "Compare the signup errors after the fix", { kind: "time", until: ago(-180) }, { why: `held: check of ENG-79, until ${ago(-180)}` }),
+  held(81, "Move the cart to the new prices", { kind: "merge", resource: "github:acme/shop#212" }, { why: "held: needs the price table, waits for acme/shop#212 to merge" }),
+  held(82, "Drop the old price cache", { kind: "merge", resource: "github:acme/shop#212" }, { why: "waits for acme/shop#212 to merge" }),
+  held(83, "Check the error rate after the release", { kind: "deploy", resource: "github:acme/shop@deploy:production" }, { why: "held: check of ENG-78, waits for its commit to be live in production" }),
+];
+/** Waiting on the world by kind: each kind folds, pull requests start open, and a tap opens a date's fold with its date first. */
+export const WorldByKind = {
+  parameters: { seed: seeded(WORLD) },
+  play: async ({ canvasElement }) => {
+    const world = await waitFor(() => {
+      const found = canvasElement.querySelector("#work-world");
+      expect(found?.querySelector(".wpull")?.textContent).toContain("acme/shop#212");
+      return found;
+    });
+    await expect(within(world).getByText("2 wait on it")).toBeVisible();
+    const dates = [...world.querySelectorAll(".wkind")].find((fold) => fold.textContent.startsWith("For a date"));
+    await expect(dates.open).toBe(false);
+    await expect(dates.querySelector(".wkh")).toBeVisible();
+    await tap(dates.querySelector("summary"));
+    await waitFor(() => expect(within(dates).getByText("Compare the signup errors after the fix")).toBeVisible());
+    await expect(dates.querySelector(".trow .meta > time")).not.toBeNull();
+    await tap(dates.querySelector("summary"));
+    await waitFor(() => expect(dates.querySelector(".trow")).toBeNull());
+  },
+};
+
 export const Empty = { parameters: { seed: seeded([], { queue: { ...QUEUE, ended: [], up_next: [], lanes: [] } }) } };
 
 export const Failed = { parameters: { seed: seeded(null, { error: Object.assign(new Error("/api/tasks answered 503"), { status: 503, path: "/api/tasks" }) }) } };

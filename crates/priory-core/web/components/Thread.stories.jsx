@@ -128,6 +128,11 @@ export const CodeStepResult = {
     const page = within(canvasElement);
     await expect(page.getByText("Eleven endpoints answer slower than their budget. <b>not bold</b>")).toBeVisible();
     await expect(page.getByText("4 lines, 4 words")).toBeVisible();
+    // "Code step" sits on the baseline of the step's words beside it.
+    const words = page.getByText("probe, found").firstChild;
+    const caption = [...page.getAllByText("Code step")[0].childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+    const bottom = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom; };
+    await expect(Math.abs(bottom(words) - bottom(caption))).toBeLessThan(0.5);
     const fold = page.getAllByText("JSON result")[0];
     await tap(fold);
     await waitFor(() => expect(page.getByLabelText("JSON result of probe")).toBeVisible());

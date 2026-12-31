@@ -113,6 +113,12 @@ pub struct Step {
     /// What a human step's ask says, the step's id when unset. It may name fields of the task's
     /// event, as `{pull_request}` does, and as `command` does.
     pub question: Option<String>,
+    /// Human steps only: the option the step's ask recommends, one of `options` word for word. The
+    /// ask states no confidence, so no automatic answer takes it. None when unset.
+    pub recommendation: Option<String>,
+    /// Human steps only: one line on why the step recommends its option, or on why it recommends
+    /// none. `priory check` warns about a step with `options` and neither key.
+    pub rationale: Option<String>,
     /// The built-in action a code step runs: `open-pr`, `open-issue`, `open-memories-pr`, `run` or
     /// `start-batch`. A code step needs it.
     pub action: Option<String>,

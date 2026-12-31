@@ -319,6 +319,7 @@ fn a_review_ask_and_an_ask_whose_recommendation_says_a_person_did_something_stay
         "options": ["yes", "no"],
         "recommendation": "yes",
         "tradeoff": "a no means another pass",
+        "rationale": "only the person can judge a design",
         "review": true,
     } });
     let act = json!({ "name": "ask", "arguments": {
@@ -326,6 +327,7 @@ fn a_review_ask_and_an_ask_whose_recommendation_says_a_person_did_something_stay
         "options": ["I closed #8", "wait"],
         "recommendation": "I closed #8",
         "tradeoff": "wait keeps #8 open",
+        "rationale": "only the person knows",
     } });
     for (name, ask, answer, why) in [
         (
@@ -368,6 +370,7 @@ fn act_ask() -> serde_json::Value {
         "options": ["I closed #8", "wait"],
         "recommendation": "wait",
         "tradeoff": "wait keeps #8 open",
+        "rationale": "only the person knows",
     } })
 }
 

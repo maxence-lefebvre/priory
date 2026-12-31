@@ -699,9 +699,9 @@ pub(crate) fn tools() -> Value {
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],
-                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when you cannot say, or when the ask has no options.",
+                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when the ask has no options, or when you have no preference: then rationale says why.",
                     },
-                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
+                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later. Without it, on an ask with options: why you have no preference. An ask with options needs one or both."),
                     "review": {
                         "type": "boolean",
                         "description": "True when you ask a person to look at a design, an artifact, screenshots or a recording. Priory then never answers the ask itself, whatever your confidence: only a person does.",
@@ -977,9 +977,11 @@ pub(crate) fn tools() -> Value {
                     "date": text("The day the report is for, such as 2026-11-20."),
                     "since": text("The RFC 3339 instant the report covers changes from."),
                     "greeting": text("The line the report opens with."),
+                    "headline": text("Optional title in the reports list, at most 120 characters."),
+                    "line": text("Optional one-line summary, at most 280 characters."),
                     "sections": {
                         "type": "array",
-                        "description": "In order. Each: {id, title, count?, rows}. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
+                        "description": "In order. Each: {id, title, count?, rows}, or a block {id, title, kind, ...}: stats {stats: [{label, value, previous?, unit?, better?: up|down}]} for up to 8 key numbers; chart {chart: {form: bars|line, labels, values, previous?, unit?, note?}} for up to 60 numbers over time; table {table: {columns: [{title, align?}], cells}} for a grid of text; prose {text} for Markdown. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
                         "items": { "type": "object" },
                     },
                     "links": links,

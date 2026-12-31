@@ -202,6 +202,42 @@ fn a_human_step_maps_each_option_to_a_next_step() {
 }
 
 #[test]
+fn a_human_steps_recommendation_must_be_one_of_its_options() {
+    let outcome = workflow_with(
+        "human-recommendation",
+        "options = [\"open\", \"stop\"]\n",
+        "options = [\"open\", \"stop\"]\nrecommendation = \"merge\"\n",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:12: step `approve-pr`: `recommendation` is `merge`, which is not one of its options\n"
+    );
+}
+
+#[test]
+fn a_human_step_with_options_and_neither_recommendation_nor_rationale_warns() {
+    let outcome = workflow_with(
+        "human-unrecommended",
+        "rationale = \"Its answer opens a pull request, so a person reads the work first\"\n",
+        "",
+    );
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "warning: workflows/implement.toml:12: human step `approve-pr` has `options` and neither `recommendation` nor `rationale`: name the option its ask recommends, or say in `rationale` why it recommends none\n"
+    );
+    let recommended = workflow_with(
+        "human-recommended",
+        "rationale = \"Its answer opens a pull request, so a person reads the work first\"\n",
+        "recommendation = \"open\"\n",
+    );
+    assert_eq!((recommended.code, recommended.stderr.as_str()), (0, ""));
+}
+
+#[test]
 fn a_code_step_needs_an_action() {
     let outcome = workflow_with("code-action", "action = \"open-pr\"\n", "");
 
@@ -635,7 +671,7 @@ effect = "none"
 options = ["approved", "rejected"]
 {approves_plan}
 next = {{ approved = "implement", rejected = "stop" }}
-"#
+rationale = "A person reads the plan first""#
     );
     plan + &WORKFLOW.replace("start = \"implement\"\n", "")
 }

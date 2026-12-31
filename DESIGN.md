@@ -62,6 +62,7 @@ Each component's rules are under [Components](#components), in this order:
 - [Flows panel](#flows-panel)
 - [Costs panel](#costs-panel)
 - [Meter](#meter)
+- [Plan usage](#plan-usage)
 - [Journals panel](#journals-panel)
 - [Abbot panel](#abbot-panel)
 - [Runbooks page](#runbooks-page)
@@ -362,10 +363,13 @@ and the rubric red `--count`.
   factory name, a link to [Settings](#settings) at its Factory group, the connection state
   while it is lost, then the places: Desk, Work, History and Abbots in a factory that has one,
   each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
-  carries the open-ask count. On the right: the [search](#search) button, "Search or run" with its
-  `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
-  Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
-  an icon.
+  carries the open-ask count. On the right: the [plan usage](#plan-usage) meters from 1024 px,
+  the [search](#search) button, "Search or run" with its `Ctrl K` key (`⌘ K` on a Mac), the
+  [Add](#add) button, the mode button (moon or sun) and Settings. Under 1100 px the places drop
+  their icons and Search its key; under 930 px Search is an icon. While the meters show, each step
+  comes sooner, so the bar stays one line in every theme with their longest word: under 1360 px
+  the places drop their icons and Search its key, under 1280 px Search is an icon, and under
+  1100 px Add is an icon too.
 - The rail is gone. Workflows, Journals, Memories, Appearance, Notifications and sign out are groups
   of [Settings](#settings). Runbooks stay under Work and `g b`, and the abbots on the Abbots page.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
@@ -825,7 +829,10 @@ unfolds the open group, cause or failing source, or the group of the open member
   since waits below the line until it is read.
 - A **cause** is a row in Limits, under the muted line "Holding work, not a turn", in
   `--text-3`: the pause, each spend or usage cap, a log the runner cannot reach. Its title is the
-  daemon's line, and its subtitle says how many tasks wait under it. A failing source's report
+  daemon's line, and its subtitle says how many tasks wait under it. A usage cap's title is "New
+  runs wait at the 7-day cap", with the `gauge` tile, and its page says that the plan usage shows
+  the reading, the cap, the pace and the reset, with an Open plan usage button: the numbers live
+  in one place. A failing source's report
   row folds the timed-out waits under it the same way. Its page gives the daemon's line in the
   page's clock, "Paused since 00:33 until 04:08: moving the till database.", then what waits, one
   line per task from the text's edge, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
@@ -852,6 +859,9 @@ unfolds the open group, cause or failing source, or the group of the open member
   sends on its second press. Then what failed, with Open, and what merged. The line is kept by the
   server for the person, so every device lists the same; it moves on a look an hour or more after
   the last. `W` opens the page. Its dock is "Start with <first turn>" and Open History.
+- Under 1024 px, "**Plan usage 7d 54%**", with the `gauge` tile, is the last row above the bands,
+  on every list of the Desk's All, with or without turns: "Near cap, new runs wait at 60%". It
+  opens the [plan usage](#plan-usage) detail. From 1024 px the top bar holds the meters instead.
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
 with no turn shows the list alone. The phone's top bar holds the factory name, a link
@@ -2152,6 +2162,22 @@ it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tas
   turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
   endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
   on you", which opens the rest in place, and Open the Desk.
+- **Waiting on the world by kind**: the group folds its rows by what each task waits for, in this
+  order: For a date, For a pull request, For a deploy, For CI, For another task or issue, and For
+  something else. A kind with no task draws nothing. The kind comes from the task's `conditions`
+  and `waits`: the one its turn is on, else its first unmet condition, else its first open wait.
+  It never comes from the sentence, so a task shows once. Another runner's asleep task carries no
+  waits, so it lands under For something else. Each kind's head is a `summary`, 44 px tall, with
+  a `chevron-down` in `--text-3`, its title in 600 `--type-caption` `--text-2`, its count, and,
+  while shut, a hint at its right end in `--text-3`: "Today 21:00 to Mon 8 Mar 09:00",
+  "acme/shop#212 and acme/api#88", "production". For a pull request starts open, every other kind
+  shut. A search or a filter opens every kind, and the picked row's kind stays open. A shut kind
+  draws no row. Under For a date the rows run soonest first, and each meta line starts with its
+  date, "Tomorrow 10:00", as a queued row starts with `#2`. Under For a pull request, a strip on
+  `--bg` names each pull request in 500 mono `--type-mono`, linked to GitHub, with "3 wait on it"
+  at its end, over the tasks that wait on it. The pull request most tasks wait on comes first.
+  Each row keeps the server's sentence. The design is the Claude Design canvas "Work By turn:
+  Waiting on the world by kind", with the folds of its second variant.
 - **Keys**: `j` and `k` move the pick across cards or rows, `Enter` opens the picked task, Alt+Up
   and Alt+Down reorder a queued row By turn ("reorder, or drag" in the key bar), `s` focuses Say,
   `m` switches between the floor and By turn, and `/` searches. A key bar under the board shows
@@ -2744,7 +2770,40 @@ A meter shows a share or a budget: a 6 px bar, 96 px wide unless its row gives i
 `--line` behind a `--text` fill, with round ends. It is a `role="meter"` with its value from 0 to
 100 and an `aria-valuetext` in words, such as "65% of this week's priced cost", and the same words
 or number sit beside it, so the bar never says it alone. By workflow in the [Costs panel](#costs-panel)
-uses it.
+uses it. A plan usage meter adds a cap line, a hatch, a pace tick and a state: see
+[Plan usage](#plan-usage).
+
+### Plan usage
+
+How full the Claude plan's windows are, from `/api/usage`, against the usage cap that holds now.
+The design is [cockpit-patterns.md](docs/design/cockpit-patterns.md#the-plan-usage-meters).
+
+- **Top bar, from 1024 px**: one button before Search, 44 px tall, with a window per block, `5h`
+  then `7d`: its name and its percent in 11.5 px mono, and under them a 58 by 4 px meter. A word
+  follows only when a window is not under, the worst one: "At cap", "Stale" (with a cap), "Near
+  cap", "Ahead of pace", "Stale", "No reading". The button's right edge stays put, so a word that
+  comes or goes moves nothing under the pointer.
+- **The meter**: the fill in `--text-2`; `--tile-warn` when near, `--tile-danger` at the cap. The
+  cap is a 2 px `--text` line, 2 px taller than the bar, at the ceiling that holds now, and the
+  part past it is a hatch in `--control-line`: new runs wait there. The pace is a 1 by 4 px tick
+  in `--text-3` under the bar, from the server's `pace` only. A cap whose `when` does not hold now
+  draws no line and no hatch.
+- **Stale and missing look apart from low**: a stale reading fades its fill to 35% and says
+  "Stale", in `--warn-text` while a cap holds new runs, else `--text-3`. No reading draws a dashed
+  track and "none", never 0%. An account billed by use says "Billed by use", with no meter. Before
+  the first read, or with no reading and no cap, nothing is drawn.
+- **The detail**: a press on the meters, `U`, or the Desk's row opens it. From 600 px it is a
+  340 px popover on `--surface` beside what opened it, with a clear scrim; on a phone it is a
+  sheet. It holds "Plan usage", "The account the runs use, as of 2 min ago", then per window its
+  name, word and percent in 17 px, an 8 px meter, and one paragraph: how old when stale, the
+  points ahead of or behind an even spend, the points left before the cap or "New runs wait",
+  and "Resets in 2 h 10 min." under a day or "Resets Mon 09:00.". A legend names the line, the
+  hatch and the tick, and "Open Costs for spend" opens History's Costs. Offline it keeps the last
+  reading and adds "Not read again while the connection is lost." The focus lands on its title
+  and goes back to its opener on `Esc`. It takes no tap for 600 ms, so a double tap never lands
+  in it.
+- **Reads**: `/api/usage` on the first draw, then again with a refresh at most once a minute,
+  and on an open once the reading is a minute old.
 
 ### Journals panel
 
@@ -2805,18 +2864,32 @@ the Desk's rows do. The page sits on `--surface`.
   `--line` edge, and the open abbot fills the rest. `/abbots` opens the first abbot in the person's
   order beside it, and its row is current: `--action-soft` with the name in `--action-text`. On a
   phone `/abbots` is the directory alone, and `/abbots/ID` the abbot alone, with a back link.
-- **Directory**: "Abbots" at `--type-page` with "Edit order" at its right. One row per abbot, in the
-  person's order, padded 9 px by 15 px: the face at 26 px, then three lines.
-  - The first holds the name in `--text` weight 600, cut with an ellipsis, "1 ask" as a tag on
-    `--you-soft` with a `--you-line` edge and a `--you` dot when asks wait on the person, and today's
-    spend against its day cap, "$1.20 / $3.00", at the right in mono `--text-2`. Under 1024 px the
-    spend leaves the first line and stays in the third line's meter.
-  - The second is the summary of the newest `said` entry of its journal, its own words, on one line.
-    With none, "NAME has said nothing yet." in `--text-3`.
-  - The third says, in 12 px `--text-2`, its state when it is not asleep ("Paused", "Capped",
-    "Awake now", "Retired", or "desktop is silent"), then "next wake Tue 06:00" or "no trigger",
-    then "1 of 4 steps done" for its first project, and at the right a 56 px meter of today against
-    its day cap. The open row's own runner is not called silent twice.
+- **Directory**: "Abbots" at `--type-page` with "Edit order" at its right, then **For you** when
+  anything of an abbot waits on the person, then the abbots.
+  - **For you**: a 14 px head with its count, then one row per open ask and stopped task of each
+    abbot, from its `needs`. Stopped ones come first: a `blocked`, `failed` or `prompt` item, and the
+    ask of a breaker that paused it. Each group keeps the abbots' order, then the oldest first, so a
+    refresh moves no row. A row, padded 9 px by 15 px, holds an icon at 20 px, `circle-alert` in
+    `--danger-text` for a stopped one and `zap` in `--warn-text` for an ask. Beside it, "Tally asks",
+    "Warden paused itself", "Sexton's task failed", "Sexton's task stopped" or "Sexton's task waits
+    at its pane" in weight 600, its age at the right, and its words in 13 px `--text-2` on up to two
+    lines. An ask opens its abbot at `/abbots/ID?ask=N`, so the dock answers it; a stopped task
+    opens the task. While Edit order is on, the group goes.
+  - **Everyone**: the same head with the count and "in your order" at its right, shown only under
+    For you. Then one row per abbot, in the person's order, padded 9 px by 15 px: the face at 26 px,
+    then three lines.
+  - The first holds the name in `--text` weight 600, cut with an ellipsis, and beside it its state
+    in 13 px weight 600 when it is not asleep: "Awake" in `--ok-text`, "Paused" in
+    `--danger-text`, "Capped" or "desktop is silent" in `--warn-text`, "Retired" in `--text-2`. Its
+    asks and stopped tasks sit in For you, so they hide no state.
+  - The second is the summary of the newest `said` entry of its journal, its own words, in 13 px. It
+    wraps to two lines and ends with an ellipsis only after that. It keeps room for two lines, so new
+    words move no row. With none, "NAME has said nothing yet." in `--text-3`.
+  - The third says, in 12 px `--text-2`, "Next wake Tue 06:00" or "No trigger", which a paused or capped abbot leaves out as its page does, and at its right
+    today's spend against its day cap, "$1.20 of $3.00", and a 48 px meter of the same. From 80% of
+    its day the meter is `--tile-warn` and the words `--warn-text`, as in the head. Under 1024 px the
+    meter stays and the words go. Nothing on the line is cut at 390, 1280 or 1440 px. Its plan's
+    steps are the side column's. The open row's own runner is not called silent twice.
   - A refresh changes the words in place: no row moves under a finger or a pointer.
 - **Order**: the person's own, saved on the server for every device, so the Abbots page draws the same
   order on each. A new abbot joins at the end, in factory order.
@@ -2842,9 +2915,24 @@ the Desk's rows do. The page sits on `--surface`.
   request carries no token. A missing or unread avatar draws the name's pixel face from the set the
   rail uses, so one abbot keeps one face everywhere.
 - **Head**: the face, the name at `--type-page`, and the description in 15 px `--text-2`
-  beside it on a wide screen and under it on a phone. Under them one line of vitals in 14 px: the
-  state line, ", next wake Tue 06:00" unless it is paused or capped, a 96 px meter of today against
-  its day cap with "$2.46 of $3.00 today", and on a view-only machine where its runner posted from.
+  beside it on a wide screen and under it on a phone. Under them one line of vitals in 14 px, which
+  wraps on a phone: the state line, then "Next wake Tue 06:00, in 3 h 5 min" unless it is paused or
+  capped, then a 96 px meter of today against its day cap with "$2.46 of $3.00 today". From 80% the
+  meter is `--tile-warn` and the words, in `--warn-text`, add ", 82% of its day", or ", it spent its
+  day". On a view-only machine the line ends with where its runner posted from. The line stands in
+  for any tile: no other part of the page repeats the state, the next wake or the spend.
+- **Its asks**: one card under the vitals, at most 680 px wide on `--surface` with a
+  `--control-line` edge and `--radius-md`, for the ask the dock answers: the address's `?ask=N`,
+  else the oldest. It holds its face at 20 px, its name, "asks you, 5 min ago" and its task, then
+  the question in 17 px weight 600 cut at two lines, which opens the ask's page in full. The ask's
+  context text follows in 13 px `--text-2`, cut at two lines on a phone and one on a wide screen.
+  When more wait, "2 more asks: show the next" sits at the right of the first line and moves the
+  card and the dock to the next ask, after the last back to the first. So on a phone the ask is the
+  first thing under the name, and with three asks and a 600-character question the views, some of
+  the thread, the options and the message box stay on a 390 by 844 or a 1280 by 800 screen. The
+  thread does not repeat it, and the dock in Talk holds its options. The card shows in Talk on a
+  wide screen and in every view on a phone. On a short screen it goes, and the dock says
+  "Answering QUESTION" above the options in its place.
   While the person types on a short screen, under 600 px tall as a phone is above its keyboard, the
   head keeps only the face and the name.
 - **State line**: an 8 px dot, then the state in `--text-2`, with the time it started or ends:
@@ -2862,11 +2950,20 @@ the Desk's rows do. The page sits on `--surface`.
   failure is said in the live region while another view shows. It is a `radiogroup` with one tab
   stop, the checked option. The arrow keys move the choice and the focus, wrapping at the ends, and
   Home and End go to the first and last option.
-- **Beside the view**: from 1120 px a column of 215 to 300 px at the right sums up the other views:
-  **Plan** with the project, its segments, "1 of 4 steps done" and "Step 2, waiting: TITLE", or "No
-  project, so no plan."; **Wakes next** with the time and "See what it watches"; **Journal** with
-  the newest entry and "Open the journal, N entries". Each is left out beside its own view. Below
-  1120 px the column goes, and the view holds its facts in full, at most 680 px wide.
+- **Beside the view**: from 1120 px a column of 215 to 300 px at the right holds only what the
+  vitals line does not say: **Plan** with the project, its segments, "1 of 4 steps done" and "Step
+  2, waiting: TITLE", or "No project, so no plan."; then **Last 10 wakes** as wake bars and "See
+  what it watches". Each is left out beside its own view. Below 1120 px the column goes, and the
+  view holds its facts in full, at most 680 px wide.
+- **Wake bars**: one 8 px bar per wake of `wakes`, 3 px apart and 24 px tall at most, oldest on the
+  left. A bar is as tall as its cost against the dearest of them, from 30%, with a 2 px rounded top:
+  `--text-2` for a wake that acted or took a note, `--you` for one that asked, and a flat 3 px
+  `--text-3` stub for one that went back to sleep. Under the bars, the first and the last wake's
+  times at the two ends in 12 px `--text-2`, "Thu 07:00" and "07:20", and under them a count in
+  words in 14 px: "6 acted, 2 wrote a note, 2 went back to sleep." A wake still running counts as
+  "still running", and one with no verdict as "left no verdict". The bars are one `img` whose name
+  says the count, the two ends and the words. With no wake: "It has not woken yet." On a
+  view-only machine with no post, nothing.
 - **Watching**: headings at 20 px in `--text`.
   - **Wakes next**: the time at 32 px, "in 12 minutes" or "in 3 h 5 min" within a day, and the
     trigger that fires it with its rule, or the project whose daily wake it is. With none, "No wake
@@ -2876,7 +2973,7 @@ the Desk's rows do. The page sits on `--surface`.
     mono, a link to its journal when it has one, the source and its rule, and at the right its latest
     reading, "Woke at 13:58: TITLE" from its newest wake, when it has one. With none, "It owns no
     trigger yet. A message in Talk still wakes it."
-  - **Wake log**, "last N": its last 10 wakes, newest first: the time in mono, then the source's
+  - **Wake log**, "last N": the [wake bars](#abbot-panel) under its head, then its last 10 wakes, newest first: the time in mono, then the source's
     icon, what woke it in weight 600 and the source in `--text-3`, then its triage's sentence after
     its face and name, from the `triage` entry of the same wake. With no sentence, Priory says the
     outcome in `--text-3`: "It acted.", "It wrote a note.", "It went back to sleep." or "It asked
@@ -2897,6 +2994,8 @@ the Desk's rows do. The page sits on `--surface`.
   | No abbot | "No abbots yet." and how to add one, with no directory rows |
   | No project | Plan: "NAME has no project, so it keeps no plan." Beside the view: "No project, so no plan." |
   | No trigger | Watching: "It owns no trigger yet." The row: "no trigger" |
+  | No wake yet | Beside the view: "It has not woken yet." Watching: no bars, and the log says so |
+  | Nothing waits on the person | No For you and no Everyone head: the abbots alone |
   | Paused | The head's state line links the breaker's ask; the row says "Paused" |
   | Capped | "Capped until 06:00" in the head; the row says "Capped", its meter full |
   | Another machine, offline | The head's one warnline; the row says "desktop is silent" |
@@ -2927,7 +3026,7 @@ the Desk's rows do. The page sits on `--surface`.
   - "N more steps the plan leaves out", a plan in words as text, or "No plan yet. Its daily wake
     writes one." Then "Open its journal".
   - A note links its stopped items that are no ask to the Desk: "1 of its tasks has stopped. The Desk
-    holds it, with its acts." Its asks are the conversation's newest messages.
+    holds it, with its acts." Its asks sit in the head.
   - **Given out, no step** lists the tasks no issue holds, running first, then those ended in the
     last 24 hours, with "2 running" in `--text-3`: the state tile, the key in mono, "implement,
     running", the cost at the right, and the title. With no project it is **Given out**.
@@ -2936,19 +3035,18 @@ the Desk's rows do. The page sits on `--surface`.
   - An abbot with no project says "NAME has no project, so it keeps no plan. A [projects] table in
     its file gives it one."
 - **Conversation**: the [task's thread](#task-detail) and its dock. The notes its wakes wrote
-  with `note`, the `said` entries of its journal `abbot-ID`, the person's messages and its open
-  asks are entries on one rail, oldest first: "NAME, task N" and the time in `--text-3` over the
-  text. The abbot's entries take the hollow dot and draw as [Markdown](#markdown); a note whose
-  body is an object shows its `text` or `summary` field. An open ask takes the Yours mark, "NAME
-  asks", and its question, a link to its page. The abbot's words sit under its face and name, the
+  with `note`, the `said` entries of its journal `abbot-ID` and the person's messages are entries
+  on one rail, oldest first: "NAME, task N" and the time in `--text-3` over the text. Its open asks
+  sit in the head, as [Its asks](#abbot-panel) says, and not on the rail. The abbot's entries take
+  the hollow dot and draw as [Markdown](#markdown); a note whose
+  body is an object shows its `text` or `summary` field. The abbot's words sit under its face and name, the
   name in weight 600; Priory's own lines read as muted text. The person's entries take the Yours mark too, "You",
   and their text as typed on `--you-soft`, with autolinks. A message this page sent shows at once,
   marked "Sending", then "Sent, waiting for the factory to read it" until its `heard` entry
   arrives. A failed one has a `--danger-text` edge, "Not sent: WHY. Your text is kept.", and
-  Retry. Its stopped items that are no ask stay in Plan. The page opens at the ask the address
-  names, else, with two open asks or more, at the one the dock answers, as a task's page does;
-  else the newest entry sits over the dock, however few there are, and stays in view as the dock
-  or an entry grows, unless the person scrolled up.
+  Retry. Its stopped items that are no ask stay in Plan. The newest entry sits over the dock,
+  however few there are, and stays in view as the dock or an entry grows, unless the person
+  scrolled up.
 - **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
   or the one `?ask=ID` or `#ask-ID` names, with its options: a normal answer goes out on one tap,
   held 5 s by the server with Undo; an irreversible option outside the ask's `undoable`, a review
@@ -3246,7 +3344,7 @@ every duration is zero, so each change below happens in place.
   carries `aria-keyshortcuts` and a `kbd` "Ctrl Enter" (`⌘ Enter` on a Mac), hidden on a touch
   screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Plan usage `U` and Send what you wrote `Ctrl Enter`, Go to,
   This list, A runbook, A review, A task, Work, History and An open ask. One letter means one
   thing on every page that has it: `s` is Say, `l` is Later, `t` opens the task. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this

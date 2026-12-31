@@ -297,7 +297,12 @@ fn a_stack_whose_every_pull_request_is_green_posts_one_report_naming_the_one_to_
     setup.publish(&moved);
     setup.publish(&green(9, 901));
     setup.publish(&green(9, 902));
-    setup.until("inbox", |rows| rows.len() == 6);
+    // The daemon's own reads of the lower heads land between these rows at any time.
+    let read = |row: &Vec<String>| row[1] == "priory.pull_request.head_read";
+    setup.until("inbox", |rows| {
+        rows.iter().filter(|row| !read(row)).count() == 6
+            && rows.iter().any(|row| read(row) && row[2] == "owner/repo#8")
+    });
     stays_asleep_after(&setup, 1);
     assert_eq!(reports(), Vec::<serde_json::Value>::new());
 

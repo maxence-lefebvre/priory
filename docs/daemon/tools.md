@@ -165,10 +165,13 @@ them the check guards against mistakes and is no wall. `priory` makes the same c
 a verb only a person runs, such as `pause` or `autopilot on`, which write the state file directly.
 
 An answer's command in the task's worktree acts as the person only when its program is a bare
-`priory` that the daemon's own `PATH` finds outside the worktree, and its verb is one only a person
-runs, such as `cancel`, other than `upgrade`, `eval` and `bench`, which read a file they name. It
-then acts on Priory's own state as the person approved. Any other command there can run a file
-the agent may change after the person read the words, so its call is refused, and the refusal
+`priory` that the daemon's own `PATH` finds outside the worktree, and its verb is one of the
+person's verbs that act on Priory's own state and read or start no file the caller names, such as
+`cancel`, `hold` or `say`. None of its arguments may name a path that exists, seen from the
+worktree, so it uses the daemon's own factory folder. A verb that reads a folder, a file or a
+program, and a verb added later, loses the person's rights until it is listed. Such a command then
+acts on Priory's own state as the person approved. Any other command there can run a file the agent
+may change after the person read the words, so its call is refused, and the refusal
 says to give the command a target that
 [`[asks.targets]`](../reference/factory.md#asks) names. A command in such a folder, a delivery, the
 `attach` command and a code step in the factory folder run what the factory's author wrote, and act

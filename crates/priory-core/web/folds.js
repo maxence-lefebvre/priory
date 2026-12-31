@@ -1,6 +1,7 @@
 // The Desk's folds (docs/design/desk-alerts.md, slices 18 to 20): asks at one human step as one
 // group row, what a cause holds under one row, what the lead can take, and what was answered for the
 // person while away. No drawing, no IO.
+import { windowWord } from "./usage.js";
 import { cardKey } from "./desk.js";
 
 const upper = (/** @type {string} */ text) => `${text[0]?.toUpperCase() ?? ""}${text.slice(1)}`;
@@ -66,13 +67,15 @@ export function causesOf(desk, clock) {
       clears: pause.until ? `The pause ends at ${clock(pause.until)}.` : "It clears with `priory unpause`." });
   }
   for (const cap of desk?.spend_caps ?? []) {
-    const usage = cap.cap.startsWith("usage.");
-    held.push({ id: `cap:${cap.cap}`, icon: usage ? "trending-up" : "hourglass", title: upper(String(cap.line).split(";")[0]), line: spoken(cap.line), since: null, folded: cap.folded ?? [], clears: capClears(cap.cap) });
+    // A usage cap's reading, ceiling and reset are the plan usage meters' to say, once.
+    const usage = cap.cap.startsWith("usage.") ? windowWord(cap.cap.slice(6)) : null;
+    held.push({ id: `cap:${cap.cap}`, icon: usage ? "gauge" : "hourglass", title: usage ? `New runs wait at the ${usage} cap` : upper(String(cap.line).split(";")[0]),
+      line: usage ? `Plan usage shows the ${usage} window's reading, its cap, its pace and when it resets.` : spoken(cap.line), usage: Boolean(usage), since: null, folded: cap.folded ?? [], clears: capClears(cap.cap) });
   }
   if (desk?.log) held.push({ id: "log", icon: "unplug", title: "This runner cannot reach its log", line: spoken(desk.log.line), since: desk.log.since ?? null, folded: desk.log.folded ?? [], clears: "It clears once the log answers again." });
   const holding = held.map((cause) => ({ ...cause, kind: "cause", priority: "caution", cleared: null }));
   const cleared = (desk?.returned ?? []).filter((entry) => !holding.some((cause) => cause.id === entry.cause)).map((entry) => ({
-    kind: "cause", id: entry.cause, priority: "caution", icon: "rotate-ccw", title: `Cleared: ${spoken(String(entry.line).split(";")[0]).replace(/\.$/, "")}`, line: spoken(entry.line), since: entry.at, folded: [], clears: null, cleared: { at: entry.at, items: entry.items ?? [] },
+    kind: "cause", id: entry.cause, priority: "caution", icon: "rotate-ccw", title: entry.cause.startsWith("cap:usage.") ? `Cleared: the ${windowWord(entry.cause.slice(10))} cap` : `Cleared: ${spoken(String(entry.line).split(";")[0]).replace(/\.$/, "")}`, line: spoken(entry.line), since: entry.at, folded: [], clears: null, cleared: { at: entry.at, items: entry.items ?? [] },
   }));
   return [...holding, ...cleared];
 }
