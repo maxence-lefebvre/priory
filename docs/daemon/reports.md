@@ -13,7 +13,7 @@ comments on them, as [runners.md](runners.md#every-runners-reports) explains.
 ## Write a report
 
 An agent step calls the `report` tool
-([tools.md](../reference/tools.md#reportdate-since-greeting-sections-links)). A code step or a script
+([tools.md](../reference/tools.md#reportdate-since-greeting-headline-line-sections-links)). A code step or a script
 runs `priory report put TASK FILE`, or `-` for stdin. `docs/schemas/report.json` is the JSON Schema
 of the shape. A short example:
 
@@ -52,7 +52,17 @@ Priory checks the shape first and refuses a bad one with the reason, storing not
 - a pick that keeps a choice its new options drop;
 - a pick with no options, or whose `recommended`, `requests` or `asks` key is not one of its
   options, or an option that both requests a task and acts on an ask;
-- a row whose `comments` is not empty: Priory fills it with the row's threads.
+- a row whose `comments` is not empty: Priory fills it with the row's threads;
+- a block that breaks a rule of [Blocks](#blocks), or a `headline` over 120 characters or a `line`
+  over 280.
+
+A report may carry a `headline`, its title in the list of reports, and a `line` that sums it up.
+`priory report list` and `GET /api/reports` return both, with the `greeting` as the headline of a
+report that has none. The list reads them from a title that each write keeps beside the report's
+head, and the upgrade to this release fills it for every report the file already holds. Another
+runner's report carries both in its post, even when its sections are cut. A post from a runner on
+a release before headlines has neither, so the list shows its greeting as its headline and a null
+line.
 
 Each write replaces the task's report and raises its revision by one. A write keeps the choice
 already made on each pick, by pick id, whatever `chosen` it carries, and keeps its `applied` when
@@ -92,6 +102,115 @@ no series. A report that a release before this one writes first has no writer an
 `priory report list --series SERIES` and `--abbot ABBOT`, or `GET /api/reports?series=&abbot=`,
 keep the reports of one series or one abbot. Each pick and each comment verb raises the report's
 revision, so the list's `revision` moves with its counts on every machine that shows the report.
+
+## Read one report of a series
+
+`priory report show --series SERIES` prints the newest report of the series, by `date` and then by
+when it was written, on any runner. With `--date YYYY-MM-DD`, it prints the report of that date.
+When a date has several reports, such as after a run written again by hand, it prints the last one
+written, and its `on_date` says how many there are. When the date has none, the command exits 1
+and names the nearest dates of the series before and after it, such as `the nearest are 2026-11-16
+before and none after`. [Comparing a report with last week's](../comparing-a-report-with-last-week.md)
+shows an agent that reads the same weekday of last week.
+
+## Runs that wrote no report
+
+With a series, `priory report list --json` and `GET /api/reports?series=` also carry `missing`:
+the runs of the series that wrote no report, newest date first. It is a key of its own beside
+`reports`, so a reader of `reports` sees the same list as before. A list without a series has no
+`missing`. Each run has its `date`, its `task` when it has one, its `runner` for another runner's
+task, and its `reason`.
+
+Priory finds these runs in what it already records, and never infers a run from a schedule's
+settings:
+
+- **A task of this machine** of the series that ended `failed` (`failed: <reason>`), `dropped`
+  (`dropped: <reason>`), or `done` with no report (`no report`). Its date is its request's `due`
+  day, in the trigger's zone, else the first date of its key, else the day it was created, in
+  UTC. A task still running is never missing.
+- **A schedule firing that started no task**, from its `schedule.fired` entry in the inbox and the
+  request routed after it: `late`, `skipped: <reason>`, `dropped` by the intake model or a person,
+  `retired`, `ignored`, or `dropped by its pre script: <reason>`. A firing coalesced into a task,
+  or whose `pre` script still runs, is not missing. Its date is the request's `due` day, else the
+  slot's day in UTC.
+- **Another runner's task** of the series, from its claim and the outcome its `ended` hold carried
+  ([runners.md](runners.md#holds-and-leases)): `failed`, `dropped by its workflow`, `dropped by a
+  person`, or `done` with no report from that runner. A task given to another runner is not
+  missing. Its `task` is `<runner>:<key>`.
+
+The inbox keeps every `schedule.fired` entry and task request, so firings are known back to the
+first message this state database read. A day on which the schedule does not fire has no entry,
+so it is never missing.
+
+These runs are not covered:
+
+- A slot the intake never published. After the intake was down, only the latest missed slot fires,
+  and an intake that skips a `late` firing only logs it.
+- A schedule trigger with a fixed `key`: every firing names one task, whose report each write
+  replaces. Its firings' requests carry that key as their subject, which the list does not read.
+- Another runner's run that sent no `ended` hold, such as one on a release before outcomes, or a
+  firing that only that runner's intake skipped.
+- A report whose `date` its writer set to another day than its run's: the list compares no dates.
+
+## Blocks
+
+A section holds rows, or one block named by its `kind`: `stats`, `chart`, `table` or `prose`. A
+section without a `kind` holds rows, so every report written before blocks reads the same.
+
+```json
+{ "id": "ci", "title": "CI time", "kind": "chart",
+  "chart": { "form": "bars", "labels": ["Mon", "Tue"], "values": [12, 9], "previous": [10, 11],
+             "unit": "min", "note": "Median run of the main branch" } }
+```
+
+| Kind | Field | Holds | Limit |
+| ---- | ----- | ----- | ----- |
+| `stats` | `stats` | numbers, each `{label, value, previous?, unit?, better?}` | 1 to 8 numbers |
+| `chart` | `chart` | `{form, labels, values, previous?, unit?, note?}`, `form` `bars` or `line` | 1 to 60 points |
+| `table` | `table` | `{columns: [{title, align?}], cells: [[text]]}` | 1 to 12 columns, 2,000 cells of 500 characters |
+| `prose` | `text` | Markdown | 20,000 characters |
+
+A block holds at most 20,000 characters of text in all: its labels, units, note, column titles,
+cells or prose together. A label or a column title holds at most 80 characters, a chart's label
+40, a unit 16 and a note 280. `previous` holds the last report's values, or null when there is none. `better` is `up` or
+`down` when a rise or a fall of the number is good, and null when neither is. `align` is `left`,
+`right` or `center`, and `left` when unset.
+
+Each limit stands for a reason. Eight numbers still read at a glance. Sixty bars of at least 4 px
+fit a 390 px phone. Twelve columns are what a phone shows before a table scrolls sideways. The
+20,000 characters of text keep a block, with its stand-in rows, small enough to post whole to
+another runner, which takes a report of up to 512 KB
+([runners.md](runners.md#every-runners-reports)). The largest block of each kind, its text in
+characters that JSON escapes in six bytes, stores in at most 238 KB with its stand-ins and a
+headline and line at their limits: 243,199 bytes, for a prose block. A report of several large
+blocks can still pass 512 KB, and another runner then shows it without its sections, as any report
+that size. A longer text belongs in a link.
+
+Priory refuses, naming the section:
+
+- a `kind` it does not know;
+- a block over its limit;
+- a value that is not a finite number, and a `values` or `previous` list whose length is not the
+  number of `labels`;
+- a table row whose number of cells is not the number of columns;
+- a block field in a section of another kind, or in one without a `kind`;
+- a block section with a row of its own, one that holds more than `text`.
+
+Values are numbers and cells are text, never a picture or markup. Prose is Markdown that an agent
+wrote, so a web view draws it as untrusted agent text ([markdown.md](markdown.md)).
+
+### Older readers
+
+Priory fills a block section's `rows` with rows that stand in for it: a row per number or chart
+point, such as `Open PRs: 41 (was 35)`, and one row with the prose. A table stands in as its
+titles' row, then its first 20 rows, each with its cells joined by ` · `, then `N more rows`.
+Each write drops the rows of a block section that hold only `text` and fills them again, so a
+report read back with `priory report show --json` and written again, without the fields the read
+adds ([serve.md](../reference/serve.md#report)), stores the same rows. A web view that knows blocks draws the block and leaves those rows out. An older
+web view, and an older runner that mirrors the report, read only `rows`, so they show the stand-ins
+and the rest of the report as before. The stand-ins have no `id`, so they take no pick and no
+comment. `priory report show` prints a block as text: each number or point on a line, a table in
+aligned columns, and prose line by line.
 
 ## Pick an option
 

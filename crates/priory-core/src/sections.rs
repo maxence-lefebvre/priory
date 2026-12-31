@@ -7,10 +7,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub mod blocks;
 mod heads;
+mod missing;
 pub mod remote;
 
-pub use heads::Filter;
+pub use heads::{Dated, Filter};
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
 /// kept, with a revision that each write and each pick raises.
@@ -23,6 +25,12 @@ pub struct Report {
     pub since: String,
     /// The line the report opens with.
     pub greeting: String,
+    /// The report's title in a list, of at most 120 characters. The list falls back to `greeting`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headline: Option<String>,
+    /// One line that sums the report up, of at most 280 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
     /// The sections, in the order a front end draws them.
     pub sections: Vec<Section>,
     /// Up to 10 links to what the report's agent made for a person to read, drawn under the
@@ -40,7 +48,24 @@ pub struct Section {
     /// The number a front end shows beside the title, when it is not the number of rows.
     #[serde(default)]
     pub count: Option<u64>,
+    /// What the section holds in place of rows. Without one it holds rows. With one, `rows` is
+    /// empty in a write, and Priory fills it with rows that stand in for the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<blocks::Kind>,
+    #[serde(default)]
     pub rows: Vec<Row>,
+    /// A stats section's numbers, at most 8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<Vec<blocks::Stat>>,
+    /// A chart section's bars or line, at most 60 points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart: Option<blocks::Chart>,
+    /// A table section's columns and cells: at most 12 columns and 2,000 cells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<blocks::Table>,
+    /// A prose section's Markdown, at most 20,000 characters, untrusted like all agent text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -70,6 +95,38 @@ pub struct Row {
     #[serde(default)]
     #[schemars(length(max = 0))]
     pub comments: Vec<Value>,
+}
+
+impl Row {
+    /// Whether the row holds only `text`, as the rows that stand in for a block do.
+    fn stands_in(&self) -> bool {
+        let others = [
+            &self.id,
+            &self.key,
+            &self.meta,
+            &self.state,
+            &self.owner,
+            &self.time,
+        ];
+        others.iter().all(|other| other.is_none())
+            && self.pick.is_none()
+            && self.comments.is_empty()
+    }
+
+    /// A row with only `text`, as one that stands in for a block.
+    fn stand_in(text: String) -> Row {
+        Row {
+            id: None,
+            key: None,
+            text,
+            meta: None,
+            state: None,
+            owner: None,
+            time: None,
+            pick: None,
+            comments: Vec::new(),
+        }
+    }
 }
 
 /// A choice a person makes with `priory report pick`.
@@ -132,11 +189,18 @@ fn check(report: &Report) -> Result<(), String> {
         .since
         .parse::<jiff::Timestamp>()
         .map_err(|error| format!("since {:?}: {error}", report.since))?;
+    if let Some(headline) = &report.headline {
+        blocks::most("headline", headline, 120)?;
+    }
+    if let Some(line) = &report.line {
+        blocks::most("line", line, 280)?;
+    }
     let (mut sections, mut picks) = (HashSet::new(), HashSet::new());
     for section in &report.sections {
         if !sections.insert(&section.id) {
             return Err(format!("two sections have the id {:?}", section.id));
         }
+        blocks::check(section)?;
         for row in &section.rows {
             if !row.comments.is_empty() {
                 return Err(format!(
@@ -255,6 +319,11 @@ pub fn put(
             ));
         }
     }
+    for section in &mut report.sections {
+        if section.kind.is_some() {
+            section.rows = blocks::stand_ins(section);
+        }
+    }
     let text = serde_json::to_string(&report).expect("a report serializes");
     let revision: i64 = tx
         .query_row(
@@ -335,10 +404,43 @@ pub(crate) fn show_local(db: &Connection, task: Option<i64>) -> rusqlite::Result
 }
 
 /// Every task's report on any runner that `filter` keeps, newest first in the order `show` picks
-/// the latest: its task, date, greeting, when it was written, its writer, series and counts.
+/// the latest: its task, date, greeting, headline and line, when it was written, its writer,
+/// series and counts.
 /// Another runner's report has the task `<runner>:<number>`, and its `runner` and `key`.
 pub fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     heads::list(db, filter)
+}
+
+/// The list as `priory report list` and `/api/reports` serve it: `reports`, and with a series,
+/// `missing`, the runs of the series that wrote no report.
+pub fn listed(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
+    let reports = list(db, filter)?;
+    Ok(match &filter.series {
+        Some(series) => serde_json::json!({
+            "reports": reports,
+            "missing": missing::missing(db, series)?,
+        }),
+        None => reports,
+    })
+}
+
+/// The report of `series` dated `date`, or its newest with none, as `show` serves it, with
+/// `on_date`, how many reports of the series share its date. Else why there is none.
+pub fn show_dated(
+    db: &Connection,
+    series: &str,
+    date: Option<&str>,
+) -> rusqlite::Result<Result<Value, Dated>> {
+    let (task, on_date) = match heads::dated(db, series, date)? {
+        Dated::Found { task, on_date } => (task, on_date),
+        other => return Ok(Err(other)),
+    };
+    Ok(show(db, Some(&task))?
+        .map(|mut report| {
+            report["on_date"] = on_date.into();
+            report
+        })
+        .ok_or(Dated::Empty))
 }
 
 /// `report` with each row's `comments` filled with its threads, oldest first.

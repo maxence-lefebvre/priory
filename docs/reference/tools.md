@@ -1125,9 +1125,11 @@ its next tool call. The tool refuses a task without a live run that holds a gran
 task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
 <id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
-## `report(date, since, greeting, sections, links?)`
+## `report(date, since, greeting, headline?, line?, sections, links?)`
 
-`report` stores the task's report: ordered sections of rows, some with a pick. It replaces the
+`report` stores the task's report: ordered sections of rows, some with a pick, or of blocks:
+numbers, a chart, a table or prose ([Blocks](../daemon/reports.md#blocks)). `headline` titles it in
+the list of reports and `line` sums it up. It replaces the
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
 [reports.md](../daemon/reports.md). `links` lists up to 10 links, which the report page draws under

@@ -35,7 +35,7 @@ fn a_crash_after_its_repair_leaves_the_task_failed_until_a_revive() {
     setup.hold("crash");
     setup.publish(&requested(42));
 
-    setup.start();
+    setup.start_probing();
 
     let tasks = setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[4] == "failed")
@@ -53,6 +53,7 @@ fn a_crash_after_its_repair_leaves_the_task_failed_until_a_revive() {
         repairs(&setup),
         [["the harness crashed", "restart", "ready"].map(str::to_owned)]
     );
+    setup.assert_blocks_commit_with_their_repairs();
     setup.gone("priory-1");
     setup.release("crash");
 
