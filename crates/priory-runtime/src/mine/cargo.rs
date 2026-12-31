@@ -22,11 +22,15 @@ pub struct Run {
 
 /// Reads `cargo test` output, its stdout and stderr together.
 pub fn read(output: &str) -> Run {
-    // Only a compiler diagnostic says that the code does not build: a linker or a compiler that
-    // the machine killed says "could not compile" too.
-    let diagnostic = output.lines().any(|line| {
+    // Only a compiler error says that the code does not build: a linker or a compiler that the
+    // machine killed says "could not compile" too. A warning's span is no error.
+    let lines: Vec<&str> = output.lines().collect();
+    let diagnostic = lines.iter().enumerate().any(|(at, line)| {
         line.starts_with("error[E")
-            || line.trim_start().starts_with("--> ") && line.contains(".rs:")
+            || line.starts_with("error:")
+                && lines.get(at + 1).is_some_and(|next| {
+                    next.trim_start().starts_with("--> ") && next.contains(".rs:")
+                })
     });
     let could_not = output
         .lines()
@@ -170,6 +174,23 @@ mod tests {
             "{killed:?} {unexplained:?}"
         );
         assert!(!code.fault && !code.compiled, "{code:?}");
+    }
+
+    #[test]
+    fn a_warning_is_no_compile_error() {
+        let warned = "warning: unused variable: `x`\n --> src/lib.rs:2:9\n  |\n2 |     let x = 1;\n  |         ^\n\nwarning: `tiny` (lib) generated 1 warning\n";
+        let passed = read(&format!("{warned}running 1 test\ntest a ... ok\n"));
+        let killed = read(&format!(
+            "{warned}error: linking with `cc` failed: exit status: 1\n  = note: collect2: fatal error: ld terminated with signal 9 [Killed]\n\nerror: could not compile `tiny` (test \"a\") due to 1 previous error\n"
+        ));
+        let syntax = read(
+            "error: expected one of `!` or `::`, found `x`\n --> tests/a.rs:1:5\n  |\n\nerror: could not compile `tiny` (test \"a\") due to 1 previous error\n",
+        );
+
+        assert!(passed.compiled && !passed.fault, "{passed:?}");
+        assert_eq!(passed.refuses(&["a".to_owned()]), None);
+        assert!(killed.fault, "{killed:?}");
+        assert!(!syntax.compiled && !syntax.fault, "{syntax:?}");
     }
 
     #[test]
