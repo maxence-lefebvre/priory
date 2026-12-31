@@ -86,6 +86,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `POST /api/push/unsubscribe` | 401 | 401 | 400 |
 | `POST /api/quiet` | 401 | 401 | 400 |
 | `POST /api/reports/comment` | 401 | 401 | 400 |
+| `POST /api/reports/comments` | 401 | 401 | 400 |
 | `POST /api/reports/pick` | 401 | 401 | 400 |
 | `POST /api/reports/reopen` | 401 | 401 | 400 |
 | `POST /api/reports/reply` | 401 | 401 | 400 |
