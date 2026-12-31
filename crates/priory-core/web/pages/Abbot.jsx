@@ -3,7 +3,7 @@
 // Plan how far its plan has come. A wide screen keeps the directory beside the open abbot, and a
 // summary of the other views beside the one picked. A phone shows one at a time.
 import { BackTop, PageTop } from "../components/PhonePage.jsx";
-import { memo, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -136,6 +136,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   const onBlur = (event) => event.target.id === "abbot-say" && setTyping(false);
   const failures = thread.messages.filter((message) => message.mine && message.state === "failed").length;
   useNotSent(failures, view !== "talk" && panel?.name);
+  const box = useOpenedTop(`${hash}?${query.get("journal") ?? ""}`, hash === "#watching" || hash === "#journal");
   const top = compact ? <BackTop href="/abbots" label="Abbots" /> : null;
   if (!panel) {
     return (
@@ -147,7 +148,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   }
   const views = failures ? VIEWS.map(([name, text, icon]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text, icon]) : VIEWS;
   const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} headed={asking} />
-    : <div className="scroll aview" key={view}>{view === "plan" ? <Plan panel={panel} /> : <Watching panel={panel} journal={journal} hash={hash} query={query} />}</div>;
+    : <div className="scroll aview" key={view} ref={box}>{view === "plan" ? <Plan panel={panel} /> : <Watching panel={panel} journal={journal} hash={hash} query={query} />}</div>;
   return (
     <div className={`abbot v-${view}`} onFocus={onFocus} onBlur={onBlur}>
       {top}
@@ -160,6 +161,22 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
     </div>
   );
 });
+
+// A link, Back or the journal menu that moves between Watching and a journal shows the top of what
+// it opened and gives its heading the focus. A pick in the views keeps the focus on the views.
+function useOpenedTop(opened, top) {
+  const box = useRef(null);
+  const was = useRef(opened);
+  useLayoutEffect(() => {
+    if (was.current === opened) return;
+    was.current = opened;
+    if (!top || !box.current || document.activeElement?.closest(".aviews")) return;
+    // A phone scrolls the whole page, a wide screen only the view.
+    for (const at of [box.current, box.current.closest(".abbot")]) at.scrollTop = 0;
+    box.current.querySelector("h2")?.focus({ preventScroll: true });
+  }, [opened, top]);
+  return box;
+}
 
 // The face, the name and its purpose, then one line of its state, next wake and today's spend
 // against its day cap, then the ask the dock answers, first on a phone. `folded` keeps only the face and the name.

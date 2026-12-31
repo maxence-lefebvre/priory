@@ -1437,7 +1437,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .jentry .tag.mono { font: 400 12px/16px var(--font-mono); border-color: var(--line); }
 .jentry .meta a { color: var(--text-2); }
 .jsum { font: 400 15px/20px var(--font-ui); overflow-wrap: anywhere; }
-.jbody { padding: 8px 10px; border-radius: var(--radius-md); background: var(--raised); font: 400 12px/16px var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; }
+.jbody { padding: 8px 10px; border-radius: var(--radius-md); background: var(--raised); font: 400 12px/16px var(--font-mono); color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .jbody.clip { max-height: 64px; overflow: hidden; }
 .jentry .ghost { align-self: flex-start; min-height: 44px; padding: 0; font-size: 13px; }
 .jentry.fresh { animation: jfresh var(--dur-wash) var(--ease-out); }
@@ -1706,8 +1706,14 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .abbot .empty { padding-inline: 0; }
 .abbot .rows > .row:last-child { border-bottom: 1px solid var(--line); }
 .abbot .row { padding-inline: 0; }
+.abbot :is(.jabout, .jmenus, .jentry) { padding-inline: 0; }
 .alatest { margin: 0; font: 400 14px var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
 .alatest a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; font-weight: 600; color: var(--action-text); }
+/* The journal's newest entry: its age on a line of its own, then 3 lines of its text, which open it whole. */
+.ajnewest { display: flex; flex-direction: column; gap: 2px; margin: 0; font: 400 14px/20px var(--font-ui); color: var(--text-2); }
+.ajnewest time { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.ajnewest a { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ajnewest a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .abrief { margin: 6px 0 8px; font: 400 14px/1.6 var(--font-ui); }
 .aback { margin: 14px 0 0; } .aback a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--action-text); font-weight: 600; }
 /* Watching: the next wake large, each watch with its rule and latest reading, the wake log. */
