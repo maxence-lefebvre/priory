@@ -38,6 +38,12 @@ pub(super) enum Step {
         task: u8,
         pull: u8,
     },
+    /// The agent of task `task` commits on the branch of pull request `pull` in its worktree and
+    /// does not push it, or its push fails.
+    Unpushed {
+        task: u8,
+        pull: u8,
+    },
     /// A person pushes a new head to pull request `pull` of task `task`. No event says so.
     Push {
         task: u8,
@@ -100,6 +106,9 @@ pub(super) enum Step {
     HeadRead {
         fails: bool,
     },
+    /// The oldest head read the daemon started ends a moment before GitHub moved the head: it names
+    /// the head before the pull request's newest one.
+    LateRead,
     /// A person answers open ask `ask` with its option `option`, at its revision or one before.
     Answer {
         ask: u8,
@@ -203,6 +212,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
             .prop_map(|(task, failed, stack)| Step::Result { task, failed, stack }),
         2 => task().prop_map(|task| Step::Ask { task }),
         1 => (task(), pull()).prop_map(|(task, pull)| Step::Unread { task, pull }),
+        1 => (task(), pull()).prop_map(|(task, pull)| Step::Unpushed { task, pull }),
         2 => task().prop_map(|task| Step::AskOn { task }),
         1 => (task(), 0..3u8).prop_map(|(task, error)| Step::ApiError { task, error }),
         2 => (task(), pull()).prop_map(|(task, pull)| Step::Push { task, pull }),
@@ -221,6 +231,7 @@ pub(super) fn step() -> impl Strategy<Value = Step> {
         4 => prop::sample::select(vec![2u32, 6, 11, 95, 400, 3_700, 3_700])
             .prop_map(|seconds| Step::Elapse { seconds }),
         2 => any::<bool>().prop_map(|fails| Step::HeadRead { fails }),
+        1 => Just(Step::LateRead),
         6 => (0..3u8, option(), prop::bool::weighted(0.15))
             .prop_map(|(ask, option, stale)| Step::Answer { ask, option, stale }),
         3 => (0..3u8, option(), 1..=10u8)

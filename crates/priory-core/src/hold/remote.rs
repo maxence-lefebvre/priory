@@ -4,7 +4,8 @@
 use super::Condition;
 use serde_json::{Value, json};
 
-/// The reason and conditions `spec` names, a person's when it names none it knows.
+/// The reason and conditions `spec` names, a person's when it names none it knows. A person's
+/// condition with a deploy hold's facts is that deploy hold.
 pub(super) fn conditions(spec: &Value) -> (String, Vec<Condition>) {
     let text = |value: &Value, field: &str| value[field].as_str().map(str::to_owned);
     let reason = text(spec, "reason").unwrap_or_else(|| "given held".to_owned());
@@ -19,7 +20,15 @@ pub(super) fn conditions(spec: &Value) -> (String, Vec<Condition>) {
                 ..Condition::default()
             };
             match kind.as_str() {
-                "person" => {}
+                "person" => {
+                    // A deploy condition goes as a person's, so a build that knows none holds it.
+                    if let Some(facts) = crate::deployed::Facts::read(&condition["deploy"]) {
+                        read.kind = "deploy".to_owned();
+                        read.resource = Some(facts.spec.resource());
+                        read.until = facts.until.clone();
+                        read.facts = Some(facts);
+                    }
+                }
                 "time" => read.until = Some(text(condition, "until")?),
                 "task" => read.resource = Some(text(condition, "key")?),
                 "merge" => {
@@ -61,7 +70,7 @@ pub(crate) fn show(task: &mut Value, spec: Option<&str>) {
     task["conditions"] = conditions
         .iter()
         .map(|condition| {
-            json!({ "kind": condition.kind, "until": condition.until, "task": null,
+            json!({ "id": null, "kind": condition.kind, "until": condition.until, "task": null,
                 "resource": condition.resource, "met": null, "met_as": null })
         })
         .collect();
@@ -100,7 +109,7 @@ mod tests {
         assert_eq!(task["conditions"].as_array().unwrap().len(), 6);
         assert_eq!(
             task["conditions"][1],
-            json!({ "kind": "task", "until": null, "task": null, "resource": "github:o/r#2",
+            json!({ "id": null, "kind": "task", "until": null, "task": null, "resource": "github:o/r#2",
                 "met": null, "met_as": null })
         );
     }
@@ -113,6 +122,54 @@ mod tests {
         );
         assert_eq!(task["reason"], "held: later, until a person releases it");
         assert_eq!(task["conditions"][0]["kind"], "person");
+    }
+
+    fn deploy(facts: Value) -> Value {
+        json!({ "reason": "later", "conditions": [{ "kind": "person", "deploy": facts }] })
+    }
+
+    #[test]
+    fn a_deploy_condition_with_wrong_facts_reads_as_a_persons_hold() {
+        for facts in [
+            json!(null),
+            json!("acme/shop"),
+            json!({ "repo": "acme/shop", "environment": "production" }),
+        ] {
+            let task = shown("held", deploy(facts));
+            assert_eq!(task["reason"], "held: later, until a person releases it");
+            assert_eq!(task["conditions"][0]["kind"], "person");
+        }
+    }
+
+    #[test]
+    fn another_runners_deploy_hold_is_the_worlds_turn_and_a_persons_hold_is_yours() {
+        let db = crate::state::memory();
+        let facts = json!({ "repo": "acme/shop", "environment": "production",
+            "pull_request": null, "sha": "18e5f79", "then": 60, "give_up_days": 14,
+            "give_up": "2026-12-30T00:00:00.000Z", "deployed": null, "until": null,
+            "rolled_back": null, "unreadable": null, "unknown": false });
+        let alive = jiff::Timestamp::now().to_string();
+        let mut rows: Vec<Value> = [deploy(facts), deploy(json!(null))]
+            .into_iter()
+            .map(|spec| {
+                let mut row = json!({ "id": null, "runner": "desktop", "key": "cli:9",
+                    "state": "held", "last_seen": alive });
+                show(&mut row, Some(&spec.to_string()));
+                row
+            })
+            .collect();
+        db.execute(
+            "INSERT INTO leases (runner, alive) VALUES ('desktop', ?1)",
+            [jiff::Timestamp::now().as_second()],
+        )
+        .unwrap();
+        crate::turn::attach(&db, &mut rows, "id", None).unwrap();
+        assert_eq!(rows[0]["turn"]["party"], "world", "{}", rows[0]);
+        assert_eq!(
+            rows[0]["turn"]["why"],
+            "held: later, waits for acme/shop 18e5f79 in production, then 1 h on desktop"
+        );
+        assert_eq!(rows[1]["turn"]["party"], "you", "{}", rows[1]);
     }
 
     #[test]

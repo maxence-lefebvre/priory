@@ -16,6 +16,7 @@ id = "approve"
 decides = "human"
 effect = "none"
 options = ["approved", "rejected"]
+rationale = "Its answer publishes the work, so a person reads it first"
 approves = ["publish"]
 next = { approved = "publish", rejected = "stop" }
 

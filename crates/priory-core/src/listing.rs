@@ -43,11 +43,21 @@ pub(crate) fn task_page(task: i64) -> String {
 /// `stop` or a step it no longer has: one lookup of the primary key inside the row's query.
 const STAGE: &str = "(SELECT stage FROM step_stages
   WHERE step_stages.workflow = tasks.workflow AND step_stages.step = tasks.step) AS stage";
-/// The conditions of a task's open hold as a JSON array, null when it has none.
-const CONDITIONS: &str = "(SELECT json_group_array(json_object('kind', kind, 'until', until,
-     'task', target, 'resource', resource, 'met', met, 'met_as', met_as))
+/// The conditions of a task's open hold as a JSON array, null when it has none. A deploy hold's
+/// kind is `deploy`, though its row says `time`.
+const CONDITIONS: &str = concat!(
+    "(SELECT json_group_array(json_object('id', id, 'kind', ",
+    crate::deployed::deploy_kind!(),
+    ", 'until', until, 'task', target, 'resource', resource, 'met', met, 'met_as', met_as))
    FROM (SELECT * FROM holds WHERE holds.task = tasks.id AND holds.released IS NULL ORDER BY id)
-   HAVING count(*) > 0) AS conditions";
+     AS holds
+   HAVING count(*) > 0) AS conditions"
+);
+/// An asleep task's open waits as a JSON array, null when it has none or is not asleep.
+const WAITS: &str = "CASE WHEN state = 'asleep' THEN (SELECT json_group_array(json_object('id', id,
+     'kind', kind, 'resource', resource, 'until', until, 'task', target))
+   FROM (SELECT * FROM waits WHERE waits.task = tasks.id AND fired IS NULL AND withdrawn IS NULL
+     ORDER BY id) HAVING count(*) > 0) END AS waits";
 
 /// The first line of the text column `$text`, without a leading Markdown heading mark, `# ` to
 /// `###### `, so that a title never shows one.

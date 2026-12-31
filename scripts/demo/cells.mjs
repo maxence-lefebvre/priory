@@ -55,7 +55,7 @@ export const ROWS = (key = LONG_KEY) => `(() => {
 export async function opensOnClick(evaluate, until, list) {
   const href = await evaluate(`(() => {
     const row = document.querySelector(${JSON.stringify(`${list} [data-href]`)});
-    const text = row && [...row.querySelectorAll("*")].find((part) => !part.closest("a, button, details") && !part.children.length && part.textContent.trim());
+    const text = row && [...row.querySelectorAll("*")].find((part) => !row.contains(part.closest("a, button, details")) && !part.children.length && part.textContent.trim());
     text?.click();
     return text ? row.dataset.href : null;
   })()`);

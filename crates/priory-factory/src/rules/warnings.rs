@@ -69,6 +69,7 @@ fn early_warnings(factory: &Factory) -> Vec<Problem> {
 /// The warnings with no code that print after the keep-busy ones.
 fn late_warnings(factory: &Factory, host: Option<&str>) -> Vec<Problem> {
     let mut warnings = keep_warnings(factory);
+    warnings.extend(unrecommended_warnings(factory));
     if let Some(settings) = &factory.settings
         && factory.intake_elsewhere(host).is_none()
     {
@@ -101,6 +102,24 @@ fn keep_warnings(factory: &Factory) -> Vec<Problem> {
             if step.keep && step.attach {
                 let message = format!(
                     "step `{}` has `keep = true` and `attach = true`, and `[serve] terminal` is not \"type\": no one can take the keyboard of its kept run, so people only watch it",
+                    step.id
+                );
+                warnings.push(problem(workflow, workflow.lines.step(index), message));
+            }
+        }
+    }
+    warnings
+}
+
+/// A human step's ask with options and no recommendation cannot be answered on one tap or scored.
+fn unrecommended_warnings(factory: &Factory) -> Vec<Problem> {
+    let mut warnings = Vec::new();
+    for workflow in factory.workflows.values() {
+        for (index, step) in workflow.value.steps.iter().enumerate() {
+            let silent = step.recommendation.is_none() && step.rationale.is_none();
+            if step.decides == Decider::Human && !step.options.is_empty() && silent {
+                let message = format!(
+                    "human step `{}` has `options` and neither `recommendation` nor `rationale`: name the option its ask recommends, or say in `rationale` why it recommends none",
                     step.id
                 );
                 warnings.push(problem(workflow, workflow.lines.step(index), message));

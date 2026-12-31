@@ -16,6 +16,7 @@ import { GroupHeader } from "../components/Turn.jsx";
 import { AskRow } from "./Asks.jsx";
 import { ItemRow, PlannedRow, TodoText, turnLine, turnTitle, useLeft } from "./DeskActs.jsx";
 import { deck, resort, unfolded } from "./deck.js";
+import { UsageRow } from "../components/UsageMeters.jsx";
 import { BriefRows, CauseRow, Fold, FoldLines, GroupRow, WithLead } from "./DeskFolds.jsx";
 import { useStore } from "../hooks/useData.js";
 
@@ -148,7 +149,7 @@ export const DeskLists = memo(function DeskLists({ list, deck: turns, fresh = []
     <>
       {ladder ? <Ladder lists={lists} list={list} /> : null}
       {list === "later" ? <><BandHead name="Later" count={later} hint="Put off by you" /><Later desk={desk} listing={listing} tasks={tasks} selected={selected} /></> : <>
-        {list === "all" && turns.length ? <div className="turns brief"><BriefRows deck={turns} current={current} faceOf={faceOf} /></div> : null}
+        {list === "all" ? <div className="turns brief">{turns.length ? <BriefRows deck={turns} current={current} faceOf={faceOf} /> : null}<UsageRow /></div> : null}
         {drawn.bands.map((band) => <section key={band.key} className="bandsec" aria-label={band.name}><BandHead name={band.name} count={band.items.length} hint={band.hint} />
           {band.causes.length ? <><p className="sub">Holding work, not a turn</p><div className="turns">{band.causes.map((cause) => <CauseRow key={cardKey(cause)} cause={cause} tasks={tasks} current={cardKey(cause) === current} list={list} />)}</div></> : null}
           {band.rows.length ? <div className="turns">{band.rows.map(row)}</div> : null}</section>)}

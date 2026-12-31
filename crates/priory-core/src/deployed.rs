@@ -6,7 +6,10 @@ use priory_factory::factory::{Deployed, Then};
 use rusqlite::{OptionalExtension, Transaction, params};
 use std::collections::BTreeMap;
 
+mod facts;
 mod unreadable;
+
+pub(crate) use facts::Facts;
 
 pub(crate) use unreadable::{answered, leave};
 
@@ -23,8 +26,16 @@ pub(crate) const READ: &str = "github.deployment.read";
 /// A `holds` row's kind, with `deploy` for a deploy hold. The row itself says `time`, since the
 /// table's kinds are fixed: its `until` stays null until the deploy, so a release before 228 waits
 /// until the delay's end once this one wrote it.
-pub(crate) const KIND: &str = "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
-  WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END";
+macro_rules! deploy_kind {
+    () => {
+        "CASE WHEN EXISTS (SELECT 1 FROM deploy_holds
+  WHERE deploy_holds.hold = holds.id) THEN 'deploy' ELSE holds.kind END"
+    };
+}
+pub(crate) use deploy_kind;
+
+/// [`deploy_kind!`] as a constant, for `format!`.
+pub(crate) const KIND: &str = deploy_kind!();
 
 /// The days a deploy is waited for before a person is asked, unless the hold says.
 const GIVE_UP_DAYS: u32 = 14;
@@ -200,7 +211,7 @@ pub(crate) fn insert(tx: &Transaction, hold: i64, spec: &Spec) -> rusqlite::Resu
     .map(drop)
 }
 
-/// A deploy hold's row, with what it last read.
+/// A deploy hold's row, as a judgment reads it.
 struct Row {
     task: i64,
     reason: String,
@@ -209,17 +220,11 @@ struct Row {
     environment: String,
     pull_request: Option<i64>,
     sha: Option<String>,
-    then_minutes: Option<i64>,
-    deployed: Option<String>,
-    rolled_back: Option<String>,
-    unreadable: Option<String>,
-    until: Option<String>,
 }
 
 fn row(tx: &Transaction, hold: i64) -> rusqlite::Result<Option<Row>> {
     tx.query_row(
-        "SELECT holds.task, holds.reason, holds.ask, d.repo, d.environment, d.pull_request, d.sha,
-           d.then_minutes, d.deployed, d.rolled_back, d.unreadable, holds.until
+        "SELECT holds.task, holds.reason, holds.ask, d.repo, d.environment, d.pull_request, d.sha
          FROM holds JOIN deploy_holds AS d ON d.hold = holds.id WHERE holds.id = ?1",
         [hold],
         |row| {
@@ -231,11 +236,6 @@ fn row(tx: &Transaction, hold: i64) -> rusqlite::Result<Option<Row>> {
                 environment: row.get(4)?,
                 pull_request: row.get(5)?,
                 sha: row.get(6)?,
-                then_minutes: row.get(7)?,
-                deployed: row.get(8)?,
-                rolled_back: row.get(9)?,
-                unreadable: row.get(10)?,
-                until: row.get(11)?,
             })
         },
     )
@@ -244,50 +244,7 @@ fn row(tx: &Transaction, hold: i64) -> rusqlite::Result<Option<Row>> {
 
 /// What the hold `hold` waits for, as its task's reason says it.
 pub(crate) fn text(tx: &Transaction, hold: i64) -> rusqlite::Result<String> {
-    let Some(row) = row(tx, hold)? else {
-        return Ok("until its deploy".to_owned());
-    };
-    let delay = delay(row.then_minutes);
-    let mut text = match (&row.deployed, &row.until, &row.sha) {
-        (Some(deployed), Some(until), _) => {
-            format!(
-                "waits until {}, deployed at {}",
-                seconds(until),
-                seconds(deployed)
-            )
-        }
-        (_, _, Some(sha)) => format!(
-            "waits for {} {} in {}{delay}",
-            row.repo,
-            short(sha),
-            row.environment
-        ),
-        (_, _, None) => format!(
-            "waits for {}#{} to merge, then for its merge commit in {}{delay}",
-            row.repo,
-            row.pull_request.unwrap_or_default(),
-            row.environment
-        ),
-    };
-    if let (None, Some(at)) = (&row.deployed, &row.rolled_back) {
-        text.push_str(&format!(" (rolled back at {})", seconds(at)));
-    }
-    if let (None, Some(sha)) = (&row.deployed, &row.sha)
-        && unknown(tx, &row.repo, &row.environment, sha)?
-    {
-        text.push_str(&format!(
-            " (GitHub does not know commit {} in {}: a commit lost in a squash merge never deploys, so hold on its pull request)",
-            short(sha),
-            row.repo
-        ));
-    }
-    if let Some(why) = &row.unreadable {
-        text.push_str(&format!(
-            " (cannot read deployments of {} in {}: {why})",
-            row.environment, row.repo
-        ));
-    }
-    Ok(text)
+    Ok(Facts::of(tx, hold)?.map_or_else(|| "until its deploy".to_owned(), |facts| facts.text()))
 }
 
 /// A time as the reason shows it, to the second.
@@ -875,30 +832,6 @@ mod tests {
             status(6, "success", "2026-12-07T19:05:00Z", &[]),
         ]);
         assert_eq!(found.deployed, None);
-    }
-
-    #[test]
-    fn a_given_task_carries_its_deploy_condition_as_a_person() {
-        let path = std::env::temp_dir().join(format!("priory-rev1025-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let mut db = crate::state::open_at(&path).unwrap();
-        db.execute_batch("PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;")
-            .unwrap();
-        let tx = db.transaction().unwrap();
-        tx.execute_batch("INSERT INTO holds (id, task, reason, kind, until, resume) VALUES (1, 1, 'r', 'time', '2026-12-25T00:00:00.000Z', 'queued');
-          INSERT INTO holds (id, task, reason, kind, resource, resume) VALUES (2, 1, 'r', 'time', 'github:acme/shop@deploy:production', 'queued');").unwrap();
-        insert(&tx, 2, &checked(&deployed(C), None).unwrap()).unwrap();
-        let spec = crate::hold::spec(&tx, 1).unwrap().unwrap();
-        let kinds: Vec<_> = spec["conditions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|one| one["kind"].as_str().unwrap())
-            .collect();
-        assert!(
-            kinds.contains(&"person") || kinds.contains(&"deploy"),
-            "{spec}"
-        );
     }
 
     fn live_event(id: i64, at: &str) -> (&'static str, serde_json::Value) {

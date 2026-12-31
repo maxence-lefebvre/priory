@@ -378,6 +378,19 @@ fn a_burst_over_burn_holds_the_lane_and_its_workers_with_one_ask() {
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert_eq!(asks[0].1, QUESTION);
     assert_eq!(asks[0].2, r#"["resume","stay paused until 00:00"]"#);
+    let picked: [Option<String>; 3] = setup
+        .db()
+        .query_row(
+            "SELECT recommendation, confidence, CAST(run AS TEXT) FROM asks WHERE id = ?1",
+            [asks[0].0],
+            |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?]),
+        )
+        .unwrap();
+    // No confidence and no run: neither auto_answer nor autopilot takes the recommendation.
+    assert_eq!(
+        picked,
+        [Some("stay paused until 00:00".to_owned()), None, None]
+    );
     let abbot = setup.abbot(NOW);
     let task: i64 = setup
         .db()
