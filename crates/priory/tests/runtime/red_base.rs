@@ -98,6 +98,18 @@ fn until_parked(setup: &Setup, task: i64) -> String {
     }
 }
 
+/// Polls until task `task`'s reason is `expected`, and returns its last reason.
+fn until_reason(setup: &Setup, task: i64, expected: &str) -> Option<String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let now = reason(setup, task);
+        if now.as_deref() == Some(expected) || Instant::now() > deadline {
+            return now;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Whether the wait `wait` fired, and whether it was withdrawn.
 fn gate_state(setup: &Setup, wait: i64) -> (bool, bool) {
     let db = rusqlite::Connection::open(setup.dir.join("priory.db")).unwrap();
@@ -412,10 +424,8 @@ fn a_stack_on_a_red_trunk_waits_for_the_trunk_and_wakes_once_it_is_green() {
     setup.publish(&ci);
     setup.publish(&e2e);
 
-    assert_eq!(
-        until_parked(&setup, 1),
-        "waits for main of owner/repo to turn green: ci, e2e fail there too"
-    );
+    let parked = "waits for main of owner/repo to turn green: ci, e2e fail there too";
+    assert_eq!(until_reason(&setup, 1, parked).as_deref(), Some(parked));
     stays_asleep_after(&setup, 2);
     assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
 
@@ -438,10 +448,8 @@ fn a_pull_request_check_a_red_trunk_check_stands_for_waits_whatever_its_error_li
     setup.publish(&ci);
     setup.publish(&red_on(7, 2, "e2e", ABC));
 
-    assert_eq!(
-        until_parked(&setup, 1),
-        "waits for main of owner/repo to turn green: ci, e2e fail there too"
-    );
+    let parked = "waits for main of owner/repo to turn green: ci, e2e fail there too";
+    assert_eq!(until_reason(&setup, 1, parked).as_deref(), Some(parked));
     assert!(open_asks(&setup).is_empty(), "{:?}", open_asks(&setup));
 
     setup.publish(&base("m2", &[], &["build", "install"]));
