@@ -5,7 +5,9 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 mod latest;
+mod model_calls;
 pub use latest::{Act, Cursor, LATEST_TAIL, Latest, latest};
+pub use model_calls::{MODEL_CALLS, ModelCalls, model_calls};
 
 /// Opens the transcript at `path` to read, refusing what an agent could put in its place to hold
 /// or mislead the daemon: a file outside the transcript's folder through a symlink, and anything
@@ -59,19 +61,7 @@ pub struct Usage {
 /// from the latest `turn_context`. A missing file reads as empty; `None` when the file cannot be
 /// read.
 pub fn usage(path: &Path, from: u64) -> Option<Usage> {
-    let mut bytes = Vec::new();
-    match open(path) {
-        Ok(mut file) => {
-            file.seek(SeekFrom::Start(from)).ok()?;
-            file.read_to_end(&mut bytes).ok()?;
-        }
-        Err(error) if error.kind() == ErrorKind::NotFound => {}
-        Err(_) => return None,
-    }
-    let whole = bytes
-        .iter()
-        .rposition(|&byte| byte == b'\n')
-        .map_or(0, |last| last + 1);
+    let (bytes, whole) = read_from(path, from)?;
     let mut messages = BTreeMap::new();
     let mut model = None;
     let mut context = None;
@@ -121,25 +111,50 @@ pub fn usage(path: &Path, from: u64) -> Option<Usage> {
         cache_write_1h: 0,
     };
     for tokens in messages.values() {
-        let write_1h = tokens["cache_creation"]["ephemeral_1h_input_tokens"]
-            .as_u64()
-            .unwrap_or(0);
-        let tokens = |name: &str| tokens[name].as_u64().unwrap_or(0);
-        usage.input += tokens("input_tokens");
-        usage.output += tokens("output_tokens");
-        usage.cache_read += tokens("cache_read_input_tokens");
-        usage.cache_write += tokens("cache_creation_input_tokens");
-        usage.cache_write_1h += write_1h.min(tokens("cache_creation_input_tokens"));
+        add_tokens(&mut usage, tokens);
     }
     Some(usage)
+}
+
+/// The bytes of the file at `path` from byte `from`, and the length of their whole lines. A
+/// missing file reads as empty; `None` when the file cannot be read.
+fn read_from(path: &Path, from: u64) -> Option<(Vec<u8>, usize)> {
+    let mut bytes = Vec::new();
+    match open(path) {
+        Ok(mut file) => {
+            file.seek(SeekFrom::Start(from)).ok()?;
+            file.read_to_end(&mut bytes).ok()?;
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    let whole = bytes
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |last| last + 1);
+    Some((bytes, whole))
+}
+
+/// Adds the counts of `tokens`, the `usage` object of one Claude model call, to `usage`.
+fn add_tokens(usage: &mut Usage, tokens: &Value) {
+    let write_1h = tokens["cache_creation"]["ephemeral_1h_input_tokens"]
+        .as_u64()
+        .unwrap_or(0);
+    let tokens = |name: &str| tokens[name].as_u64().unwrap_or(0);
+    usage.input += tokens("input_tokens");
+    usage.output += tokens("output_tokens");
+    usage.cache_read += tokens("cache_read_input_tokens");
+    usage.cache_write += tokens("cache_creation_input_tokens");
+    usage.cache_write_1h += write_1h.min(tokens("cache_creation_input_tokens"));
 }
 
 /// The transcripts of the subagents of the Claude Code session whose transcript is at `path`: the
 /// regular files `agent-*.jsonl` in `<session>/subagents/`, where Claude Code writes each
 /// subagent's turns apart from the session's own, by file name, and those in
 /// `<session>/subagents/workflows/<run>/`, where it writes a Workflow's agents, by
-/// `workflows/<run>/<file name>`. Only those two levels are read. A folder or file that is a
-/// symlink holds none, so an agent cannot point the daemon elsewhere.
+/// `workflows/<run>/<file name>`. Only those two levels are read. It also holds the file of the
+/// session's side calls, by [`MODEL_CALLS`]. A folder or file that is a symlink holds none, so an
+/// agent cannot point the daemon elsewhere.
 pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
     let session = path.with_extension("");
     let folder = session.join("subagents");
@@ -164,6 +179,12 @@ pub fn subagents(path: &Path) -> BTreeMap<String, PathBuf> {
                 found.extend(agent_files(&run.path(), &format!("{WORKFLOWS}/{name}/")));
             }
         }
+    }
+    let calls = folder.join(MODEL_CALLS);
+    if calls.parent().is_some_and(real_folder)
+        && std::fs::symlink_metadata(&calls).is_ok_and(|metadata| metadata.file_type().is_file())
+    {
+        found.insert(MODEL_CALLS.to_owned(), calls);
     }
     found
 }
@@ -626,14 +647,25 @@ mod tests {
             .unwrap();
         std::fs::create_dir_all(dir.join("t")).unwrap();
         std::os::unix::fs::symlink(&folder, dir.join("t/subagents")).unwrap();
+        std::fs::create_dir_all(folder.join("model-calls")).unwrap();
+        std::fs::write(folder.join(MODEL_CALLS), "").unwrap();
+        // A session whose side call folder is a symlink to the first's.
+        std::fs::create_dir_all(dir.join("v/subagents")).unwrap();
+        std::os::unix::fs::symlink(
+            folder.join("model-calls"),
+            dir.join("v/subagents/model-calls"),
+        )
+        .unwrap();
 
         let names =
             |session: &str| -> Vec<String> { subagents(&dir.join(session)).into_keys().collect() };
         let found = (names("s.jsonl"), names("t.jsonl"), names("u.jsonl"));
+        let linked = names("v.jsonl");
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(found.0, ["agent-a.jsonl", "agent-b.jsonl"]);
+        assert_eq!(found.0, ["agent-a.jsonl", "agent-b.jsonl", MODEL_CALLS]);
         assert!(found.1.is_empty() && found.2.is_empty(), "{found:?}");
+        assert!(linked.is_empty(), "{linked:?}");
     }
 
     #[test]
