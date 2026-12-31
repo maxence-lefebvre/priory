@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { openAdd } from "../components/AddSheet.jsx";
 import { keysOn, openKeys } from "../components/KeysSheet.jsx";
 import { openSearch } from "../components/SearchButton.jsx";
+import { openUsage } from "../components/UsageMeters.jsx";
 import { first } from "../registry.js";
 import { stepped } from "../pages/deck.js";
 import { go } from "../router.js";
@@ -32,7 +33,7 @@ export const pressed = (ask, listUrl, next) => (event) => {
   if (document.querySelector("dialog[open]") || event.metaKey || event.ctrlKey || event.altKey || inField(event)) return;
   const on = keysOn();
   if ((!on && event.key.length === 1) || first("held", event)) return;
-  shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go: step, add: openAdd, find, help: openKeys, next, on, keys: (key) => first("key", key) });
+  shortcut(event, { at: { ask, listUrl }, rows: drawnRows(), onBody: document.activeElement === document.body, go: step, add: openAdd, find, help: openKeys, usage: () => openUsage(), next, on, keys: (key) => first("key", key) });
 };
 
 /** Listens for the shortcuts while the person is signed in. `next` is the id of the ask that ranks first, or null. */
