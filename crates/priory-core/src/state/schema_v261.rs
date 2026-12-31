@@ -575,3 +575,151 @@ END;
 PRAGMA user_version = 275;
 "
 );
+
+// A report's headline and line, which the reports list shows without reading the report, kept
+// by triggers beside the report heads (docs/daemon/reports.md).
+pub(super) const SCHEMA_276: &str = "CREATE TABLE IF NOT EXISTS report_titles (
+  task     INTEGER PRIMARY KEY,
+  headline TEXT,
+  line     TEXT
+);
+CREATE TABLE IF NOT EXISTS remote_report_titles (
+  runner   TEXT NOT NULL,
+  task     INTEGER NOT NULL,
+  headline TEXT,
+  line     TEXT,
+  PRIMARY KEY (runner, task)
+) WITHOUT ROWID;
+INSERT INTO report_titles (task, headline, line)
+  SELECT task, json_extract(report, '$.headline'), json_extract(report, '$.line') FROM reports
+  WHERE true ON CONFLICT DO NOTHING;
+INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT runner, task, json_extract(report, '$.headline'), json_extract(report, '$.line')
+  FROM remote_reports WHERE true ON CONFLICT DO NOTHING;
+CREATE TRIGGER IF NOT EXISTS report_titles_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_titles (task, headline, line)
+  SELECT NEW.task, json_extract(NEW.report, '$.headline'), json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (task) DO UPDATE SET headline = excluded.headline, line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS report_titles_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_titles WHERE task = OLD.task;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_insert AFTER INSERT ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_update AFTER UPDATE ON remote_reports BEGIN
+  INSERT INTO remote_report_titles (runner, task, headline, line)
+  SELECT NEW.runner, NEW.task, json_extract(NEW.report, '$.headline'),
+    json_extract(NEW.report, '$.line')
+  WHERE true ON CONFLICT (runner, task) DO UPDATE SET headline = excluded.headline,
+    line = excluded.line;
+END;
+CREATE TRIGGER IF NOT EXISTS remote_report_titles_delete AFTER DELETE ON remote_reports BEGIN
+  DELETE FROM remote_report_titles WHERE runner = OLD.runner AND task = OLD.task;
+END;
+PRAGMA user_version = 276;
+";
+
+// Each gate a person's `stop` on its breaker's ask ended, with the inbox's newest entry then: a new
+// head, a merge or a close after it reopens the gates (docs/daemon/waits.md#a-breakers-options).
+// An ended task forgets its rows.
+pub(super) const SCHEMA_277: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS stopped_watches (
+  wait INTEGER PRIMARY KEY,
+  ask  INTEGER NOT NULL,
+  mark INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS an_ended_task_forgets_its_stopped_watches AFTER UPDATE OF state ON tasks
+  WHEN NEW.state IN ('done', 'failed', 'dropped') AND OLD.state IS NOT NEW.state BEGIN
+  DELETE FROM stopped_watches WHERE wait IN (SELECT id FROM waits WHERE task = NEW.id);
+END;
+",
+    bumps!("stopped_watches"),
+    "PRAGMA user_version = 277;
+"
+);
+
+// Why a person's say to a task would be refused, as its owner's held message says it: the copy
+// another runner keeps for its page, or on the owner the refusal it last published.
+pub(super) const SCHEMA_278: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS claim_say_refusals (
+  key       TEXT PRIMARY KEY,
+  runner    TEXT,
+  refusal   TEXT,
+  published TEXT
+) WITHOUT ROWID;
+",
+    counts!("claim_say_refusals"),
+    "PRAGMA user_version = 278;
+"
+);
+
+// The JSON object a `run` action with `result = "json"` printed as its last line, by action, and
+// the task's generation it belongs to (docs/daemon/tools.md#a-json-result).
+pub(super) const SCHEMA_279: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS action_results (
+  action     INTEGER PRIMARY KEY,
+  generation INTEGER NOT NULL,
+  object     TEXT NOT NULL
+);
+",
+    bumps!("action_results"),
+    "PRAGMA user_version = 279;
+"
+);
+
+// What finds the part of a report each comment thread is on, and its quote, by comment, and each
+// report's open threads on every part (docs/daemon/reports.md#comment-on-a-part). A release before
+// it keeps `report_heads.comments_open`, which counts the threads on rows only.
+macro_rules! open_threads {
+    () => {
+        "(SELECT count(*) FROM row_comments AS thread
+   WHERE thread.task = NEW.task AND thread.reply_to IS NULL AND NOT thread.resolved
+     AND (EXISTS (SELECT 1 FROM report_comment_anchors AS anchor WHERE anchor.comment = thread.id)
+       OR thread.row IN (SELECT json_extract(row.value, '$.id')
+         FROM json_each(NEW.report, '$.sections') AS section,
+           json_each(section.value, '$.rows') AS row)))"
+    };
+}
+
+pub(super) const SCHEMA_280: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_comment_anchors (
+  comment    INTEGER PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  section    TEXT,
+  key        TEXT,
+  quote      TEXT NOT NULL,
+  digest     TEXT NOT NULL,
+  occurrence INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS report_comment_counts (
+  task INTEGER PRIMARY KEY,
+  open INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_insert AFTER INSERT ON reports BEGIN
+  INSERT INTO report_comment_counts (task, open) SELECT NEW.task, ",
+    open_threads!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET open = excluded.open;
+END;
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_update AFTER UPDATE ON reports BEGIN
+  INSERT INTO report_comment_counts (task, open) SELECT NEW.task, ",
+    open_threads!(),
+    " WHERE true
+  ON CONFLICT (task) DO UPDATE SET open = excluded.open;
+END;
+CREATE TRIGGER IF NOT EXISTS report_comment_counts_delete AFTER DELETE ON reports BEGIN
+  DELETE FROM report_comment_counts WHERE task = OLD.task;
+END;
+PRAGMA user_version = 280;
+"
+);

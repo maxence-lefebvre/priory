@@ -246,6 +246,7 @@ fn picks_and_comments_move_the_counts_and_the_lists_revision() {
     let remark = |comment, on: &str, text: Option<&str>| Comment {
         comment,
         on: on.into(),
+        anchor: None,
         text: text.map(str::to_owned),
         expected: None,
         session: None,
@@ -346,6 +347,62 @@ fn an_older_runners_post_has_no_writer_and_a_series_only_from_a_firings_key() {
 }
 
 #[test]
+fn an_abbots_list_keeps_a_report_with_no_writer_whose_series_is_a_trigger_it_owns_now() {
+    let mut db = crate::state::memory();
+    let factory = factory();
+    task(&db, 1, "morning", "schedule:a", Some(r#"{"abbot":"wren"}"#));
+    task(&db, 2, "wake", "schedule:b", None);
+    task(&db, 3, "wake", "schedule:c", Some(r#"{"abbot":"otter"}"#));
+    for id in 1..=3 {
+        put(&mut db, id, "2026-11-20", &[], &factory);
+    }
+    // As a release before the writer was kept left it.
+    db.execute(
+        "UPDATE report_heads SET writer = NULL, abbot = NULL WHERE task = 2",
+        [],
+    )
+    .unwrap();
+    let old = serde_json::to_value(report("2026-11-19", &[])).unwrap();
+    mirrored(
+        &mut db,
+        7,
+        "schedule:wake@2026-11-19T09:00:00Z",
+        1,
+        old.clone(),
+    );
+    mirrored(&mut db, 8, "schedule:morning@2026-11-19T09:00:00Z", 1, old);
+    let kept = |owned: &[&str]| {
+        let filter = Filter {
+            abbot: Some("wren".into()),
+            owned: owned.iter().map(|name| name.to_string()).collect(),
+            ..Filter::default()
+        };
+        let mut kept: Vec<(String, Value)> = listed(&db, &filter)
+            .iter()
+            .map(|head| {
+                (
+                    crate::listing::shown(&head["task"]),
+                    head["matched"].clone(),
+                )
+            })
+            .collect();
+        kept.sort_by(|a, b| a.0.cmp(&b.0));
+        kept
+    };
+
+    assert_eq!(
+        kept(&["wake"]),
+        [
+            ("1".to_owned(), json!("writer")),
+            ("2".to_owned(), json!("series")),
+            ("a:7".to_owned(), json!("series"))
+        ]
+    );
+    assert_eq!(kept(&[]), [("1".to_owned(), json!("writer"))]);
+    assert!(listed(&db, &Filter::default())[0].get("matched").is_none());
+}
+
+#[test]
 fn a_post_whose_counts_are_no_integers_counts_from_its_sections_and_the_list_still_reads() {
     let mut db = crate::state::memory();
     let mut post = serde_json::to_value(report("2026-11-20", &["a", "b"])).unwrap();
@@ -417,6 +474,56 @@ fn older_and_newer_follow_the_series_by_date_across_a_missing_day_and_runners() 
     assert_eq!(around("a:9"), (json!(3), json!(1)));
     assert_eq!(around("1"), (json!("a:9"), Value::Null));
     assert_eq!(around("4"), (Value::Null, Value::Null));
+}
+
+#[test]
+fn a_series_report_of_a_date_is_the_last_written_of_that_date_and_a_gap_names_its_neighbours() {
+    let mut db = crate::state::memory();
+    let factory = factory();
+    for (id, date, when) in [
+        (1, "2026-11-16", "2026-11-16T07:00:00Z"),
+        (2, "2026-11-18", "2026-11-18T09:00:00Z"),
+        (3, "2026-11-18", "2026-11-18T07:00:00Z"),
+        (4, "2026-11-18", "2026-11-18T08:00:00Z"),
+        (5, "2026-11-20", "2026-11-20T07:00:00Z"),
+    ] {
+        task(
+            &db,
+            id,
+            "morning",
+            &format!("schedule:morning@{date}T{id}"),
+            None,
+        );
+        put(&mut db, id, date, &[], &factory);
+        db.execute(
+            "UPDATE reports SET put = ?2 WHERE task = ?1",
+            params![id, when],
+        )
+        .unwrap();
+    }
+    let on = |date: Option<&str>| dated(&db, "trigger/morning", date).unwrap();
+    let found = |task: &str, on_date| Dated::Found {
+        task: task.into(),
+        on_date,
+    };
+    let gap = |before: Option<&str>, after: Option<&str>| Dated::Gap {
+        before: before.map(Into::into),
+        after: after.map(Into::into),
+    };
+
+    assert_eq!(on(None), found("5", 1));
+    assert_eq!(on(Some("2026-11-18")), found("2", 3));
+    assert_eq!(
+        on(Some("2026-11-17")),
+        gap(Some("2026-11-16"), Some("2026-11-18"))
+    );
+    assert_eq!(on(Some("2026-11-01")), gap(None, Some("2026-11-16")));
+    assert_eq!(on(Some("2026-12-01")), gap(Some("2026-11-20"), None));
+    assert_eq!(dated(&db, "trigger/noon", None).unwrap(), Dated::Empty);
+    let shown = sections::show_dated(&db, "trigger/morning", Some("2026-11-18"))
+        .unwrap()
+        .unwrap();
+    assert_eq!([&shown["task"], &shown["on_date"]], [&json!(2), &json!(3)]);
 }
 
 proptest! {

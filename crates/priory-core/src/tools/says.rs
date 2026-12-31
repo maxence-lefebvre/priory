@@ -276,7 +276,7 @@ pub(super) fn pull_state_sql(resource: &str) -> String {
 
 /// Whether the newest event that says so read the pull request `resource` `open`, `closed` or
 /// `merged`, if one did. A merge stands whatever came after it.
-pub(super) fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
+pub(crate) fn pull_state(tx: &Connection, resource: &str) -> rusqlite::Result<Option<String>> {
     tx.query_row(&pull_state_sql("?1"), params![resource, CLOSED], |row| {
         row.get(0)
     })
@@ -375,6 +375,38 @@ pub(crate) fn unsay(
     Ok(Ok(format!("prompt {prompt} of task {task} taken back")))
 }
 
+/// Why `say_or_hold` would refuse a person's say to `task` because no agent runs its step, or none
+/// when it would take it. An ended task's say has its own refusal: see `done_say_refusal`.
+pub fn say_refusal(
+    db: &Connection,
+    workflows: &Workflows,
+    task: i64,
+) -> rusqlite::Result<Option<String>> {
+    let found: Option<(String, String, String)> = db
+        .query_row(
+            "SELECT state, workflow, step FROM tasks WHERE id = ?1",
+            [task],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((state, workflow, at)) = found else {
+        return Ok(None);
+    };
+    if ["done", "failed", "dropped"].contains(&state.as_str())
+        || super::tells::open_step_ask(db, task)?.is_some()
+    {
+        return Ok(None);
+    }
+    Ok(no_agent_at(workflows, task, &workflow, &at))
+}
+
+/// Why a say to `task` at step `at` of `workflow` is refused: no agent runs that step.
+fn no_agent_at(workflows: &Workflows, task: i64, workflow: &str, at: &str) -> Option<String> {
+    step(workflows, workflow, at)
+        .is_none_or(|step| step.decides != Decider::Model)
+        .then(|| format!("task {task} is at step {at}, which no agent runs"))
+}
+
 /// Queues `text` as the next prompt of the agent at the task's model step, as an answer
 /// is: typed once its run is idle, or waking an asleep task into a new run that resumes the session.
 pub(crate) fn say(
@@ -405,10 +437,8 @@ fn queue_say(
         [task],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if step(workflows, &workflow, &at).is_none_or(|step| step.decides != Decider::Model) {
-        return Ok(Err(format!(
-            "task {task} is at step {at}, which no agent runs"
-        )));
+    if let Some(refused) = no_agent_at(workflows, task, &workflow, &at) {
+        return Ok(Err(refused));
     }
     // A task with no run and no queued prompt still has its step's prompt to build at its first
     // run, which a queued text would skip: the text is kept for that run's first prompt.
@@ -493,6 +523,83 @@ mod tests {
             .unwrap();
         }
         db
+    }
+
+    /// A factory whose `build` workflow's `implement` step an agent runs and code runs `open-pr`.
+    fn stepped() -> priory_factory::factory::Factory {
+        let dir = std::env::temp_dir().join(format!("priory-say-refusal-{}", std::process::id()));
+        for (path, text) in [
+            ("factory.toml", "name = \"demo\"\n"),
+            (
+                "agents/implementer/agent.md",
+                "+++\ndescription = \"Implements.\"\nharness = \"claude-code\"\n+++\nWork.\n",
+            ),
+            (
+                "workflows/build.toml",
+                "start = \"implement\"\n\n[[steps]]\nid = \"implement\"\ndecides = \"model\"\n\
+                 agent = \"implementer\"\nprompt = \"Implement.\"\neffect = \"reversible\"\n\
+                 next = { passed = \"open-pr\", failed = \"stop\" }\n\n[[steps]]\nid = \"open-pr\"\n\
+                 decides = \"code\"\naction = \"open-pr\"\neffect = \"irreversible\"\n\
+                 next = { opened = \"done\", failed = \"stop\" }\n",
+            ),
+        ] {
+            let file = dir.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let factory = priory_factory::factory::load(&dir).0;
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(factory.workflows.contains_key("build"), "the factory loads");
+        factory
+    }
+
+    #[test]
+    fn say_refusal_names_the_refusal_say_or_hold_gives_at_a_step_no_agent_runs() {
+        let factory = stepped();
+        for (state, at, asked, refused) in [
+            ("blocked", "implement", false, false),
+            ("blocked", "open-pr", false, true),
+            ("queued", "open-pr", false, true),
+            ("asleep", "open-pr", true, false),
+            ("failed", "open-pr", false, false),
+            ("dropped", "open-pr", false, false),
+        ] {
+            let mut db = crate::state::memory();
+            db.execute(
+                "INSERT INTO tasks
+                   (key, workflow, step, state, band, lane, lane_derived, trigger, source, entered)
+                 VALUES ('cli:a', 'build', ?1, ?2, 'now', 'cli', 0, 'cli', 'a',
+                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                params![at, state],
+            )
+            .unwrap();
+            if asked {
+                db.execute(
+                    "INSERT INTO asks (task, step, kind, question, options)
+                     VALUES (1, ?1, 'step', 'Open it?', '[\"yes\",\"no\"]')",
+                    [at],
+                )
+                .unwrap();
+            }
+            let refusal = say_refusal(&db, &factory.workflows, 1).unwrap();
+            let tx = db.transaction().unwrap();
+            let said = say_or_hold(
+                &tx,
+                1,
+                "A person says: hi",
+                state,
+                &factory.workflows,
+                Speaker::Person,
+            )
+            .unwrap();
+            let case = format!("{state} at {at}, asked {asked}: {said:?}");
+            assert_eq!(refusal.is_some(), refused, "{case}");
+            if ["failed", "dropped"].contains(&state) {
+                assert_eq!(said, Err(format!("task 1 is {state}")), "{case}");
+            } else {
+                assert_eq!(said.err(), refusal, "{case}");
+            }
+        }
     }
 
     #[test]

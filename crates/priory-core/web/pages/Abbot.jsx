@@ -1,9 +1,9 @@
 // The Abbots place (DESIGN.md, Abbot panel): a directory of the abbots in the person's order, and for
-// each abbot three views. Talk is the conversation, Watching what it watches and when it wakes, and
-// Plan how far its plan has come. A wide screen keeps the directory beside the open abbot, and a
+// each abbot four views. Talk is the conversation, Reports what it wrote, Watching what it watches
+// and when it wakes, and Plan how far its plan has come. A wide screen keeps the directory beside the open abbot, and a
 // summary of the other views beside the one picked. A phone shows one at a time.
 import { BackTop, PageTop } from "../components/PhonePage.jsx";
-import { memo, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -28,6 +28,7 @@ import { Conversation, useNotSent, useThread } from "./AbbotTalk.jsx";
 import { Plan } from "./AbbotPlan.jsx";
 import { useDocked } from "./TaskPage.jsx";
 import { WakeBars, Watching } from "./AbbotWatching.jsx";
+import { LatestReports, OpenReport, OwnReports } from "./AbbotReports.jsx";
 import { usePlace } from "./place.js";
 
 export { AbbotDock } from "./AbbotTalk.jsx";
@@ -114,6 +115,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   const query = new URLSearchParams(searchOf(href));
   // The ask the dock answers sits in the query and the view in the hash, so neither moves the other.
   const asked = query.get("ask");
+  const opened = query.get("report");
   const target = asked ? `ask-${asked}` : hash.slice(1);
   const dockTo = (next) => {
     const to = new URLSearchParams(searchOf(href));
@@ -136,6 +138,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   const onBlur = (event) => event.target.id === "abbot-say" && setTyping(false);
   const failures = thread.messages.filter((message) => message.mine && message.state === "failed").length;
   useNotSent(failures, view !== "talk" && panel?.name);
+  const box = useOpenedTop(`${hash}?${query.get("journal") ?? ""}?${opened ?? ""}`, hash === "#watching" || hash === "#journal" || hash === "#reports");
   const top = compact ? <BackTop href="/abbots" label="Abbots" /> : null;
   if (!panel) {
     return (
@@ -145,9 +148,20 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
       </div></div>
     );
   }
+  if (opened) {
+    const report = <OpenReport panel={panel} task={opened} />;
+    if (compact) return <div className="abbot v-report">{report}</div>;
+    return (
+      <div className="abbot v-report">
+        <div className="abody"><div className="amain">{report}</div>
+          <aside className="aaside" aria-label={`More about ${panel.name}`}><Aside panel={panel} view="report" open={opened} /></aside></div>
+      </div>
+    );
+  }
   const views = failures ? VIEWS.map(([name, text, icon]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text, icon]) : VIEWS;
+  const shown = { plan: <Plan panel={panel} />, reports: <OwnReports panel={panel} /> }[view] ?? <Watching panel={panel} journal={journal} hash={hash} query={query} />;
   const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} headed={asking} />
-    : <div className="scroll aview" key={view}>{view === "plan" ? <Plan panel={panel} /> : <Watching panel={panel} journal={journal} hash={hash} query={query} />}</div>;
+    : <div className="scroll aview" key={view} ref={box}>{shown}</div>;
   return (
     <div className={`abbot v-${view}`} onFocus={onFocus} onBlur={onBlur}>
       {top}
@@ -160,6 +174,22 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
     </div>
   );
 });
+
+// A link, Back or the journal menu that moves between Watching and a journal shows the top of what
+// it opened and gives its heading the focus. A pick in the views keeps the focus on the views.
+function useOpenedTop(opened, top) {
+  const box = useRef(null);
+  const was = useRef(opened);
+  useLayoutEffect(() => {
+    if (was.current === opened) return;
+    was.current = opened;
+    if (!top || !box.current || document.activeElement?.closest(".aviews")) return;
+    // A phone scrolls the whole page, a wide screen only the view.
+    for (const at of [box.current, box.current.closest(".abbot")]) at.scrollTop = 0;
+    box.current.querySelector("h2")?.focus({ preventScroll: true });
+  }, [opened, top]);
+  return box;
+}
 
 // The face, the name and its purpose, then one line of its state, next wake and today's spend
 // against its day cap, then the ask the dock answers, first on a phone. `folded` keeps only the face and the name.
@@ -220,14 +250,15 @@ const From = memo(function From({ from }) {
     : <span className="afrom t-dim">{line.words}</span>;
 });
 
-// Beside the view: only what the head's line does not say, how far its plan has come and its last
-// wakes, leaving out the view that already shows it in full.
-const Aside = memo(function Aside({ panel, view }) {
+// Beside the view: only what the head's line does not say, how far its plan has come, its last
+// wakes and its newest reports, leaving out the view that already shows it in full.
+const Aside = memo(function Aside({ panel, view, open = null }) {
   const href = (to) => `/abbots/${encodeURIComponent(panel.id)}#${to}`;
   return (
     <>
       {view === "plan" ? null : <PlanBrief panel={panel} href={href("plan")} />}
       {view === "watching" ? null : <><WakeBars panel={panel} /><p className="alatest"><a href={href("watching")}>See what it watches<Icon name="chevron-right" size="s15" /></a></p></>}
+      {view === "reports" ? null : <LatestReports panel={panel} open={open} />}
     </>
   );
 });

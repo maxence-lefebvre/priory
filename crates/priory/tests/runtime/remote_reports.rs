@@ -59,7 +59,13 @@ fn stderr(exit: &Exit) -> String {
 #[test]
 fn a_report_put_on_a_runner_shows_on_a_view_only_machine_whose_pick_lands_on_the_runner() {
     let (a, _laptop, ask, address) = asked_on_a_viewed("view-only-reports");
-    put(&a, &report(&ask, "Ship the cache today?"));
+    let mut written = report(&ask, "Ship the cache today?");
+    written["headline"] = json!("The cache ships");
+    written["sections"].as_array_mut().unwrap().push(json!({
+        "id": "ci", "title": "CI", "kind": "chart",
+        "chart": { "form": "bars", "labels": ["Mon", "Tue"], "values": [3, 4] }
+    }));
+    put(&a, &written);
 
     let shown = viewed(&address, |report| report["revision"] == 1);
     let (_, listed) = runner_http(&address, "GET", "/api/reports", "");
@@ -96,6 +102,9 @@ fn a_report_put_on_a_runner_shows_on_a_view_only_machine_whose_pick_lands_on_the
         own["report"]["sections"][0]["rows"][0]["pick"]["chosen"],
         "Not today"
     );
+    assert_eq!(mirrored["sections"][1], own["report"]["sections"][1]);
+    assert_eq!(mirrored["sections"][1]["rows"][1]["text"], "Tue: 4");
+    assert_eq!(listed["reports"][0]["headline"], "The cache ships");
 }
 
 #[test]
@@ -122,6 +131,56 @@ fn a_comment_from_a_view_only_machine_goes_to_the_runner_which_refuses_it_as_its
 
     let refused = stderr(&on_a);
     assert!(refused.starts_with("priory report comment: "), "{refused}");
+    assert_eq!((status, &body["sent"]), (202, &json!("a")), "{body}");
+    assert_eq!(stderr(&sent), refused);
+}
+
+#[test]
+fn a_comment_on_a_number_from_a_view_only_machine_reaches_the_runner_through_its_checks() {
+    let (a, laptop, ask, address) = asked_on_a_viewed("view-only-report-anchor");
+    let mut written = report(&ask, "Ship the cache today?");
+    written["sections"].as_array_mut().unwrap().push(json!({
+        "id": "numbers", "title": "Numbers", "kind": "stats",
+        "stats": [{ "label": "Orders", "value": 41 }]
+    }));
+    put(&a, &written);
+    viewed(&address, |report| report["revision"] == 1);
+    let anchor = [
+        "--anchor",
+        "stat",
+        "--section",
+        "numbers",
+        "--label",
+        "Orders",
+    ];
+    let comment = |task: &str| {
+        let mut args = vec!["report", "comment"];
+        args.extend(anchor);
+        args.extend(["--expected", "1", "Why?", "--task", task]);
+        args.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+
+    // As for a row, the approve step runs no agent, so the runner refuses what would wake it.
+    let (status, body) = post(
+        &address,
+        "/api/reports/comment",
+        json!({ "anchor": { "kind": "stat", "section": "numbers", "label": "Orders" },
+                "text": "Why?", "revision": 1, "report": "a:1" }),
+    );
+    let on_a = a.priory(&comment("1").iter().map(String::as_str).collect::<Vec<_>>());
+    let sent = laptop
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("PRIORY_FACTORY", laptop.dir.join("factory"))
+        .env("PRIORY_NOW", T0)
+        .args(comment("a:1"))
+        .output()
+        .unwrap();
+
+    let refused = stderr(&on_a);
+    assert!(
+        refused.starts_with("priory report comment: section numbers, number Orders: "),
+        "{refused}"
+    );
     assert_eq!((status, &body["sent"]), (202, &json!("a")), "{body}");
     assert_eq!(stderr(&sent), refused);
 }
@@ -199,6 +258,44 @@ fn a_130_kb_report_reaches_a_view_only_machine_whole_in_parts_and_one_over_512_k
         (&cut["sections"], &cut["greeting"]),
         (&json!([]), &json!("Bonjour, Sam"))
     );
+}
+
+/// The largest block of `kind` Priory takes, its text written in `\u{1}`, which JSON escapes in six
+/// bytes, and its numbers in the longest form JSON writes.
+fn largest(kind: &str) -> serde_json::Value {
+    let text = |length: usize| "\u{1}".repeat(length);
+    let value = -1.234_567_890_123_456_7e-300;
+    let block = match kind {
+        "stats" => json!(vec![
+            json!({ "label": text(80), "value": value, "previous": value,
+                                      "unit": text(16), "better": "up" });
+            8
+        ]),
+        "chart" => json!({ "form": "line", "labels": vec![text(40); 60], "values": vec![value; 60],
+                           "previous": vec![value; 60], "unit": text(16), "note": text(280) }),
+        "table" => json!({ "columns": vec![json!({ "title": text(80), "align": "right" }); 12],
+                           "cells": vec![vec![text(9); 12]; 166] }),
+        _ => json!(text(20_000)),
+    };
+    let field = if kind == "prose" { "text" } else { kind };
+    json!({ "date": "2026-11-21", "since": "2026-11-20T18:00:00Z", "greeting": "Bonjour, Sam",
+            "headline": text(120), "line": text(280),
+            "sections": [{ "id": kind, "title": text(80), "kind": kind, field: block }] })
+}
+
+#[test]
+fn the_largest_report_of_each_block_reaches_another_machine_whole() {
+    let (a, _laptop, _ask, address) = asked_on_a_viewed("largest-blocks");
+
+    for (revision, kind) in (1..).zip(["stats", "chart", "table", "prose"]) {
+        put(&a, &largest(kind));
+        let shown = viewed(&address, |report| report["revision"] == revision);
+        let own = a.priory(&["report", "show", "1", "--json"]);
+        let own: serde_json::Value = serde_json::from_slice(&own.stdout).unwrap();
+
+        assert_eq!(shown["cut"], json!(null), "{kind}");
+        assert_eq!(shown["sections"], own["report"]["sections"], "{kind}");
+    }
 }
 
 #[test]

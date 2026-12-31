@@ -29,6 +29,7 @@ export function where(href) {
     // A task's review by its number, or a pull request's that no task holds by owner/name/number.
     review: here === "review" ? (number && !rest.length ? Number(number) : pullOf([id, ...rest].join("/"))) : null,
     menu: here === "menu" ? decoded(id ?? "") : null,
+    report: here === "reports" && id ? decoded(id) : null,
     // Quick run takes the Desk's whole width, with no reader beside it.
     run: here === "desk" && new URLSearchParams(searchOf(href)).get("view") === "run",
   };
@@ -39,9 +40,9 @@ export function leaves(node) {
   return Object.values(node).flat().flatMap(leaves);
 }
 
-// History took the Reports, Costs and Unrouted events pages, the Desk the Asks list, and Work the
+// History took the Costs and Unrouted events pages, the Desk the Asks list, and Work the
 // Tasks, Runs, Queue and Terminal pages: a view file that names them draws the place that took them.
-const RETIRED = { inbox: "history", reports: "history", costs: "history", asks: "desk", tasks: "work", runs: "work", queue: "work", terminal: "work" };
+const RETIRED = { inbox: "history", costs: "history", asks: "desk", tasks: "work", runs: "work", queue: "work", terminal: "work" };
 
 /**
  * The view file's tree with each retired panel drawn by the place that took it, once in the tree, so
@@ -50,7 +51,7 @@ const RETIRED = { inbox: "history", reports: "history", costs: "history", asks: 
  */
 export function placed(node, root = node, kept = new Set()) {
   if (node.panel) {
-    const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["reports", "costs", "history"].includes(panel));
+    const unrouted = node.panel === "inbox" && !leaves(root).some((panel) => ["costs", "history"].includes(panel));
     const panel = unrouted ? { panel: "history", opens: "unrouted" } : { panel: RETIRED[node.panel] ?? node.panel };
     return kept.has(panel.panel) ? null : (kept.add(panel.panel), panel);
   }
@@ -87,7 +88,7 @@ const plain = (layout) => Boolean(layout.tabs?.every((child) => child.panel));
 // Lists whose rows open a page of their own, so they take the whole width, with no drawer.
 const OWN_PAGE = ["work"];
 // Pages with neither a list nor a drawer.
-const UTILITY = ["history", "menu", "journals", "abbots"];
+const UTILITY = ["history", "reports", "menu", "journals", "abbots"];
 
 /**
  * The shell around the page: the class of its grid, the navigation entry that is current, and the

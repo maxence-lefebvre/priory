@@ -222,6 +222,11 @@ pub(super) fn result(
         crate::stack::relink(tx, run.task, &own)?;
     }
     moved_heads(tx, run, commit.as_deref(), branches.as_deref(), head)?;
+    // A new result's gates replace the ones a person stopped.
+    tx.execute(
+        "DELETE FROM stopped_watches WHERE wait IN (SELECT id FROM waits WHERE task = ?1)",
+        [run.task],
+    )?;
     if next == "done" && crate::plan::waits_for_approval(&summary) {
         unseen_plan(tx, run.task)?;
     }
@@ -515,7 +520,7 @@ fn fields_text(
 }
 
 /// The prompt that entering `step` queues: the step's own, then the brief and verification the
-/// plan gave.
+/// plan gave, then the latest JSON result a `run` step stored.
 pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite::Result<String> {
     let (brief, verification): (Option<String>, Option<String>) = tx.query_row(
         "SELECT plan_brief, verification FROM tasks WHERE id = ?1",
@@ -527,7 +532,8 @@ pub(crate) fn entry_prompt(tx: &Transaction, task: i64, step: &Step) -> rusqlite
         .map(|brief| format!("Brief: {brief}"));
     let verification =
         verification.map(|verification| format!("Prove the change with: {verification}"));
-    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification]
+    let result = super::run_results::prompt_line(tx, task)?;
+    let lines: Vec<_> = [Some(step_prompt(step)), brief, verification, result]
         .into_iter()
         .flatten()
         .collect();

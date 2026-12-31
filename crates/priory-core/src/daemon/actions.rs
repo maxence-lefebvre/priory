@@ -373,6 +373,10 @@ fn start_command(
     match script::spawn_held(&argv, &env, dir, &out, &err, timeout) {
         Ok(mut child) => {
             state::command_spawned(db, id, child.pid(), memory::start_time(child.pid()))?;
+            if step.result.is_some() {
+                // The tail may end with blank lines, which the last line does not count.
+                child.keep(tools::RESULT_LIMIT + 64);
+            }
             child.release();
             commands.push((id, child));
         }

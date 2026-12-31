@@ -199,12 +199,46 @@ fn known_head(shuffle: &Shuffle, pull: &Pull) -> String {
         .heads
         .iter()
         .rposition(|head| results.iter().any(|pushed| &pushed.commit == head));
-    let pin = match gate_pin(shuffle, pull) {
-        Some(Some(sha)) => at(&sha),
+    let gate = gate_pin(shuffle, pull);
+    let pin = match &gate {
+        Some(Some(sha)) => at(sha),
         _ => None,
     };
+    // GitHub's read of a lower head since the result names what was pushed, once the pull request
+    // had the worktree's commit as its head before the read's head. Events and reads interleave:
+    // read `d` came after the first `d` messages.
+    let first = |head: &str| {
+        let events = shuffle
+            .delivered
+            .iter()
+            .enumerate()
+            .filter_map(|(place, message)| {
+                (message.data["pull_request"].as_u64() == Some(pull.number)
+                    && message.data["head_sha"].as_str() == Some(head))
+                .then_some(2 * place + 1)
+            });
+        let reads = shuffle
+            .reads
+            .iter()
+            .filter(|(_, number, sha)| *number == pull.number && sha == head)
+            .map(|(delivered, _, _)| 2 * delivered);
+        events.chain(reads).min()
+    };
+    let local = results
+        .last()
+        .and_then(|pushed| pushed.heads.get(&pull.branch));
+    let fetched = shuffle
+        .reads
+        .iter()
+        .rev()
+        .find(|(delivered, number, _)| *delivered >= after && *number == pull.number)
+        .filter(|(_, _, head)| {
+            local.is_some_and(|local| first(local).is_some_and(|known| Some(known) < first(head)))
+        })
+        .and_then(|(_, _, head)| at(head))
+        .filter(|_| gate == Some(None));
     // A gate pinned before the newest result does not hide the head that result left.
-    let pinned = [pin, read, pushed].into_iter().flatten().max();
+    let pinned = fetched.or_else(|| [pin, read, pushed].into_iter().flatten().max());
     match pinned {
         // A head pushed after the result's commit, that an event since the result named. A late
         // event of an older head moves nothing.
@@ -415,7 +449,7 @@ fn held_applied(db: &Connection) -> Option<String> {
 }
 
 /// A task that has not ended waits on something that can end the wait: a run, a place in the
-/// queue, an open wait, an open ask, a hold, or a held answer. A blocked task waits on a person
+/// queue, an open wait, an open ask, a hold, a held answer, or a new head after a person's `stop`. A blocked task waits on a person
 /// who sees it.
 fn stuck(db: &Connection) -> Option<String> {
     db.query_row(
@@ -429,7 +463,9 @@ fn stuck(db: &Connection) -> Option<String> {
            AND NOT EXISTS (SELECT 1 FROM holds WHERE holds.task = tasks.id
              AND met IS NULL AND released IS NULL)
            AND NOT EXISTS (SELECT 1 FROM pending_answers JOIN asks ON asks.id = pending_answers.ask
-             WHERE asks.task = tasks.id AND outcome IS NULL)",
+             WHERE asks.task = tasks.id AND outcome IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM stopped_watches
+             JOIN waits ON waits.id = stopped_watches.wait WHERE waits.task = tasks.id)",
         [],
         |row| {
             Ok(format!(

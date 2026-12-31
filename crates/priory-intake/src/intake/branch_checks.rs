@@ -7,21 +7,39 @@ use super::{BRANCH_CHECKS, CHECKED, Observed, PASSING};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The base branches of `open` pull requests whose head has a failing check in `checks`.
-pub(super) fn red_bases<'a>(open: &'a [Pull], checks: &[Observed]) -> BTreeSet<&'a str> {
-    open.iter()
-        .filter(|pull| {
-            checks.iter().any(|check| {
-                check.kind == CHECKED
-                    && check.number == pull.number
-                    && check.data["head_sha"] == pull.head_ref_oid.as_str()
-                    && check.data["failing"]
-                        .as_u64()
-                        .is_some_and(|failing| failing > 0)
-            })
+/// The base branches of `open` pull requests whose head has a failing check in `checks`, and the
+/// branches under each down to the trunk: a branch that no open pull request of `repo` heads. Each
+/// maps to the base of the open pull request that heads it, so the daemon can follow a stack down.
+pub(super) fn red_bases<'a>(
+    repo: &str,
+    open: &'a [Pull],
+    checks: &[Observed],
+) -> BTreeMap<&'a str, Option<&'a str>> {
+    let mut bases = BTreeMap::new();
+    let red = open.iter().filter(|pull| {
+        checks.iter().any(|check| {
+            check.kind == CHECKED
+                && check.number == pull.number
+                && check.data["head_sha"] == pull.head_ref_oid.as_str()
+                && check.data["failing"]
+                    .as_u64()
+                    .is_some_and(|failing| failing > 0)
         })
-        .map(|pull| pull.base_ref_name.as_str())
-        .collect()
+    });
+    for pull in red {
+        let mut branch = pull.base_ref_name.as_str();
+        // The map ends a cycle of bases too: each branch enters it once.
+        while !bases.contains_key(branch) {
+            let below = open
+                .iter()
+                .find(|other| other.head_ref_name == branch && other.heads_in(repo))
+                .map(|other| other.base_ref_name.as_str());
+            bases.insert(branch, below);
+            let Some(below) = below else { break };
+            branch = below;
+        }
+    }
+    bases
 }
 
 /// How many pages of check runs the intake reads at a tip before it calls the read unknown.
@@ -29,12 +47,14 @@ const PAGES: usize = 10;
 
 /// The newest run of each check name at the tip of `branch` in `repo`, as one event. Its name
 /// holds the tip and what failed and still runs there, so a poll that finds no change publishes
-/// nothing. None when the branch has no check run, or the read failed or stopped short of the
-/// total GitHub counts: the daemon then judges the pull request's checks as if the base were
-/// unknown, never green.
+/// nothing. `below` is the base of the open pull request that heads `branch`, if one does. None
+/// when the branch has no check run, or the read failed or stopped short of the total GitHub
+/// counts: the daemon then judges the pull request's checks as if the base were unknown, never
+/// green.
 pub(super) fn branch_checks(
     repo: &str,
     branch: &str,
+    below: Option<&str>,
     baseline: bool,
 ) -> Result<Option<Observed>, String> {
     let path = format!(
@@ -73,12 +93,12 @@ pub(super) fn branch_checks(
         }
     }
     let join = |names: &BTreeSet<String>| names.iter().cloned().collect::<Vec<_>>().join(",");
-    let name = format!(
+    let mut name = format!(
         "github:{repo}:branches/{branch}:check-runs:{tip}:red={}:pending={}",
         join(&red),
         join(&pending)
     );
-    let data = json!({
+    let mut data = json!({
         "repo": repo,
         "branch": branch,
         "head_sha": tip,
@@ -89,6 +109,10 @@ pub(super) fn branch_checks(
         "errors": errors,
         "time": super::now()?.to_string(),
     });
+    if let Some(below) = below {
+        name.push_str(&format!(":base={below}"));
+        data["base_branch"] = json!(below);
+    }
     Ok(Some(Observed {
         kind: BRANCH_CHECKS,
         name,
@@ -121,4 +145,74 @@ fn all_runs(path: &str) -> Option<Vec<Run>> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Open pull request `number` from `head` into `base`, whose head lives in `from`.
+    fn pull(number: u64, head: &str, base: &str, from: &str) -> Pull {
+        serde_json::from_value(json!({
+            "number": number, "headRefName": head, "headRefOid": format!("sha{number}"),
+            "baseRefName": base, "headRepository": { "nameWithOwner": from }, "merged": false,
+            "state": "OPEN", "updatedAt": "2026-12-30T16:00:00Z", "reviews": { "nodes": [] },
+            "commits": { "nodes": [] },
+        }))
+        .expect("a pull request")
+    }
+
+    /// A red check at the head of pull request `number`.
+    fn red(number: u64) -> Observed {
+        Observed {
+            kind: CHECKED,
+            name: String::new(),
+            repo: "owner/repo".into(),
+            number,
+            label: None,
+            baseline: false,
+            data: json!({ "head_sha": format!("sha{number}"), "failing": 1 }),
+        }
+    }
+
+    #[test]
+    fn a_red_pull_request_on_a_stack_reads_every_base_down_to_the_trunk() {
+        let open = [
+            pull(1, "lower", "dev", "owner/repo"),
+            pull(2, "upper", "lower", "owner/repo"),
+            pull(3, "top", "upper", "owner/repo"),
+        ];
+        let bases = red_bases("owner/repo", &open, &[red(3)]);
+        assert_eq!(
+            bases.into_iter().collect::<Vec<_>>(),
+            [
+                ("dev", None),
+                ("lower", Some("dev")),
+                ("upper", Some("lower"))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cycle_of_bases_reads_each_branch_once() {
+        let open = [
+            pull(1, "a", "b", "owner/repo"),
+            pull(2, "b", "a", "owner/repo"),
+        ];
+        let bases = red_bases("owner/repo", &open, &[red(1)]);
+        assert_eq!(
+            bases.into_iter().collect::<Vec<_>>(),
+            [("a", Some("b")), ("b", Some("a"))]
+        );
+    }
+
+    #[test]
+    fn a_fork_s_branch_of_the_base_s_name_is_no_stack() {
+        let open = [
+            pull(1, "dev", "main", "someone/repo"),
+            pull(2, "feature", "dev", "owner/repo"),
+        ];
+        let bases = red_bases("owner/repo", &open, &[red(2)]);
+        assert_eq!(bases.into_iter().collect::<Vec<_>>(), [("dev", None)]);
+    }
 }

@@ -492,7 +492,7 @@ pull request fields, at the poll, and:
 ### `github.branch.check_runs`
 
 The newest run of each check at the tip of a base branch that an open pull request with a red check
-merges into. A poll publishes it once per tip and set of red and pending checks. Subject:
+merges into, or of a branch under that base in a stack. A poll publishes it once per tip and set of red and pending checks. Subject:
 `owner/name@<branch>`. It carries no pull request fields. See
 [pull-requests.md](../intake/pull-requests.md#check-runs-on-the-base-branch).
 
@@ -506,6 +506,7 @@ merges into. A poll publishes it once per tip and set of red and pending checks.
 | `pending` | array of strings | The checks whose newest run there has not concluded |
 | `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
 | `errors` | object | The first error line of each red check that has one, by name |
+| `base_branch` | string | Only when an open pull request heads `branch`, as in a stack: that pull request's base |
 
 ```json
 {
@@ -1507,6 +1508,7 @@ key.
 | `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
 | `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
 | `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
+| `say_refusal` | string or null, optional | Why the owner would refuse a person's say to the task because no agent runs its step, else null. Absent from an `ended` hold. The owner publishes it again when it changes. Another runner keeps it for the task's page, which then draws no Say. A held without it, from a build before it, clears the kept one |
 | `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
 | `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 | `to` | string, optional | The runner a move gives the task to. With `offer` and outcome `moved`, the held is the owner's consent: every runner moves the key to `to` |
@@ -2055,7 +2057,8 @@ never posted. Subject: `<runner>:<ask>`.
 ### `priory.ask.picture.wanted`
 
 A machine whose page reads a picture of another runner's ask, and holds no copy of it, wants its
-bytes. It sends one want a minute at most while the page waits. Only the runner that owns the ask
+bytes. It sends one want a minute at most while the page waits. A view-only machine also wants the
+images of each open ask as soon as it reads the ask's post. Only the runner that owns the ask
 answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the machine named in
 `from` keeps the parts. The owner answers only another runner's consumer or a view-only machine's,
 `priory.view.<host>`. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
@@ -2505,7 +2508,7 @@ what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
 ### `priory.report.commented`
 
-A person on another machine commented on a row of a runner's report, or replied in, resolved or
+A person on another machine commented on a part of a runner's report, or replied in, resolved or
 reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
 and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
@@ -2513,8 +2516,9 @@ and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>
 | ----- | ---- | ------- |
 | `runner` | string | The runner that holds the report |
 | `task` | integer | The report's task, by its number on that runner |
-| `comment` | `comment`, `reply`, `resolve` or `reopen` | The verb |
-| `on` | string | The row's id or key for `comment`, else the comment's number on that runner |
+| `comment` | `comment`, `reply`, `resolve`, `reopen` or `anchor` | The verb. `anchor` is a comment on a part that is no row named by its id or key, which a runner on a release before anchors refuses |
+| `on` | string | The row's id or key for `comment`, the comment's number on that runner for the others, and empty for `anchor` |
+| `anchor` | object, optional | With `anchor`: the part, as [`POST /api/reports/comment`](serve-writes.md#writes) takes it |
 | `text` | string, optional | The text of a comment or a reply |
 | `expected` | integer, optional | The report's revision the person saw, for `comment` |
 | `by` | string | `cli` or `serve` |

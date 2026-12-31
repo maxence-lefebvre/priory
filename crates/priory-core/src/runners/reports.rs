@@ -3,6 +3,7 @@
 //! runner's report goes to that runner, which applies it and says so (docs/daemon/runners.md).
 
 use super::{Error, send, stamped, submission};
+use crate::sections::anchors::Anchor;
 use crate::sections::{self, Choice, Comment, Remark};
 use crate::trace::Trace;
 use herdr_bus::Message;
@@ -339,11 +340,31 @@ pub(super) fn apply(
     // A refused write leaves nothing behind, while the message itself is still recorded.
     tx.execute_batch("SAVEPOINT reported")?;
     let done = match message.kind.as_str() {
+        // A comment on a part other than a row by its id says `anchor`, which a release before
+        // anchors refuses as malformed rather than storing it on a row.
+        REPORT_COMMENTED if data["comment"] == "anchor" => {
+            match serde_json::from_value::<Anchor>(data["anchor"].clone()) {
+                Ok(anchor) => {
+                    let comment = Comment {
+                        comment: Remark::Comment,
+                        on: String::new(),
+                        anchor: Some(anchor),
+                        text: data["text"].as_str().map(str::to_owned),
+                        expected: data["expected"].as_i64(),
+                        session: None,
+                        report: Some(task.to_string()),
+                    };
+                    sections::comment_in(tx, &comment, None, trace.factory)?
+                }
+                Err(error) => Err(format!("a malformed anchor: {error}")),
+            }
+        }
         REPORT_COMMENTED => match serde_json::from_value::<Remark>(data["comment"].clone()) {
             Ok(remark) => {
                 let comment = Comment {
                     comment: remark,
                     on: data["on"].as_str().unwrap_or_default().to_owned(),
+                    anchor: None,
                     text: data["text"].as_str().map(str::to_owned),
                     expected: data["expected"].as_i64(),
                     session: None,

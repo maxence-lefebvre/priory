@@ -75,7 +75,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
-    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk, and
+    /// whether a task's page offers Say.
     pub(super) leads: crate::handover::Workflows,
     /// The model a review guide's run uses, which a read with no guide names.
     guide_model: String,
@@ -500,7 +501,10 @@ pub(super) fn route(
                 };
                 *slot = Some(value);
             }
-            listing::revised(db, "reports", |db| sections::list(db, &filter).map(Some))
+            if let Some(abbot) = &filter.abbot {
+                filter.owned = served.abbots.owned(abbot);
+            }
+            listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
         }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             Ok(Some(
@@ -566,6 +570,7 @@ pub(super) fn route(
                     return Ok(None);
                 };
                 task["spent_usd"] = crate::spend::spent_usd(db, &served.book, id)?.into();
+                task["say_refusal"] = crate::tools::say_refusal(db, &served.leads, id)?.into();
                 Ok(Some(task))
             })
             .and_then(|task| crate::diff::attach(db, home, id, task)),

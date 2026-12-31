@@ -58,10 +58,11 @@ Each component's rules are under [Components](#components), in this order:
 - [Panel chrome](#panel-chrome)
 - [Terminal pane](#terminal-pane)
 - [Reports and tables](#reports-and-tables)
-- [Reports panel](#reports-panel)
+- [Reports](#reports)
 - [Flows panel](#flows-panel)
 - [Costs panel](#costs-panel)
 - [Meter](#meter)
+- [Plan usage](#plan-usage)
 - [Journals panel](#journals-panel)
 - [Abbot panel](#abbot-panel)
 - [Runbooks page](#runbooks-page)
@@ -345,14 +346,15 @@ and the rubric red `--count`.
 - **Top bar**, `--top-bar` (52 px), with a hairline under it: the factory name in the display
   role. A lost connection adds a dot and the word "reconnecting"; a live one shows nothing. A list
   panel shows its title in `--type-page`, then a search icon button and the factory name, a link
-  that opens [Settings](#settings) at its Factory group. The Desk's top bar holds the factory
-  name, the connection, Search and Add, with no title: its card names the turn.
+  that opens [Settings](#settings) at its Factory group. Every page top holds Search, then Add, a
+  `plus` icon button that opens the [Add](#add) sheet. The Desk's top bar holds the factory name,
+  the connection, Search and Add, with no title: its card names the turn.
   It stays sticky below the safe-area inset.
 - Every page top ends with Settings, a gear that opens `/menu`.
 - **Bottom bar**, `--tab-bar` (58 px plus the bottom safe area), on `--bar`, below 761 px: Desk,
-  Work, Add, History and Abbots in a factory that has one, each an icon over a `--type-tab` label.
-  Add opens the [Add](#add) sheet. The current place is in `--action-text`, with no fill. The
-  Desk carries the open-ask count on `--badge`.
+  Work, History, Abbots in a factory that has one, and Reports, each an icon over a `--type-tab`
+  label. The current place is in `--action-text`, with no fill. The Desk carries the open-ask
+  count on `--badge`.
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
   box. Use `height: 100dvh` so mobile browser bars do not hide the bottom bar.
 
@@ -360,12 +362,16 @@ and the rubric red `--count`.
 
 - **Top bar**, `--top-bar` (64 px) on `--bar`, from 761 px: the brand mark and "Priory", the
   factory name, a link to [Settings](#settings) at its Factory group, the connection state
-  while it is lost, then the places: Desk, Work, History and Abbots in a factory that has one,
+  while it is lost, then the places: Desk, Work, History, Abbots in a factory that has one, and Reports,
   each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
-  carries the open-ask count. On the right: the [search](#search) button, "Search or run" with its
-  `Ctrl K` key (`⌘ K` on a Mac), the [Add](#add) button, the mode button (moon or sun) and
-  Settings. Under 1100 px the places drop their icons and Search its key; under 930 px Search is
-  an icon.
+  carries the open-ask count. On the right: the [plan usage](#plan-usage) meters from 1024 px,
+  the [search](#search) button, "Search or run" with its `Ctrl K` key (`⌘ K` on a Mac), the
+  [Add](#add) button, the mode button (moon or sun) and Settings. Under 1240 px the places drop
+  their icons and Search its key. Under 1024 px Search is an icon and the bar's gaps narrow, and
+  under 861 px Add is an icon too. While the meters show, each step comes sooner, so the bar stays
+  one line in every theme with their longest word: under 1480 px the places drop their icons and
+  Search its key, under 1280 px Search is an icon, under 1200 px Add is an icon, and under 1100 px
+  the gaps narrow.
 - The rail is gone. Workflows, Journals, Memories, Appearance, Notifications and sign out are groups
   of [Settings](#settings). Runbooks stay under Work and `g b`, and the abbots on the Abbots page.
 - **List**: the selected view as an explorer list (below), at least 600 px wide at 1440 px. It
@@ -769,6 +775,12 @@ tasks are with agents or the world and when the person's last answer went out, t
 When turns come in while the person reads a quiet Desk, its title becomes "15 turns wait on you
 now." and a `.newturn` bar names the first, with Show it. Nothing else on the page moves.
 
+From 600 px the reader also draws this page whenever a list is open and no turn is selected, as
+`/?list=decide`. Its title follows what waits on the person, not the open list: an empty list
+beside lists that hold turns says "5 turns wait on you now." and names the first. A press on a
+ladder cell keeps the focus on the cell, and a move between lists keeps the page drawn, with its
+scroll.
+
 The banners sit above the card and the quiet Desk:
 
 - **Banners** that say nothing starts, the pause, the intake and a spend cap reached: a `--line`
@@ -825,7 +837,10 @@ unfolds the open group, cause or failing source, or the group of the open member
   since waits below the line until it is read.
 - A **cause** is a row in Limits, under the muted line "Holding work, not a turn", in
   `--text-3`: the pause, each spend or usage cap, a log the runner cannot reach. Its title is the
-  daemon's line, and its subtitle says how many tasks wait under it. A failing source's report
+  daemon's line, and its subtitle says how many tasks wait under it. A usage cap's title is "New
+  runs wait at the 7-day cap", with the `gauge` tile, and its page says that the plan usage shows
+  the reading, the cap, the pace and the reset, with an Open plan usage button: the numbers live
+  in one place. A failing source's report
   row folds the timed-out waits under it the same way. Its page gives the daemon's line in the
   page's clock, "Paused since 00:33 until 04:08: moving the till database.", then what waits, one
   line per task from the text's edge, and what clears it, such as "The pause ends at 14:00." or "It clears with a higher ceiling
@@ -852,10 +867,14 @@ unfolds the open group, cause or failing source, or the group of the open member
   sends on its second press. Then what failed, with Open, and what merged. The line is kept by the
   server for the person, so every device lists the same; it moves on a look an hour or more after
   the last. `W` opens the page. Its dock is "Start with <first turn>" and Open History.
+- Under 1024 px, "**Plan usage 7d 54%**", with the `gauge` tile, is the last row above the bands,
+  on every list of the Desk's All, with or without turns: "Near cap, new runs wait at 60%". It
+  opens the [plan usage](#plan-usage) detail. From 1024 px the top bar holds the meters instead.
 
 On a phone the reader fills the screen, and its dock's All opens the list as a sheet; `/?list=all`
 with no turn shows the list alone. The phone's top bar holds the factory name, a link
-to [Settings](#settings), the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked.
+to [Settings](#settings), the connection, Search and Add. From 600 px the list sits beside the reader, the current row marked, and a list with no turn
+selected has the caught-up page in the reader.
 
 ### Settings
 
@@ -1042,7 +1061,7 @@ first row under the top bar. Feed answers "what happened since I was last here",
 did it cost" (the [Costs panel](#costs-panel)). Feed reads `/api/history?since=` and a page of
 older entries at a time with `before`. Its nav item and tab carry the `history` icon. The page sits
 on `--surface`. A view
-file's `inbox`, `reports` and `costs` panels draw History, once per node. A view file whose only
+file's `inbox` and `costs` panels draw History, once per node. A view file whose only
 such panel is `inbox` opens History on Unrouted, and its nav item goes to `/history?kind=unrouted`.
 
 - **Since line**: "Since 22:40 last night" in the page role, with its span, "9 h 20 min.", in
@@ -1057,7 +1076,7 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
   answered take "+" while older entries wait to load. Failed counts the whole range, so it never
   takes one.
 - **Groups** in this order, each a group header with its count: Went wrong, Answered for you
-  ("1 by autopilot, 2 by a lead"), Landed, then Reports and journals. A group's count takes "+"
+  ("1 by autopilot, 2 by a lead"), Landed, then Notes and journals. A group's count takes "+"
   when the head's does. Went wrong holds every failure of the range, however old, up to 100, and
   past them ends with a `--text-3` line, "4 older failures not shown.". A failure that is over
   reads "failed, now done", since the task's reason now names something else. A row is a turn mark or an
@@ -1068,18 +1087,16 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
   - A merge carries the `done` mark and opens its task. Its line says what landed, "acme/shop#211
     merged: Show the VAT number on the invoice PDF", with the pull request's title, else its
     task's. Another runner's merge reads "on desktop".
-  - A failure carries `stopped` with "failed 2 times". A report carries the `reports` icon and opens
-    at `?report={task}`; a posted note carries `message-text`; a journal entry carries `journal`
-    and opens its journal.
+  - A failure carries `stopped` with "failed 2 times". A posted note carries `message-text`; a
+    journal entry carries `journal` and opens its journal. Reports live in [Reports](#reports).
 - **Older entries** go under an **Earlier** group, below the groups, so a page that loads never
   moves what the person reads. The groups keep only the entries older than the oldest one the
   first page held. "Show older entries" loads the next page, and reads "Loading older entries…"
   meanwhile.
 - **Foot**: one `--text-3` line says what the list does not hold: "Another runner's answers,
-  failures and posted notes stay on that runner: only its merges, reports and journal entries reach
+  failures and posted notes stay on that runner: only its merges and journal entries reach
   here."
-- **Filters**, chips in the address, on Feed only: All, Reports (`?kind=report`, every dossier
-  report), Answered, Snoozed and Asks (the [Asks list](#asks-list)), Ended (ended tasks), Unrouted
+- **Filters**, chips in the address, on Feed only: All, Answered, Snoozed and Asks (the [Asks list](#asks-list)), Ended (ended tasks), Unrouted
   (the [unrouted events](#unrouted-events)). The Costs tab is `?lens=costs`, and the old
   `?lens=attention` opens it scrolled to Your attention. Unrouted shows its count, the Desk's unrouted, unheard and dropped
   events, when it is above zero. It counts the last 24 hours, as its list holds them.
@@ -1102,9 +1119,9 @@ such panel is `inbox` opens History on Unrouted, and its nav item goes to `/hist
   not load the history" with Retry. A failed re-read
   keeps the rows with a warning note and Retry. Nothing since the visit reads "Nothing happened for
   you since 22:40 last night." and what shows here.
-- **Moved addresses**: `/tasks?view=changed`, `/reports`, `/reports/{task}`, `/costs`,
-  `/costs?view=attention` and `/inbox` redirect to History's matching address, keeping the rest of
-  the query and the hash.
+- **Moved addresses**: `/tasks?view=changed`, `/costs`, `/costs?view=attention` and `/inbox`
+  redirect to History's matching address, keeping the rest of the query and the hash.
+  `/history?report={task}` and `/history?kind=report` redirect to [Reports](#reports).
 
 ### Unrouted events
 
@@ -2152,6 +2169,22 @@ it is. It replaces the Tasks, Runs, Queue and Terminal pages. A view file's `tas
   turn, which names its reason and its conditions: "Waits on the world: held: needs the paged
   endpoint, waits for task ENG-231 to end". Waits on you shows its first 3 rows, then "7 more wait
   on you", which opens the rest in place, and Open the Desk.
+- **Waiting on the world by kind**: the group folds its rows by what each task waits for, in this
+  order: For a date, For a pull request, For a deploy, For CI, For another task or issue, and For
+  something else. A kind with no task draws nothing. The kind comes from the task's `conditions`
+  and `waits`: the one its turn is on, else its first unmet condition, else its first open wait.
+  It never comes from the sentence, so a task shows once. Another runner's asleep task carries no
+  waits, so it lands under For something else. Each kind's head is a `summary`, 44 px tall, with
+  a `chevron-down` in `--text-3`, its title in 600 `--type-caption` `--text-2`, its count, and,
+  while shut, a hint at its right end in `--text-3`: "Today 21:00 to Mon 8 Mar 09:00",
+  "acme/shop#212 and acme/api#88", "production". For a pull request starts open, every other kind
+  shut. A search or a filter opens every kind, and the picked row's kind stays open. A shut kind
+  draws no row. Under For a date the rows run soonest first, and each meta line starts with its
+  date, "Tomorrow 10:00", as a queued row starts with `#2`. Under For a pull request, a strip on
+  `--bg` names each pull request in 500 mono `--type-mono`, linked to GitHub, with "3 wait on it"
+  at its end, over the tasks that wait on it. The pull request most tasks wait on comes first.
+  Each row keeps the server's sentence. The design is the Claude Design canvas "Work By turn:
+  Waiting on the world by kind", with the folds of its second variant.
 - **Keys**: `j` and `k` move the pick across cards or rows, `Enter` opens the picked task, Alt+Up
   and Alt+Down reorder a queued row By turn ("reorder, or drag" in the key bar), `s` focuses Say,
   `m` switches between the floor and By turn, and `/` searches. A key bar under the board shows
@@ -2256,6 +2289,12 @@ person scrolls, touches or types. With no entry named, it opens at its top.
   says. It opens with the issue and the brief, then each run, result, answered ask and event, in
   time order, then the progress and the pull request, the terminal, the prompts not typed yet, and
   the open asks last.
+- A code step that stored a JSON result is an entry at its time: its state tile, "probe, found"
+  and "Code step" after a `terminal` icon in `--text-3`, with no box. The object's `summary` string
+  follows as plain text, never Markdown, since a program wrote it. The whole object sits in a closed
+  fold drawn as a `:::details` row, "JSON result" with "4 lines, 4 words", which opens to the
+  object as indented JSON in mono on `--raised`, at most 24 lines tall, scrolling inside its box.
+  A step that stored no object has no entry: a stopped task's card shows its error.
 - An answered entry's question links its ask's page. An answer a person gave takes the "Yours"
   mark, "Answered by a person"; auto's, autopilot's, a lead agent's and a session's take the double
   chevron. An answer with no recorded author reads "Answered". A withdrawn ask is an entry too:
@@ -2540,13 +2579,28 @@ One ladder draws a task's workflow and a runbook's steps: an ordered list of run
   sideways on a phone.
 - Headers in `--type-caption`, `--text-3`, sentence case.
 
-### Reports panel
+### Reports
 
-A report opens from its row on [History](#history), at `/history?report={task}`, and its page
-title reads "Report".
+Reports is a place of its own, after Abbots, with the `reports` icon and `g r`. `/reports` is the
+shelf beside the reader; `/reports/{task}` opens that report in the reader, and its page title reads
+"Report". A view file's `reports` panel draws it.
 
-- **Toolbar**: above the scroll region, a back chevron, "Every report", to `/history?kind=report`,
-  then the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
+- **Shelf**: a list panel, "Reports" at `--type-page`, `clamp(272px, 30vw, 368px)` wide beside the
+  reader. Under its title sits the week strip, then every report by day, newest first, each day a
+  group header, "Today, Thu 31 Dec" or "Wed 30 Dec", with its count.
+- **Week strip**: seven days that end today or a whole number of weeks before it, each its weekday
+  in `--text-2` over its number, and its count under it when it has reports. Today's number is in
+  `--action-text`; the picked day sits on `--emph`. A day opens `?day=YYYY-MM-DD`, which lists that
+  day alone and ends with "Show every day". The arrows, or `[` and `]`, move the strip a week,
+  `?week=` naming its last day; the later arrow is disabled on the current week. Under 1280 px and
+  from 600 px the arrows sit above the days, so each day keeps its width.
+- **Shelf row**: the greeting in weight 600 with its time aside in `--text-2`, then the report's
+  line in `--text-2` when it says more. The report the reader shows carries `aria-current="page"`
+  on `--action-soft` with an inset `--action` outline. `j` and `k` open the next and previous row.
+  A row keeps the day and week, so the shelf never moves while the person reads.
+- **Reader**: with no report named, it shows the shelf's newest. On a phone the shelf is a page of
+  its own and a report pushes over it, with a back link, "Reports", to the same day and week.
+- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
@@ -2554,7 +2608,7 @@ title reads "Report".
   the task that wrote it and "Since 18:00. 2 picks to agree.", then a 6 px `--action` progress bar
   on `--raised` with "1 of 4 agreed". A report with no pick shows no bar.
 - **Sections** in the report's own order, each a `.sect` with its title and its count. Section
-  chips sit under the header and stick to the top. From 1024 px they become a 200 px list on the
+  chips sit under the header and stick to the top. With 720 px of reader width they become a 200 px list on the
   left, sticky, with each section's count. The lit chip is the last section whose top has passed
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
@@ -2590,7 +2644,9 @@ title reads "Report".
 
 | State | What shows |
 | ----- | ---------- |
-| empty | "No report has this address. See every report.", the link going to `/history?kind=report` |
+| empty shelf | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
+| empty day | "No report is for this day." |
+| no such report | "No report has this address. See every report.", the link going to `/reports` |
 | loading | The page's loading state, then the report |
 | offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
 | picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
@@ -2738,7 +2794,40 @@ A meter shows a share or a budget: a 6 px bar, 96 px wide unless its row gives i
 `--line` behind a `--text` fill, with round ends. It is a `role="meter"` with its value from 0 to
 100 and an `aria-valuetext` in words, such as "65% of this week's priced cost", and the same words
 or number sit beside it, so the bar never says it alone. By workflow in the [Costs panel](#costs-panel)
-uses it.
+uses it. A plan usage meter adds a cap line, a hatch, a pace tick and a state: see
+[Plan usage](#plan-usage).
+
+### Plan usage
+
+How full the Claude plan's windows are, from `/api/usage`, against the usage cap that holds now.
+The design is [cockpit-patterns.md](docs/design/cockpit-patterns.md#the-plan-usage-meters).
+
+- **Top bar, from 1024 px**: one button before Search, 44 px tall, with a window per block, `5h`
+  then `7d`: its name and its percent in 11.5 px mono, and under them a 58 by 4 px meter. A word
+  follows only when a window is not under, the worst one: "At cap", "Stale" (with a cap), "Near
+  cap", "Ahead of pace", "Stale", "No reading". The button's right edge stays put, so a word that
+  comes or goes moves nothing under the pointer.
+- **The meter**: the fill in `--text-2`; `--tile-warn` when near, `--tile-danger` at the cap. The
+  cap is a 2 px `--text` line, 2 px taller than the bar, at the ceiling that holds now, and the
+  part past it is a hatch in `--control-line`: new runs wait there. The pace is a 1 by 4 px tick
+  in `--text-3` under the bar, from the server's `pace` only. A cap whose `when` does not hold now
+  draws no line and no hatch.
+- **Stale and missing look apart from low**: a stale reading fades its fill to 35% and says
+  "Stale", in `--warn-text` while a cap holds new runs, else `--text-3`. No reading draws a dashed
+  track and "none", never 0%. An account billed by use says "Billed by use", with no meter. Before
+  the first read, or with no reading and no cap, nothing is drawn.
+- **The detail**: a press on the meters, `U`, or the Desk's row opens it. From 600 px it is a
+  340 px popover on `--surface` beside what opened it, with a clear scrim; on a phone it is a
+  sheet. It holds "Plan usage", "The account the runs use, as of 2 min ago", then per window its
+  name, word and percent in 17 px, an 8 px meter, and one paragraph: how old when stale, the
+  points ahead of or behind an even spend, the points left before the cap or "New runs wait",
+  and "Resets in 2 h 10 min." under a day or "Resets Mon 09:00.". A legend names the line, the
+  hatch and the tick, and "Open Costs for spend" opens History's Costs. Offline it keeps the last
+  reading and adds "Not read again while the connection is lost." The focus lands on its title
+  and goes back to its opener on `Esc`. It takes no tap for 600 ms, so a double tap never lands
+  in it.
+- **Reads**: `/api/usage` on the first draw, then again with a refresh at most once a minute,
+  and on an open once the reading is a minute old.
 
 ### Journals panel
 
@@ -2763,7 +2852,7 @@ like the task page.
   Under them, a string body draws as [Markdown](#markdown) on `--raised`. An object body stays its
   JSON in a `pre` block. Either clips to 64 px when it runs
   past four lines.
-  "Show the whole entry" opens it. "Show older entries" reads the next 50.
+  "Show the whole entry" opens it in full, with no scroll of its own. "Show older entries" reads the next 50.
 - **Documents** (`/menu/journals/NAME/documents` arrives at them, as `#documents` does on an abbot's page): one row per document, its name, who put it, when
   and its size. A row opens to its body, drawn as an entry's is, with Copy and "Open its run".
 - **Summary**: the body's `summary` string when it has one, else its first line.
@@ -2791,7 +2880,7 @@ like the task page.
 ### Abbot panel
 
 Abbots is a place of its own. `/abbots` is a directory of every [abbot](docs/design/abbots.md), and
-each abbot has a page at `/abbots/ID` with three views: **Talk**, **Watching** and **Plan**. The
+each abbot has a page at `/abbots/ID` with four views: **Talk**, **Reports**, **Watching** and **Plan**. The
 page reads, and it sends what the person writes to the abbot. A row opens the ask or the task, as
 the Desk's rows do. The page sits on `--surface`.
 
@@ -2876,9 +2965,9 @@ the Desk's rows do. The page sits on `--surface`.
   its breaker since 03:12. Answer its ask", the link opening the breaker's ask, or "Capped until
   06:00", each with a `--tile-warn` dot; "Retired since Dec 18. A message still wakes it." A time
   today is `HH:MM`; a start on another day is its date, and an end its date and time.
-- **Views**: a segmented control with Talk, Watching and Plan, each an icon and its name, 34 px tall
+- **Views**: a segmented control with Talk, Reports, Watching and Plan, each an icon and its name, 34 px tall
   and 44 px on a coarse pointer. The checked one is on `--action-soft` in `--action-text`. A
-  `--line` rule ends the head. The pick replaces the address's hash (`#talk`, `#watching`,
+  `--line` rule ends the head. The pick replaces the address's hash (`#talk`, `#reports`, `#watching`,
   `#plan`), so a reload and a second tab open it, and Back leaves the page. The older `#work` opens
   Plan, and `#journal`, `#documents` and `#entry-ID` open the journal under Watching. While a
   message failed, Talk reads "Talk, not sent" with the last words in `--danger-text`, and a new
@@ -2888,7 +2977,10 @@ the Desk's rows do. The page sits on `--surface`.
 - **Beside the view**: from 1120 px a column of 215 to 300 px at the right holds only what the
   vitals line does not say: **Plan** with the project, its segments, "1 of 4 steps done" and "Step
   2, waiting: TITLE", or "No project, so no plan."; then **Last 10 wakes** as wake bars and "See
-  what it watches". Each is left out beside its own view. Below 1120 px the column goes, and the
+  what it watches"; then **Reports**, its three newest, each its headline as a link in 14 px
+  weight 600 `--action-text` over "Tue 29 Dec, 07:02. 4 picks open" in 13 px `--text-2`, then
+  "All its reports", or "All 7 of its reports" past three. The open report's link is `--text`,
+  underlined, with `aria-current="page"`. Each is left out beside its own view. Below 1120 px the column goes, and the
   view holds its facts in full, at most 680 px wide.
 - **Wake bars**: one 8 px bar per wake of `wakes`, 3 px apart and 24 px tall at most, oldest on the
   left. A bar is as tall as its cost against the dearest of them, from 30%, with a 2 px rounded top:
@@ -2913,15 +3005,36 @@ the Desk's rows do. The page sits on `--surface`.
     its face and name, from the `triage` entry of the same wake. With no sentence, Priory says the
     outcome in `--text-3`: "It acted.", "It wrote a note.", "It went back to sleep." or "It asked
     you.". The cost sits at the right. Each row opens its task.
-  - **Caps**, the meter below, then **Journal** with its newest entry.
+  - **Caps**, the meter below, then **Journal** with its newest entry: its age on a line of its
+    own in `--text-3`, then its summary cut at 3 lines, a link to that entry in the journal. Under
+    it, "Open the journal, N entries".
   - On a view-only machine one line replaces the wake log and the caps: "Spend, workers and wakes
     show on the machine that runs this abbot." Once another runner's post is 10 minutes old, the
     head says "From desktop, 2 h ago. It may still run there." once, as a `.warnline` with
     `circle-alert` in `--warn-text`; younger, "From desktop, 2 min ago" in `--text-3`.
+- **Reports**: its own reports, from `/api/reports?abbot=ID`, which also keeps its older reports
+  with no writer whose series is a trigger it owns now. "Reports" at 20 px with the count in
+  `--text-2`, then one card per report, newest first, 12 px apart: `--surface` with a
+  `--control-line` edge, `--action` on hover, `--radius-md`, padded 14 px by 16 px. A card holds
+  "Tue 29 Dec, 07:02" in 13 px `--text-2`, with ", on desktop" for another runner's, then the
+  headline in 17 px weight 600, then the report's line in `--text-2` cut at two lines when it says
+  more than the headline, then "4 picks open" in 13 px weight 600 `--action-text` with an
+  `--action` edge when any pick is open. The series head, the week strip, the chart and the unread
+  dot of the design wait for the server's series names, blocks and read state. A card opens
+  `/abbots/ID?report=TASK#reports`.
+- **A report on its page**: the report in the [Reports reader](#reports), one component, under a
+  back link named after the abbot that returns to `#reports`. On a wide screen it fills the main
+  column, with the column beside it as for Reports, so the directory and the side column stay;
+  on a phone it takes the screen. The head and views go while it is open. The browser's Back
+  returns to where the person was, Talk or Reports.
 - **Journal**: under Watching, with a link back to it, the journal as the [Journals
   panel](#journals-panel) draws it, with a Journal menu of each journal it owns that holds anything,
   its own first, when it owns two or more. The address's `?journal=NAME` picks one, and a name it
-  does not own opens its own.
+  does not own opens its own. Its "Journal" heading follows the back link, and its rows start at
+  the view's edge, with no gutter of their own.
+- **Moving between them**: a link, Back or the Journal menu that moves between Watching and a
+  journal shows the top of what it opened and gives its heading the focus. A pick in the views
+  keeps the focus on the views.
 - **States** each say themselves once, in words:
 
   | State | What the page says |
@@ -2930,6 +3043,7 @@ the Desk's rows do. The page sits on `--surface`.
   | No project | Plan: "NAME has no project, so it keeps no plan." Beside the view: "No project, so no plan." |
   | No trigger | Watching: "It owns no trigger yet." The row: "no trigger" |
   | No wake yet | Beside the view: "It has not woken yet." Watching: no bars, and the log says so |
+| No report | Reports and beside the view: "NAME has written no report yet." The server sends no time for its next one, so the line names none |
   | Nothing waits on the person | No For you and no Everyone head: the abbots alone |
   | Paused | The head's state line links the breaker's ask; the row says "Paused" |
   | Capped | "Capped until 06:00" in the head; the row says "Capped", its meter full |
@@ -3279,8 +3393,9 @@ every duration is zero, so each change below happens in place.
   carries `aria-keyshortcuts` and a `kbd` "Ctrl Enter" (`⌘ Enter` on a Mac), hidden on a touch
   screen. A box under several acts, such as a review's summary, takes no send key.
 - **Shortcuts sheet.** `?` opens it at any width. It is a modal `dialog` over `--scrim`, like Add's:
-  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K` and Send what you wrote `Ctrl Enter`, Go to,
-  This list, A runbook, A review, A task, Work, History and An open ask. One letter means one
+  the title "Keyboard shortcuts", a Close button, then the groups of name and `kbd` rows: Anywhere, with Search or run `Ctrl K`, Plan usage `U` and Send what you wrote `Ctrl Enter`, Go to,
+  This list, A runbook, The Desk, Reports (`j` `k`, `[` `]` and `/` to search the report), Quick
+  run, A review, A task, Work, History and An open ask. One letter means one
   thing on every page that has it: `s` is Say, `l` is Later, `t` opens the task. Go to ends with Next ask, `g n`. The groups sit in two columns at 600 px and wider, one below. Its last
   row is the checkbox "Single-key shortcuts on this device", on by default and kept in this
   browser. Off, no letter, digit or symbol key acts (WCAG 2.2, 2.1.4); `Enter` and `Esc` still

@@ -6,25 +6,34 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Map, Value, json};
 
-/// Which reports a list shows: those of one series, of one abbot, or both.
+/// Which reports a list shows: those of one series, of one abbot, or both. With `abbot`, a report
+/// whose writer is unknown joins when its series is that of a trigger in `owned`, the triggers the
+/// abbot owns now.
 #[derive(Default)]
 pub struct Filter {
     pub series: Option<String>,
     pub abbot: Option<String>,
+    pub owned: Vec<String>,
 }
 
 /// Every report's head on any runner, with `number`, its task's number on its runner.
 const HEADS: &str = "SELECT reports.task AS task, heads.date AS date, heads.greeting AS greeting,
+       titles.headline AS headline, titles.line AS line,
        reports.put AS put, NULL AS runner, NULL AS key, heads.writer AS writer,
        heads.abbot AS abbot, heads.series AS series, heads.picks_open AS picks_open,
-       heads.picks_total AS picks_total, heads.comments_open AS comments_open,
-       reports.task AS number
+       heads.picks_total AS picks_total,
+       coalesce(counts.open, heads.comments_open) AS comments_open, reports.task AS number
      FROM reports JOIN report_heads AS heads ON heads.task = reports.task
+       LEFT JOIN report_titles AS titles ON titles.task = reports.task
+       LEFT JOIN report_comment_counts AS counts ON counts.task = reports.task
      UNION ALL SELECT reports.runner || ':' || reports.task, heads.date, heads.greeting,
+       titles.headline, titles.line,
        reports.put, reports.runner, reports.key, heads.writer, heads.abbot, heads.series,
        heads.picks_open, heads.picks_total, heads.comments_open, reports.task
      FROM remote_reports AS reports JOIN remote_report_heads AS heads
-       ON heads.runner = reports.runner AND heads.task = reports.task";
+       ON heads.runner = reports.runner AND heads.task = reports.task
+       LEFT JOIN remote_report_titles AS titles
+         ON titles.runner = reports.runner AND titles.task = reports.task";
 
 /// The series of a task's reports: its trigger's, or for a request by hand, its workflow and its
 /// key with each date as `*` when the key holds one. None for a one-off request.
@@ -38,14 +47,7 @@ pub(crate) fn series(trigger: &str, workflow: &str, key: &str) -> Option<String>
 /// `key` with each `YYYY-MM-DD` as `*`, or none when it holds no date.
 fn undated(key: &str) -> Option<String> {
     let bytes = key.as_bytes();
-    let date = |at: usize| {
-        bytes.get(at..at + 10).is_some_and(|day| {
-            day.iter().enumerate().all(|(index, byte)| match index {
-                4 | 7 => *byte == b'-',
-                _ => byte.is_ascii_digit(),
-            })
-        })
-    };
+    let date = |at: usize| dated_at(bytes, at);
     let (mut stem, mut from, mut at) = (String::new(), 0, 0);
     while at < bytes.len() {
         if date(at) {
@@ -59,6 +61,24 @@ fn undated(key: &str) -> Option<String> {
         }
     }
     (from > 0).then(|| stem + &key[from..])
+}
+
+/// Whether a `YYYY-MM-DD` starts at byte `at` of `bytes`.
+fn dated_at(bytes: &[u8], at: usize) -> bool {
+    bytes.get(at..at + 10).is_some_and(|day| {
+        day.iter().enumerate().all(|(index, byte)| match index {
+            4 | 7 => *byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
+    })
+}
+
+/// The first `YYYY-MM-DD` in `key`, if any.
+pub(super) fn first_date(key: &str) -> Option<&str> {
+    // A date is ASCII, so it starts and ends on a character boundary.
+    (0..key.len())
+        .find(|at| dated_at(key.as_bytes(), *at))
+        .map(|at| &key[at..at + 10])
 }
 
 /// Sets `task`'s writer and series, as the factory names them now, unless a write set them before.
@@ -111,8 +131,10 @@ pub(super) fn headed(
 ) -> rusqlite::Result<Value> {
     let query = match runner {
         None => {
-            "SELECT writer, series, picks_open, picks_total, comments_open FROM report_heads
-             WHERE ?1 IS NULL AND task = ?2"
+            "SELECT writer, series, picks_open, picks_total,
+               coalesce((SELECT open FROM report_comment_counts AS counts
+                 WHERE counts.task = heads.task), comments_open)
+             FROM report_heads AS heads WHERE ?1 IS NULL AND task = ?2"
         }
         Some(_) => {
             "SELECT writer, series, picks_open, picks_total, comments_open
@@ -170,20 +192,76 @@ pub(super) fn neighbours(db: &Connection, mut report: Value) -> rusqlite::Result
     Ok(report)
 }
 
+/// Which report of a series `--series` and `--date` name.
+#[derive(Debug, PartialEq)]
+pub enum Dated {
+    /// The report written last of its date, by its task as `show` takes it, and how many
+    /// reports of the series share that date.
+    Found { task: String, on_date: i64 },
+    /// No report of that date: the nearest dates of the series before and after it.
+    Gap {
+        before: Option<String>,
+        after: Option<String>,
+    },
+    /// The series has no report.
+    Empty,
+}
+
+/// The report of `series` dated `date`, or the newest by date with none, on any runner: the
+/// last of that date in the order `older` and `newer` follow.
+pub(super) fn dated(db: &Connection, series: &str, date: Option<&str>) -> rusqlite::Result<Dated> {
+    let found = db
+        .query_row(
+            &format!(
+                "SELECT task, count(*) OVER (PARTITION BY date) FROM ({HEADS})
+                 WHERE series = ?1 AND (?2 IS NULL OR date = ?2)
+                 ORDER BY date DESC, put DESC, runner IS NULL DESC, runner DESC, number DESC
+                 LIMIT 1"
+            ),
+            params![series, date],
+            |row| Ok((cell(row.get_ref(0)?), row.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    if let Some((task, on_date)) = found {
+        let task = match task {
+            Value::String(task) => task,
+            task => task.to_string(),
+        };
+        return Ok(Dated::Found { task, on_date });
+    }
+    let Some(date) = date else {
+        return Ok(Dated::Empty);
+    };
+    let (before, after) = db.query_row(
+        &format!(
+            "SELECT max(iif(date < ?2, date, NULL)), min(iif(date > ?2, date, NULL))
+             FROM ({HEADS}) WHERE series = ?1"
+        ),
+        params![series, date],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(match (before, after) {
+        (None, None) => Dated::Empty,
+        (before, after) => Dated::Gap { before, after },
+    })
+}
+
 /// Every report's head on any runner that `filter` keeps, newest first in the order `show` picks
 /// the latest.
 pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     let mut statement = db.prepare(&format!(
         "SELECT task, date, greeting, put, runner, key, writer, series, picks_open, picks_total,
-           comments_open
-         FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2)
+           comments_open, coalesce(headline, greeting), line, abbot IS ?2
+         FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2
+           OR (writer IS NULL AND series IN (SELECT 'trigger/' || value FROM json_each(?3))))
          ORDER BY {}",
         super::remote::NEWEST
     ))?;
+    let owned = serde_json::to_string(&filter.owned).expect("names serialize");
     let rows = statement
-        .query_map(params![filter.series, filter.abbot], |row| {
+        .query_map(params![filter.series, filter.abbot, owned], |row| {
             let text = |index| row.get::<_, Option<String>>(index);
-            Ok(json!({
+            let mut head = json!({
                 "task": cell(row.get_ref(0)?),
                 "date": text(1)?,
                 "greeting": text(2)?,
@@ -194,10 +272,27 @@ pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> 
                 "series": text(7)?,
                 "picks": { "open": row.get::<_, i64>(8)?, "total": row.get::<_, i64>(9)? },
                 "comments_open": row.get::<_, i64>(10)?,
-            }))
+                "headline": text(11)?,
+                "line": text(12)?,
+            });
+            if filter.abbot.is_some() {
+                let by_writer = row.get::<_, bool>(13)?;
+                head["matched"] = if by_writer { "writer" } else { "series" }.into();
+            }
+            Ok(head)
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(Value::Array(rows))
+}
+
+/// The trigger, and for a request by hand the workflow, whose tasks make up `series`; none for a
+/// name no series has.
+pub(super) fn makers(series: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(trigger) = series.strip_prefix("trigger/") {
+        return Some((trigger, None));
+    }
+    let (workflow, _) = series.strip_prefix("cli/")?.split_once('/')?;
+    Some(("cli", Some(workflow)))
 }
 
 /// A task column: a number of this machine or `<runner>:<number>`.

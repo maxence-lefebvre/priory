@@ -19,6 +19,7 @@ import { openKeys } from "../components/KeysSheet.jsx";
 import { Connection, FactoryName, SettingsLink } from "../components/Frame.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { PageState, readError } from "../components/PageState.jsx";
+import { AddIcon } from "../components/PhonePage.jsx";
 import { SearchButton } from "../components/SearchButton.jsx";
 import { Countdown } from "../components/Countdown.jsx";
 import { Time } from "../components/Text.jsx";
@@ -329,7 +330,7 @@ const WatchReader = memo(function WatchReader({ kind, item, ...props }) {
 // The phone's top: the factory's name, the connection, the search and Settings; Add sits in the bottom bar (DESIGN.md, Phone).
 const DeskTop = memo(function DeskTop() {
   const factory = useViews().data?.factory;
-  return <div className="top"><FactoryName factory={factory} /><span className="sp" /><Connection /><SearchButton compact /><SettingsLink /></div>;
+  return <div className="top"><FactoryName factory={factory} /><span className="sp" /><Connection /><SearchButton compact /><AddIcon /><SettingsLink /></div>;
 });
 
 /**
@@ -458,13 +459,11 @@ export const DeskList = memo(function DeskList() {
   );
 });
 
-/** The reader beside the Desk's list. */
+/** The reader beside the Desk's list: a list with no turn selected draws the caught-up page. */
 export const DeskDrawer = memo(function DeskDrawer() {
   const read = useDeskData();
-  const { href } = usePlace();
-  const listed = listOf(searchOf(href)) !== null && cardOf(searchOf(href)) === null;
   if (!read.data) return <aside className="drawer" aria-label="Your turn" />;
-  return <aside className="drawer" aria-label="Your turn">{listed ? <p className="empty">Select a turn to read it here.</p> : <Deck data={read.data} phone={false} />}</aside>;
+  return <aside className="drawer" aria-label="Your turn"><Deck data={read.data} phone={false} /></aside>;
 });
 
 /** The Desk alone on a phone: the list with Start when the address names no turn, else the reader. */

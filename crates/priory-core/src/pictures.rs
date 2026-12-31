@@ -1,6 +1,6 @@
 //! The pictures and videos an ask shows: each `![alt](path)` of its question, its text and its plan
-//! whose file lies beneath `.priory/` of the asker's folder, named from that folder or from
-//! `.priory/` itself. Priory reads each one when the ask is asked, under the evidence store's size
+//! whose file lies beneath `.priory/` of the asker's folder, named from beside its plan, from
+//! `.priory/` itself or from that folder. Priory reads each one when the ask is asked, under the evidence store's size
 //! limit and type check, and serves the bytes it stored then, so a person approves what they saw
 //! (docs/daemon/asks.md#pictures-in-an-ask).
 
@@ -93,14 +93,23 @@ impl Room {
 
     /// The files the other asks of ask `ask`'s task show and still keep.
     fn of_task(tx: &Transaction, ask: i64) -> rusqlite::Result<Self> {
+        let task: Option<i64> =
+            tx.query_row("SELECT task FROM asks WHERE id = ?1", [ask], |row| {
+                row.get(0)
+            })?;
+        Self::held(tx, task, ask)
+    }
+
+    /// The files the asks of `task` other than `except` show and still keep.
+    fn held(tx: &Transaction, task: Option<i64>, except: i64) -> rusqlite::Result<Self> {
         let held = tx
             .prepare(
                 "SELECT DISTINCT shown.sha256, shown.bytes FROM ask_pictures shown
                  JOIN asks other ON other.id = shown.ask
-                 WHERE other.task = (SELECT task FROM asks WHERE id = ?1) AND shown.ask != ?1
+                 WHERE other.task = ?1 AND shown.ask != ?2
                    AND shown.sha256 IS NOT NULL AND shown.reason IS NULL",
             )?
-            .query_map([ask], |row| {
+            .query_map(params![task, except], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -210,12 +219,33 @@ static SCHEME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:").expect("the scheme pattern compiles")
 });
 
-/// Each local picture `texts` name, once each, in the order they name them, as `(alt, path)`, and
-/// at most one past the limit, which stands for the rest. A picture inside a fenced block, an
-/// address with a scheme such as `https:`, and one that starts with `//` or `#` are not local.
-pub(crate) fn named<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<(String, String)> {
-    let mut found: Vec<(String, String)> = Vec::new();
-    for text in texts {
+/// A text that names pictures, and the file of the plan it is a part of, if it is one.
+#[derive(Clone, Copy)]
+pub(crate) struct Text<'a> {
+    pub(crate) plan: Option<&'a str>,
+    pub(crate) text: &'a str,
+}
+
+impl<'a> From<&'a str> for Text<'a> {
+    fn from(text: &'a str) -> Self {
+        Text { plan: None, text }
+    }
+}
+
+/// A local picture as a text names it, and the plan file of the first text that names it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Named<'a> {
+    pub(crate) alt: String,
+    pub(crate) path: String,
+    pub(crate) plan: Option<&'a str>,
+}
+
+/// Each local picture `texts` name, once each, in the order they name them, and at most one past
+/// the limit, which stands for the rest. A picture inside a fenced block, an address with a scheme
+/// such as `https:`, and one that starts with `//` or `#` are not local.
+pub(crate) fn named<'a, T: Into<Text<'a>>>(texts: impl IntoIterator<Item = T>) -> Vec<Named<'a>> {
+    let mut found: Vec<Named<'a>> = Vec::new();
+    for Text { plan, text } in texts.into_iter().map(Into::into) {
         // The open fence's character and length.
         let mut fence: Option<(u8, usize)> = None;
         for line in text.split('\n') {
@@ -249,8 +279,12 @@ pub(crate) fn named<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<(String
                     && !SCHEME.is_match(path)
                     && !path.starts_with("//")
                     && !path.starts_with('#');
-                if local && !found.iter().any(|(_, seen)| seen == path) {
-                    found.push((image[1].to_owned(), path.to_owned()));
+                if local && !found.iter().any(|seen| seen.path == path) {
+                    found.push(Named {
+                        alt: image[1].to_owned(),
+                        path: path.to_owned(),
+                        plan,
+                    });
                     if found.len() > MOST {
                         return found;
                     }
@@ -268,11 +302,74 @@ fn hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Reads `path`, a path the text names, beneath `.priory/` of `folder`, a canonical folder, or
-/// says why it shows none. A relative path is read from `folder`, or from `.priory/` when
-/// `folder` has no such file. `room`, when given, refuses a file its size alone takes past the
-/// limits, before it is read.
-fn read_one(folder: &Path, path: &str, room: Option<&Room>) -> Result<Read, String> {
+/// The start of the reason a release before this one stored for a file outside `.priory/`.
+const OLD_OUTSIDE: &str = "it is not a regular file beneath .priory/ of ";
+
+/// Why one place holds no picture.
+enum Why {
+    Missing,
+    Outside,
+    /// Refused by the limits a task's pictures share: no other place is tried.
+    Weighed(String),
+    Other(String),
+}
+
+/// The folder beneath `folder` that holds `plan`, such as `.priory/shots`, when it is in `.priory/`.
+fn beside(folder: &Path, plan: Option<&str>) -> Option<PathBuf> {
+    let dir = Path::new(plan?).parent()?.strip_prefix(folder).ok()?;
+    let plain = dir
+        .components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    (plain && dir.starts_with(FOLDER)).then(|| dir.to_path_buf())
+}
+
+/// Reads `path`, a path a text names, beneath `.priory/` of `folder`, a canonical folder, or says
+/// why it shows none. A relative path is read from the folder of `plan`, the plan the text is a
+/// part of, when it lies in `.priory/`, then from `.priory/`, then from `folder`: the first that
+/// shows wins. A path that starts with `.priory/` is read from `folder` only. `room`, when given,
+/// refuses a file its size alone takes past the limits, before it is read.
+fn read_one(
+    folder: &Path,
+    path: &str,
+    plan: Option<&str>,
+    room: Option<&Room>,
+) -> Result<Read, String> {
+    let file = Path::new(path);
+    let dir = beside(folder, plan).unwrap_or_else(|| PathBuf::from(FOLDER));
+    let mut places = vec![folder.join(file)];
+    if !file.is_absolute() && !file.starts_with(FOLDER) {
+        places.splice(
+            0..0,
+            [folder.join(&dir).join(file), folder.join(FOLDER).join(file)],
+        );
+        places.dedup();
+    }
+    let home = format!("{}/", dir.display());
+    read_first(folder, path, &places, &home, room)
+}
+
+/// Reads `path` as a release before this one did: from `folder`, or from `.priory/` when `folder`
+/// has no such file. An answer to an ask that release stored still checks against it.
+fn read_old(folder: &Path, path: &str) -> Result<Read, String> {
+    let file = Path::new(path);
+    let from_folder = folder.join(file);
+    let place = match std::fs::symlink_metadata(&from_folder).is_err() && !file.starts_with(FOLDER)
+    {
+        true => folder.join(FOLDER).join(file),
+        false => from_folder,
+    };
+    read_first(folder, path, &[place], &format!("{FOLDER}/"), None)
+}
+
+/// The first of `places` that shows a picture, or why none does: the first refused place, else
+/// that there is no file. `home` is the folder the reason tells the asker to put it in.
+fn read_first(
+    folder: &Path,
+    path: &str,
+    places: &[PathBuf],
+    home: &str,
+    room: Option<&Room>,
+) -> Result<Read, String> {
     if !path
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || b"._/-".contains(&byte))
@@ -282,64 +379,74 @@ fn read_one(folder: &Path, path: &str, room: Option<&Room>) -> Result<Read, Stri
                 .to_owned(),
         );
     }
-    let outside = || {
-        format!(
-            "it is not a regular file beneath {FOLDER}/ of {}, such as a symlink or a file elsewhere",
-            folder.display()
-        )
-    };
     let root = folder.join(FOLDER);
-    match std::fs::symlink_metadata(&root) {
-        Ok(listed) if listed.is_dir() => {}
-        Ok(_) => return Err(outside()),
-        Err(_) => return Err(format!("there is no file {path}")),
-    }
-    // `.priory` may turn into a link after the check above: its canonical path must be itself.
-    if root.canonicalize().ok().as_deref() != Some(&*root) {
-        return Err(outside());
-    }
-    let file = Path::new(path);
-    let file = if file.is_absolute() {
-        file.to_path_buf()
-    } else {
-        let from_folder = folder.join(file);
-        // A plan in `.priory/` names its sibling `a.png` as Markdown resolves it, beside itself.
-        if std::fs::symlink_metadata(&from_folder).is_err() && !file.starts_with(FOLDER) {
-            root.join(file)
-        } else {
-            from_folder
+    let opened = match std::fs::symlink_metadata(&root) {
+        Err(_) => Err(Why::Missing),
+        Ok(listed) if !listed.is_dir() => Err(Why::Outside),
+        // `.priory` may turn into a link after the check above: its canonical path must be itself.
+        Ok(_) if root.canonicalize().ok().as_deref() != Some(&*root) => Err(Why::Outside),
+        Ok(_) => Ok(()),
+    };
+    let refused = match opened {
+        Err(why) => why,
+        Ok(()) => {
+            let mut first = None;
+            for place in places {
+                match read_at(&root, place, room) {
+                    Ok(read) => return Ok(read),
+                    Err(Why::Weighed(why)) => return Err(why),
+                    Err(Why::Missing) => {}
+                    Err(why) => {
+                        first.get_or_insert(why);
+                    }
+                }
+            }
+            first.unwrap_or(Why::Missing)
         }
     };
+    let named_from_folder = Path::new(path).is_absolute() || Path::new(path).starts_with(FOLDER);
+    Err(match refused {
+        Why::Missing if named_from_folder => format!("there is no file {path}"),
+        Why::Missing => format!("there is no file {path} in {home}"),
+        Why::Outside => {
+            format!("put the file itself in {home}, not a symlink or a file outside {FOLDER}/")
+        }
+        Why::Weighed(why) | Why::Other(why) => why,
+    })
+}
+
+/// The picture at `file`, if it is a regular file beneath `root` within the limits.
+fn read_at(root: &Path, file: &Path, room: Option<&Room>) -> Result<Read, Why> {
     let most = crate::evidence::MOST_BYTES;
     let over = |bytes: u64| {
-        format!(
+        Why::Other(format!(
             "the file is {:.1} MB, over the limit of 10 MB",
             bytes as f64 / 1_000_000.0
-        )
+        ))
     };
-    if let Ok(listed) = std::fs::symlink_metadata(&file)
+    if let Ok(listed) = std::fs::symlink_metadata(file)
         && listed.is_file()
     {
         if listed.len() > most {
             return Err(over(listed.len()));
         }
         if let Some(why) = room.and_then(|room| room.refuses(listed.len())) {
-            return Err(why);
+            return Err(Why::Weighed(why));
         }
     }
-    let document = match read_bounded(&root, &file, most) {
+    let document = match read_bounded(root, file, most) {
         Ok(Some(document)) => document,
-        Ok(None) => return Err(format!("there is no file {path}")),
-        Err(Refused::Outside) => return Err(outside()),
+        Ok(None) => return Err(Why::Missing),
+        Err(Refused::Outside) => return Err(Why::Outside),
         Err(Refused::Long) => {
             return Err(over(
-                std::fs::symlink_metadata(&file).map_or(most + 1, |found| found.len()),
+                std::fs::symlink_metadata(file).map_or(most + 1, |found| found.len()),
             ));
         }
-        Err(Refused::Unread) => return Err("it could not be read".to_owned()),
+        Err(Refused::Unread) => return Err(Why::Other("it could not be read".to_owned())),
     };
     let bytes = document.bytes;
-    let kind = sniff(&bytes)?;
+    let kind = sniff(&bytes).map_err(Why::Other)?;
     Ok(Read {
         sha256: hex(&bytes),
         kind,
@@ -358,27 +465,38 @@ impl Pictures {
     /// which has no task: its own pictures are all its limits count.
     pub(crate) fn read<'a>(
         folder: Option<&Path>,
-        texts: impl IntoIterator<Item = &'a str>,
+        texts: impl IntoIterator<Item = Text<'a>>,
     ) -> Self {
         Self::read_in(folder, texts, Room::ask())
     }
 
+    /// Reads each local picture `texts` name, beneath `.priory/` of `folder`, for an ask of `task`
+    /// not stored yet, within what the task's asks leave of the limits.
+    pub(crate) fn read_for_task<'a>(
+        tx: &Transaction,
+        task: i64,
+        folder: Option<&Path>,
+        texts: impl IntoIterator<Item = Text<'a>>,
+    ) -> rusqlite::Result<Self> {
+        Ok(Self::read_in(folder, texts, Room::held(tx, Some(task), 0)?))
+    }
+
     fn read_in<'a>(
         folder: Option<&Path>,
-        texts: impl IntoIterator<Item = &'a str>,
+        texts: impl IntoIterator<Item = Text<'a>>,
         mut room: Room,
     ) -> Self {
         let folder = folder.and_then(|folder| folder.canonicalize().ok());
         let items = named(texts)
             .into_iter()
             .enumerate()
-            .map(|(at, (alt, path))| {
+            .map(|(at, Named { alt, path, plan })| {
                 let found = match &folder {
                     _ if at >= MOST => Err(format!(
                         "an ask shows at most {MOST} pictures, so this one and the rest are not shown"
                     )),
                     None => Err("this ask has no folder to read a picture from".to_owned()),
-                    Some(folder) => read_one(folder, &path, Some(&room))
+                    Some(folder) => read_one(folder, &path, plan, Some(&room))
                         .and_then(|read| {
                             room.take(&read.sha256, read.bytes.len() as u64)
                                 .map(|()| read)
@@ -410,6 +528,21 @@ impl Pictures {
             .iter()
             .filter_map(|item| {
                 let why = item.found.as_ref().err()?;
+                Some(format!("{} shows no picture: {why}", item.path))
+            })
+            .collect()
+    }
+
+    /// A line per picture its own file keeps from showing, which the asker can fix: none when
+    /// there is no folder to read from, and none for a picture only the shared limits refuse.
+    pub(crate) fn unfit(&self) -> Vec<String> {
+        if self.folder.is_none() {
+            return Vec::new();
+        }
+        self.items
+            .iter()
+            .filter_map(|item| {
+                let why = item.found.as_ref().err().filter(|why| !weighed(why))?;
                 Some(format!("{} shows no picture: {why}", item.path))
             })
             .collect()
@@ -455,17 +588,25 @@ impl Pictures {
     }
 }
 
-/// The texts ask `ask` shows: its question, its text and each part of its plan.
-fn texts(tx: &Transaction, ask: i64) -> rusqlite::Result<Vec<String>> {
+/// The texts ask `ask` shows: its question, its text and each part of its plan, with the plan
+/// file of each part that has one.
+fn texts(tx: &Transaction, ask: i64) -> rusqlite::Result<Vec<(Option<String>, String)>> {
     let (question, text): (String, Option<String>) = tx.query_row(
         "SELECT question, text FROM asks WHERE id = ?1",
         [ask],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let mut texts = vec![question];
-    texts.extend(text);
+    let mut texts = vec![(None, question)];
+    texts.extend(text.map(|text| (None, text)));
     texts.extend(crate::plan::shown_texts(tx, ask)?);
     Ok(texts)
+}
+
+fn text((plan, text): &(Option<String>, String)) -> Text<'_> {
+    Text {
+        plan: plan.as_deref(),
+        text,
+    }
 }
 
 /// The folder ask `ask`'s pictures are read beneath: the one they were read beneath, its
@@ -492,7 +633,7 @@ pub(crate) fn take(
 ) -> rusqlite::Result<Vec<String>> {
     let texts = texts(tx, ask)?;
     let room = Room::of_task(tx, ask)?;
-    let pictures = Pictures::read_in(folder, texts.iter().map(String::as_str), room);
+    let pictures = Pictures::read_in(folder, texts.iter().map(text), room);
     pictures.store(tx, ask)?;
     Ok(pictures.refused())
 }
@@ -507,7 +648,8 @@ pub(crate) fn again(tx: &Transaction, ask: i64) -> rusqlite::Result<()> {
 type Stored = (Option<String>, String, Option<String>, Option<String>);
 
 /// Whether a picture ask `ask` shows changed, appeared or went since the ask was asked. A picture
-/// the limits refused is not compared, since other asks move them. A retired task has no worktree
+/// that showed none and still shows none is no change, whatever the reason. A picture the limits
+/// refused is not compared, since other asks move them. A retired task has no worktree
 /// to read, so what it showed stands.
 pub(crate) fn changed(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
     let stored: Vec<Stored> = tx
@@ -529,16 +671,30 @@ pub(crate) fn changed(tx: &Transaction, ask: i64) -> rusqlite::Result<bool> {
         return Ok(false);
     }
     let folder = Path::new(folder);
+    let texts = texts(tx, ask)?;
+    let named = named(texts.iter().map(text));
     Ok(stored.iter().any(|(_, path, sha256, reason)| {
         if sha256.is_none() && reason.as_deref().is_some_and(weighed) {
             return false;
         }
-        match (read_one(folder, path, None), sha256) {
-            (Ok(now), Some(sha256)) => now.sha256 != *sha256,
-            (Ok(_), None) => true,
-            (Err(_), Some(_)) => true,
-            (Err(why), None) => reason.as_deref() != Some(&*why),
+        let shows = |read: Result<Read, String>| match (read, sha256) {
+            (Ok(now), Some(sha256)) => now.sha256 == *sha256,
+            (Err(_), None) => true,
+            _ => false,
+        };
+        let plan = named
+            .iter()
+            .find(|named| named.path == *path)
+            .and_then(|named| named.plan);
+        if shows(read_one(folder, path, plan, None)) {
+            return false;
         }
+        // A row a release before this one stored keeps its answer when it read the same file.
+        let old = sha256.is_some()
+            || reason
+                .as_deref()
+                .is_some_and(|why| why.starts_with(OLD_OUTSIDE));
+        !(old && shows(read_old(folder, path)))
     }))
 }
 
@@ -637,6 +793,8 @@ pub(crate) fn sweep(db: &Connection) -> rusqlite::Result<()> {
 
 #[cfg(test)]
 mod limits_tests;
+#[cfg(test)]
+mod refusals_tests;
 
 #[cfg(test)]
 mod tests {
@@ -649,7 +807,10 @@ mod tests {
                     ![web](https://example.com/x.png) ![proto](//host/x.png) ![anchor](#x)\n\
                     ```\n![fenced](.priory/c.png)\n```\n![again](.priory/a.png) ![](/abs/.priory/d.gif)";
         assert_eq!(
-            named([text]),
+            named([text])
+                .into_iter()
+                .map(|named| (named.alt, named.path))
+                .collect::<Vec<_>>(),
             [
                 ("Before".to_owned(), ".priory/a.png".to_owned()),
                 ("After".to_owned(), ".priory/b.png".to_owned()),
@@ -674,7 +835,7 @@ mod tests {
     proptest! {
         #[test]
         fn any_text_names_pictures_without_a_panic(text in r"(!\[[a-z \]]{0,8}\]\(<?[a-z./:# ]{0,12}>?( \x22t\x22)?\)|```|\n|.){0,30}") {
-            for (_, path) in named([text.as_str()]) {
+            for Named { path, .. } in named([text.as_str()]) {
                 prop_assert!(!path.is_empty() && !SCHEME.is_match(&path) && !path.starts_with("//"));
             }
         }

@@ -1,9 +1,11 @@
+import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
 import { holdKey, later, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
+import { history as address, followLink, hrefOf } from "../router.js";
 import { abbot, abbotList } from "../reads/abbots.js";
 import { journalEntries, journals } from "../reads/journals.js";
 import { ASK, ASLEEP, AVATAR_SVG, BUSY, CAPPED, CHIEF, EIGHT, EIGHT_PANELS, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, OFFLINE, PAUSED, RAIL, SAID, STANDUP, VIEW_ONLY } from "./abbot-fixtures.js";
@@ -410,3 +412,78 @@ export const SendKeepsTheFocusInTheBox = {
   },
 };
 
+
+// An abbot's note to itself, as long as a real wake writes, with a heading, a list and code.
+const NOTE = "Wake 14: tasks 212, 219 and 231 still open; ENG-205 merged at 11:02, ENG-212 waits on it, cursor daily-report@9005 seen, deps-upgrade cursor 9006 unchanged, triage said act on the 3 open picks, so I ran the report again with 6 sections and left a note on ENG-219 for the renewal due Friday. The next wake checks the cache hit rate again before the tag goes out. Nothing is asked of the person this wake.\n\n## Open\n\n- `ENG-212`: the retry upload, waits on ENG-205\n- `ENG-219`: renew the certificate\n\n```\ncursor daily-report 9005\ncursor deps-upgrade 9006\n```";
+const NOTES = Array.from({ length: 13 }, (_, at) => ({ id: `n${13 - at}`, kind: "note", body: NOTE, task: `abbot:bonjour@${13 - at}`, task_id: null, runner: null, count: 1, written: new Date(Date.UTC(2026, 11, 18, 6 - at)).toISOString() }));
+const journaled = (cache) => {
+  seeded(BUSY, SAID)(cache);
+  cache.setQueryData(journalEntries("abbot-bonjour", null).queryKey, page(NOTES));
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: NOTES.length, documents: 0, bytes: 9000, limit: 8388608, written: NOTES[0].written, keep: 200, reads: [] }] });
+};
+
+// The page following the router, which follows the app's links as main.jsx does, so a press stays in the story's page.
+const Followed = ({ href }) => {
+  const [at, setAt] = useState(href);
+  useLayoutEffect(() => {
+    const kept = location.href;
+    address.replace(href);
+    const stop = address.subscribe(() => setAt(hrefOf(address.location)));
+    document.addEventListener("click", followLink);
+    return () => {
+      stop();
+      document.removeEventListener("click", followLink);
+      globalThis.history.replaceState(null, "", kept);
+    };
+  }, [href]);
+  return <Framed href={at} abbots={RAIL.slice(0, 1)}><Abbot /></Framed>;
+};
+
+const scrollerOf = (element) => {
+  for (let at = element; at; at = at.parentElement) if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return document.scrollingElement;
+};
+const toBottom = (element) => { const box = scrollerOf(element); box.scrollTop = box.scrollHeight; };
+const inView = (element) => { const { top, bottom } = element.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; };
+
+// Watching's journal link and the journal's back link each open the top of what they name, and give its heading the focus.
+const opensTheJournal = (viewport) => ({
+  render: ({ href }) => <Followed href={href} />,
+  args: { href: "/abbots/bonjour#watching" },
+  globals: { viewport: { value: viewport } },
+  parameters: { seed: journaled },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("a press on the journal link, at the bottom of Watching, opens the journal at its top", async () => {
+      const link = await page.findByRole("link", { name: "Open the journal, 13 entries" });
+      toBottom(link);
+      await tap(link);
+      await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#journal"));
+      const heading = await page.findByRole("heading", { level: 2, name: "Journal" });
+      await waitFor(() => expect(canvasElement.querySelectorAll(".jentry")).toHaveLength(13));
+      await waitFor(() => expect(heading).toHaveFocus());
+      await expect(inView(page.getByRole("link", { name: "Watching" }))).toBe(true);
+      await expect(canvasElement.querySelector(".aview").scrollTop).toBe(0);
+    });
+    await step("Back, at the bottom of the journal, opens Watching at its top", async () => {
+      toBottom(canvasElement.querySelectorAll(".jentry")[12]);
+      address.back();
+      await wakesNextOnTop(page, canvasElement);
+    });
+    await step("a press on Watching, above the journal, opens Watching at its top", async () => {
+      address.forward();
+      await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#journal"));
+      await tap(await page.findByRole("link", { name: "Watching" }));
+      await wakesNextOnTop(page, canvasElement);
+    });
+  },
+});
+const wakesNextOnTop = async (page, canvasElement) => {
+  await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#watching"));
+  const heading = await page.findByRole("heading", { level: 2, name: "Wakes next" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  await expect(inView(heading)).toBe(true);
+  await expect(canvasElement.querySelector(".aview").scrollTop).toBe(0);
+};
+export const JournalLinkWide = opensTheJournal("wide");
+export const JournalLinkOnAPhone = opensTheJournal("phone");

@@ -25,7 +25,7 @@ const TASKS = {
     task(5, "queued", { title: "First", band: "now", position: 1, turn: { party: "room", why: "queue position 1" } }),
     task(6, "queued", { title: "Second", band: "now", position: 2, turn: { party: "room", why: "queue position 2" } }),
     task(7, "held", { title: "Kept back", reason: "until the release", turn: { party: "you", why: "held: until the release" } }),
-    task(8, "asleep", { title: "Waits on CI", turn: { party: "world", why: "waits on CI" } }),
+    task(8, "asleep", { title: "Waits on CI", waits: [{ id: 3, kind: "checks", resource: "github:acme/shop#9", until: null, task: null }], turn: { party: "world", why: "waits on CI of acme/shop#9", on: { kind: "wait", id: 3, task: null } } }),
     task(9, "done", { title: "Ended", turn: { party: "nobody", why: "done" } }),
     { key: "linear:ENG-264", runner: "desktop", hold: "kept", generation: 2, state: "waiting", workflow: "build", step: "implement", since: SINCE, last_seen: ago(42), title: "Reindex the catalog", turn: { party: "you", why: "desktop was last seen 42 min ago" } },
   ],
@@ -50,7 +50,7 @@ const order = (html, ...parts) => {
 
 test("Work draws every active task once, under whose turn it is, in the drawing's order", (t) => {
   const html = draw(t);
-  order(html, 'id="work-agents"', "With agents", "Ship the invoices", 'id="work-room"', "Waiting for room", "First", "Second", "Up next", 'id="work-world"', "Waits on CI", 'id="work-you"', "Kept back", "Reindex the catalog");
+  order(html, 'id="work-agents"', "With agents", "Ship the invoices", 'id="work-room"', "Waiting for room", "First", "Second", "Up next", 'id="work-world"', "For CI", 'id="work-you"', "Kept back", "Reindex the catalog");
   assert.equal(html.split("Ship the invoices").length, 2, "once");
   assert.doesNotMatch(html, /<span class="ti">Ended<\/span>/, "an ended task goes to History");
   assert.match(html, /<a href="\/history\?kind=ended">1 task ended in the last day<\/a>/);
@@ -78,6 +78,26 @@ test("a row's sentence leaves its group's words to a screen reader, and the meta
   assert.match(html, /<span class="meta"><span class="num">#2<\/span><a href="\/tasks\/6"[^>]*>.*?<\/a><span class="ws"><span>build, <\/span><span>implement<\/span><\/span><span class="xs">queued<\/span><span class="fit"><\/span><span class="xs">web<\/span><span class="xs">now<\/span><span class="rn">workstation<\/span><\/span>/);
   assert.match(html, /<div class="wboard">/, "two machines: the runner shows");
   assert.match(draw(t, { href: "/work" }), /<div class="wboard one onfloor">/, "on the floor the band names it");
+});
+
+test("the world's tasks fold by kind: a date first in its row, a strip per pull request, and every kind open while a search narrows the list", (t) => {
+  const world = (id, title, more) => task(id, more.state ?? "held", { title, turn: { party: "world", why: "held", on: { kind: "hold", id, task: null } }, ...more });
+  const merge = (id, number) => ({ conditions: [{ id, kind: "merge", until: null, task: null, resource: `github:acme/shop#${number}`, met: null, met_as: null }] });
+  const extra = [
+    world(30, "Soon", { conditions: [{ id: 30, kind: "time", until: "2027-01-02T09:00:00Z", task: null, resource: null, met: null, met_as: null }], reason: "held: waits for acme/shop#1 to merge" }),
+    world(31, "Cart", merge(31, 212)),
+    world(32, "Prices", merge(32, 212)),
+    world(33, "Docs", merge(33, 88)),
+  ];
+  const data = { ...DATA, [K("tasks")]: { ...TASKS, tasks: [...TASKS.tasks, ...extra] } };
+  const html = draw(t, { data });
+  order(html, 'id="work-world"', "For a date", "For a pull request", "acme/shop#212", "2 wait on it", "Cart", "Prices", "acme/shop#88", "Docs", "For CI", 'id="work-you"');
+  assert.match(html, /<details class="wkind"><summary>.*?For a date<\/span><span class="wkc">1<\/span><span class="wkh">[^<]+<\/span><\/summary><\/details>/, "a date starts shut, its hint in its head and no row drawn");
+  assert.doesNotMatch(html, /<span class="ti">Soon<\/span>/, "its reason names a merge, but its condition is a date");
+  assert.match(html, /<a class="mono" href="https:\/\/github.com\/acme\/shop\/pull\/212"/);
+  const searched = draw(t, { href: "/work?view=turn&q=o", data });
+  assert.match(searched, /<span class="meta"><time dateTime="2027-01-02T09:00:00Z"[^>]*>[^<]+<\/time><a href="\/tasks\/30"/, "a search opens every kind, and a dated row starts with its date");
+  assert.doesNotMatch(searched, /class="wkh"/, "an open kind needs no hint");
 });
 
 test("what waits on the person shows 3 rows and the count of the rest, and links the Desk", (t) => {

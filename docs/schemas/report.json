@@ -18,6 +18,14 @@
       ],
       "description": "What a hold's `after` waits for: another task to end, or a Linear issue to close. A task named\nby its key, such as `cli:login`, deserializes as `Issue` and parses again as `Key`."
     },
+    "Align": {
+      "enum": [
+        "left",
+        "right",
+        "center"
+      ],
+      "type": "string"
+    },
     "ApprovedBy": {
       "additionalProperties": false,
       "description": "The ask in which a person approved the plan that a new task may carry over to its approval\nstep: `--approved-by`, resolved against the state file of the machine that requests.",
@@ -85,6 +93,94 @@
         }
       ]
     },
+    "Better": {
+      "description": "Which direction of a number's change is good.",
+      "enum": [
+        "up",
+        "down"
+      ],
+      "type": "string"
+    },
+    "Chart": {
+      "additionalProperties": false,
+      "description": "A chart's data: one value per label, never a picture or markup.",
+      "properties": {
+        "form": {
+          "$ref": "#/definitions/Form"
+        },
+        "labels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "note": {
+          "default": null,
+          "description": "One line under the chart, such as what a value counts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous": {
+          "default": null,
+          "description": "The last report's values, one per label, or null when there is none.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "unit": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "values": {
+          "description": "One per label.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "form",
+        "labels",
+        "values"
+      ],
+      "type": "object"
+    },
+    "Column": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Align"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`left` when unset."
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
     "Confidence": {
       "description": "How sure an agent is that its recommendation is what the person would pick, and the lowest\nsuch confidence a task's `auto_answer` lets the daemon act on.",
       "enum": [
@@ -150,6 +246,14 @@
         "environment"
       ],
       "type": "object"
+    },
+    "Form": {
+      "description": "How a chart draws its values.",
+      "enum": [
+        "bars",
+        "line"
+      ],
+      "type": "string"
     },
     "Hold": {
       "additionalProperties": false,
@@ -253,6 +357,31 @@
         {
           "const": "hands-off",
           "description": "The trigger's `lead` answers asks in the person's place, except an ask whose answer lets an\nirreversible step run and an ask whose answer runs a command.",
+          "type": "string"
+        }
+      ]
+    },
+    "Kind": {
+      "description": "What a section holds in place of rows.",
+      "oneOf": [
+        {
+          "const": "stats",
+          "description": "A few numbers, in `stats`.",
+          "type": "string"
+        },
+        {
+          "const": "chart",
+          "description": "Bars or a line, in `chart`.",
+          "type": "string"
+        },
+        {
+          "const": "table",
+          "description": "Columns and rows of text cells, in `table`.",
+          "type": "string"
+        },
+        {
+          "const": "prose",
+          "description": "Markdown, in `text`.",
           "type": "string"
         }
       ]
@@ -542,7 +671,7 @@
       "properties": {
         "comments": {
           "default": [],
-          "description": "Empty in a write: Priory fills it with the row's comment threads, oldest first. A row\nneeds an `id` to take comments.",
+          "description": "Empty in a write: Priory fills it with the row's comment threads, oldest first. Only a\nrow with an `id` lists its threads here; the report's `comments` lists every part's.",
           "items": true,
           "maxItems": 0,
           "type": "array"
@@ -616,6 +745,17 @@
     "Section": {
       "additionalProperties": false,
       "properties": {
+        "chart": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Chart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A chart section's bars or line, at most 60 points."
+        },
         "count": {
           "default": null,
           "description": "The number a front end shows beside the title, when it is not the number of rows.",
@@ -630,11 +770,51 @@
           "description": "Unique in the report.",
           "type": "string"
         },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Kind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the section holds in place of rows. Without one it holds rows. With one, `rows` is\nempty in a write, and Priory fills it with rows that stand in for the block."
+        },
         "rows": {
+          "default": [],
           "items": {
             "$ref": "#/definitions/Row"
           },
           "type": "array"
+        },
+        "stats": {
+          "description": "A stats section's numbers, at most 8.",
+          "items": {
+            "$ref": "#/definitions/Stat"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "table": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Table"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A table section's columns and cells: at most 12 columns and 2,000 cells."
+        },
+        "text": {
+          "description": "A prose section's Markdown, at most 20,000 characters, untrusted like all agent text.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "title": {
           "type": "string"
@@ -642,8 +822,7 @@
       },
       "required": [
         "id",
-        "title",
-        "rows"
+        "title"
       ],
       "type": "object"
     },
@@ -678,6 +857,80 @@
       },
       "type": "object"
     },
+    "Stat": {
+      "additionalProperties": false,
+      "description": "One number of a stats block.",
+      "properties": {
+        "better": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Better"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Which direction of change is good: null when neither is."
+        },
+        "label": {
+          "type": "string"
+        },
+        "previous": {
+          "default": null,
+          "description": "The value in the last report, or null when there is none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "default": null,
+          "description": "Such as `%` or `PRs`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Table": {
+      "additionalProperties": false,
+      "description": "A table of text cells.",
+      "properties": {
+        "cells": {
+          "description": "Rows of cells, one cell per column.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "columns": {
+          "items": {
+            "$ref": "#/definitions/Column"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "columns",
+        "cells"
+      ],
+      "type": "object"
+    },
     "Then": {
       "anyOf": [
         {
@@ -699,6 +952,20 @@
     "greeting": {
       "description": "The line the report opens with.",
       "type": "string"
+    },
+    "headline": {
+      "description": "The report's title in a list, of at most 120 characters. The list falls back to `greeting`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "line": {
+      "description": "One line that sums the report up, of at most 280 characters.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "links": {
       "description": "Up to 10 links to what the report's agent made for a person to read, drawn under the\nheader.",

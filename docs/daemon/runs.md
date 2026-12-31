@@ -1063,6 +1063,15 @@ hold it placed once the held task has such work, with `met_as` such as `task 2 h
 pull request github:owner/repo#8`. A stacked batch entry never waits on a task it is stacked on
 (see [batches.md](batches.md)).
 
+A pull request that the key names may belong to a task of another runner, so this runner records
+no row for it. Its newest event then gives its state. An `opened` event reads it open, and a
+`closed` event reads it closed or merged. Any other event that carries `open` reads that value. A
+merge stands whatever comes after it. Priory publishes no event for a reopen: the next event that
+reads the pull request open, such as a new comment, shows it. When no event names the pull request,
+a row recorded for it decides, as for a pull request of this runner. A hold released this way has
+`met_as` such as `task 2 works on open pull request github:owner/repo#8`. Once the pull request
+closes, the check can hold the task again.
+
 A file that matches a glob of [`[queue] overlap_ignore`](../reference/factory.md#queue) never
 counts. List the generated files a rebase regenerates, such as `pnpm-lock.yaml` or
 `**/Cargo.lock`: two tasks that change only such a file place no hold, and a hold on other files

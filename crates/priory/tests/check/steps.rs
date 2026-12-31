@@ -428,6 +428,49 @@ fn a_run_action_needs_a_command_and_only_a_run_action_has_one() {
 }
 
 #[test]
+fn only_a_run_action_has_result_and_its_one_value_is_json() {
+    let run = "action = \"run\"\nrun = \"true\"";
+    let foreign = workflow_with(
+        "result-open-pr",
+        "action = \"open-pr\"",
+        "action = \"open-pr\"\nresult = \"json\"",
+    );
+    let model = workflow_with(
+        "result-model",
+        "agent = \"implementer\"",
+        "agent = \"implementer\"\nresult = \"json\"",
+    );
+    let unknown = workflow_with(
+        "result-yaml",
+        "action = \"open-pr\"",
+        &format!("{run}\nresult = \"yaml\""),
+    );
+    let json = workflow_with(
+        "result-json",
+        "action = \"open-pr\"",
+        &format!("{run}\nresult = \"json\""),
+    );
+
+    assert_eq!(
+        foreign.stderr,
+        "workflows/implement.toml:20: step `open-pr`: only a `run` action has `result`\n"
+    );
+    assert_eq!(
+        model.stderr,
+        "workflows/implement.toml:4: step `implement`: only a code step has `result`\n"
+    );
+    assert_eq!(unknown.code, 1);
+    assert!(
+        unknown
+            .stderr
+            .contains("unknown variant `yaml`, expected `json`"),
+        "{}",
+        unknown.stderr
+    );
+    assert_eq!(json.code, 0, "{}", json.stderr);
+}
+
+#[test]
 fn a_human_steps_command_needs_a_program_a_known_target_and_runs_among_its_options() {
     let human = workflow_with(
         "step-command",

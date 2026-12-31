@@ -241,9 +241,10 @@ An ask whose question, title or text names a local Markdown file, by absolute pa
 pass it in `plans`.
 
 The ask's text, and any plan it shows, can show pictures and videos beneath `.priory/` as Markdown
-images, such as `![Before: 12 rows](.priory/before.png)`. The reply ends with `<path> shows no
-picture: <why>` for each one Priory refused, and the ask is stored all the same (see [Pictures in
-an ask](../daemon/asks.md#pictures-in-an-ask)).
+images, such as `![Before: 12 rows](.priory/before.png)`. When a picture's own file keeps it from
+showing, the ask is refused and stores nothing: the reply says `<path> shows no picture: <why>` for
+each such picture. A picture only the shared limits refuse is listed the same way in the reply of
+a stored ask (see [Pictures in an ask](../daemon/asks.md#pictures-in-an-ask)).
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
@@ -487,6 +488,14 @@ Or until the pull request closes or a Linear blocker is Done, whichever comes fi
   { "type": "pull_request", "repo": "owner/name", "pull_request": 57 },
   { "type": "linear_state", "issue": "ENG-7", "state": "Done" }
 ] }
+```
+
+When red checks come from outside the pull request, such as a broken base branch that another pull
+request repairs, the agent waits on that pull request instead of sending its result again. Every
+red-check wake line says so. The close of #9, merged or not, wakes it:
+
+```json
+{ "on": { "type": "pull_request", "repo": "owner/name", "pull_request": 9 } }
 ```
 
 [waits.md](../daemon/waits.md) lists every condition.
@@ -1125,9 +1134,11 @@ its next tool call. The tool refuses a task without a live run that holds a gran
 task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
 <id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
-## `report(date, since, greeting, sections, links?)`
+## `report(date, since, greeting, headline?, line?, sections, links?)`
 
-`report` stores the task's report: ordered sections of rows, some with a pick. It replaces the
+`report` stores the task's report: ordered sections of rows, some with a pick, or of blocks:
+numbers, a chart, a table or prose ([Blocks](../daemon/reports.md#blocks)). `headline` titles it in
+the list of reports and `line` sums it up. It replaces the
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
 [reports.md](../daemon/reports.md). `links` lists up to 10 links, which the report page draws under

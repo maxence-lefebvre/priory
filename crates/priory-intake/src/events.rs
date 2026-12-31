@@ -661,7 +661,7 @@ pub struct PullRequestConflictEnded {
 }
 
 /// The check runs at the tip of a base branch that an open pull request with a red check merges
-/// into, once per tip and set of red and pending checks.
+/// into, or of a branch under it in a stack, once per tip and set of red and pending checks.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchCheckRuns {
@@ -683,6 +683,10 @@ pub struct BranchCheckRuns {
     /// the pull request's line for the same check.
     #[serde(default)]
     pub errors: std::collections::BTreeMap<String, String>,
+    /// The base of the open pull request that heads `branch`, as in a stack; absent when none
+    /// does. The daemon follows it down to the trunk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -1557,6 +1561,11 @@ pub struct TaskHeld {
     /// On the owner's consent: when it entered its owner's queue, RFC 3339.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queued: Option<String>,
+    /// Why the owner would refuse a person's say to the task because no agent runs its step, else
+    /// null. Not ended holds only. Another runner's page then draws no Say. A build before it
+    /// sends none, and its task keeps Say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub say_refusal: Option<String>,
 }
 
 /// A person's say a task keeps for its next run, as the runner it moves to takes it.
@@ -2499,10 +2508,15 @@ pub struct ReportCommented {
     pub runner: String,
     /// The report's task, by its number on that runner.
     pub task: i64,
-    /// `comment`, `reply`, `resolve` or `reopen`.
+    /// `comment`, `reply`, `resolve` or `reopen`, or `anchor` for a comment on a part that is
+    /// no row named by its id or key, which a runner on a release before anchors refuses.
     pub comment: String,
-    /// The row's id or key for `comment`, else the comment's number on that runner.
+    /// The row's id or key for `comment`, the comment's number on that runner for the others, and
+    /// empty for `anchor`.
     pub on: String,
+    /// With `anchor`: the part, as `POST /api/reports/comment` takes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<serde_json::Value>,
     /// The text of a comment or a reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,

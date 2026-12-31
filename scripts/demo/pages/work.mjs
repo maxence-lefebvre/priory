@@ -138,12 +138,21 @@ export async function check({ hooked, evaluate, until, sleep, change, screen, pa
   }
   // On a phone a click on a row opens its task's page.
   await screen(390, 844);
+  // The world's rows sit in folds by kind, which a tap on a kind's head opens.
+  const unfold = async (list) => {
+    await evaluate(`document.querySelector("${list} details.wkind:not([open]) > summary")?.click()`);
+    await until(`document.querySelector("${list} [data-href]")`, `a row of ${list}`);
+  };
   for (const list of GROUPS) {
-    await hooked(`on a phone, a click on a row of ${list} opens its address`, "/work?view=turn", `document.querySelector("${list} [data-href]")`, {}, () => opensOnClick(evaluate, until, list));
+    await hooked(`on a phone, a click on a row of ${list} opens its address`, "/work?view=turn", `document.querySelector("${list} :is([data-href], summary)")`, {}, async () => {
+      if (list === "#work-world") await unfold(list);
+      return opensOnClick(evaluate, until, list);
+    });
   }
   // On a wide screen it opens the side pane, which replaces the address.
   await screen(1440, 900);
-  await hooked("on a wide screen, a click on a row opens its task in the reader", "/work?view=turn", 'document.querySelector("#work-world [data-pane]")', {}, async () => {
+  await hooked("on a wide screen, a click on a row opens its task in the reader", "/work?view=turn", 'document.querySelector("#work-world :is([data-pane], summary)")', {}, async () => {
+    await unfold("#work-world");
     const id = await evaluate('(() => { const row = document.querySelector("#work-world [data-pane]"); row.querySelector(".ti").click(); return row.dataset.pane; })()');
     await until(`new URLSearchParams(location.search).get("task") === ${JSON.stringify(id)}`, "the pane's address");
     await until('document.querySelector(".wpane #task")', "the pane's task");

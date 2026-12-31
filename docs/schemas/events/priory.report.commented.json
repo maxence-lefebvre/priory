@@ -25,12 +25,15 @@
       "additionalProperties": false,
       "description": "A person on another machine comments on a row of a runner's report, or replies in, resolves or\nreopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
       "properties": {
+        "anchor": {
+          "description": "With `anchor`: the part, as `POST /api/reports/comment` takes it."
+        },
         "by": {
           "description": "Where it came from: `cli` or `serve`.",
           "type": "string"
         },
         "comment": {
-          "description": "`comment`, `reply`, `resolve` or `reopen`.",
+          "description": "`comment`, `reply`, `resolve` or `reopen`, or `anchor` for a comment on a part that is\nno row named by its id or key, which a runner on a release before anchors refuses.",
           "type": "string"
         },
         "expected": {
@@ -42,7 +45,7 @@
           ]
         },
         "on": {
-          "description": "The row's id or key for `comment`, else the comment's number on that runner.",
+          "description": "The row's id or key for `comment`, the comment's number on that runner for the others, and\nempty for `anchor`.",
           "type": "string"
         },
         "runner": {

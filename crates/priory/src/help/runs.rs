@@ -48,7 +48,8 @@ failure in a row with the same exit code and line asks a person."#,
 
 It checks the links only against the secrets of the factory its own `PRIORY_FACTORY` names, and
 warns on stderr when that names no factory that loads. When the ask names a local Markdown file and
-attaches none, stderr says so and names `--plan`."#,
+attaches none, stderr says so and names `--plan`. When a picture the ask names will not show because
+of its own file, it stores nothing, prints each such picture and why on stderr, and exits 1."#,
         see: &[
             "reference/tools.md#asks-from-outside-priory",
             "reference/tools.md#links",

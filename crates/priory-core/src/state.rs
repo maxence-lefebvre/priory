@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Duration;
 
-pub(crate) const VERSION: i64 = 275;
+pub(crate) const VERSION: i64 = 280;
 
 /// Keeps the `starts` rows of tasks that have not ended. A row of an ended task stays only while
 /// a process keeps its worktree folder, so that a revive judges the folder again: it makes nothing,

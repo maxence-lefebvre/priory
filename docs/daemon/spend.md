@@ -15,7 +15,8 @@ all, a trigger's toward the tasks it started, and a lane's toward the tasks in t
 The daemon prices tokens with `prices.toml`, as [`priory costs`](trace.md#costs) does: the records
 of ended model steps, debate turns, handler calls, summarizer calls and subagent calls, and the
 tokens of the step each active task is at now. A step's tokens hold its subagents' turns too,
-which Claude Code writes in files of their own ([trace.md](trace.md#tokens)). A task's spend is all its records, across every generation. A day or
+which Claude Code writes in files of their own, and its compactions. Its recaps and web reads stay
+uncounted, since Claude Code writes no usage for them ([trace.md](trace.md#tokens)). A task's spend is all its records, across every generation. A day or
 week's spend is the records the window holds, plus the current steps of the active tasks the cap
 covers. An abbot's `day` and `burn` windows count a current step's tokens by when the daemon read
 them from its transcript, so a step that spent before the window and sleeps adds nothing to it.
