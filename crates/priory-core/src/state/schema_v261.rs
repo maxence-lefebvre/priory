@@ -647,3 +647,18 @@ END;
     "PRAGMA user_version = 277;
 "
 );
+
+// Why a person's say to a task would be refused, as its owner's held message says it: the copy
+// another runner keeps for its page, or on the owner the refusal it last published.
+pub(super) const SCHEMA_278: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS claim_say_refusals (
+  key       TEXT PRIMARY KEY,
+  runner    TEXT,
+  refusal   TEXT,
+  published TEXT
+) WITHOUT ROWID;
+",
+    counts!("claim_say_refusals"),
+    "PRAGMA user_version = 278;
+"
+);

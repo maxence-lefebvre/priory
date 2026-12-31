@@ -8,7 +8,7 @@ import { droppedLinks } from "../cards.js";
 import { handled, eventWords } from "../inbox.js";
 import { STATES, role } from "../icons.js";
 import { tokenText } from "../runs.js";
-import { taskLabel } from "../tasks.js";
+import { sayId, taskLabel } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon, Tile } from "./Icon.jsx";
 import { LinkCards } from "./LinkCards.jsx";
@@ -141,7 +141,7 @@ const Carried = memo(function Carried({ id, carried }) {
 
 const Row = memo(function Row({ row, task, nameOf }) {
   if (row.kind === "carried") return <Carried id={row.id} carried={row.item} />;
-  if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state)} level={task.auto_answer} />;
+  if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state) && sayId(task) != null} level={task.auto_answer} />;
   if (row.kind === "withdrawn") return <Withdrawn id={row.id} ask={row.item} />;
   if (row.kind === "event") return <Event id={row.id} event={row.item} task={task.id} nameOf={nameOf} />;
   if (row.kind === "result") return <Result id={row.id} result={row.item} repo={task.repo} />;
