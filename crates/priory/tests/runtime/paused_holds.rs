@@ -159,9 +159,11 @@ fn paused_holds_a_done_task_that_feedback_reopens_until_unpause() {
     waits_for_unpause(&setup);
 }
 
-/// A clock later than any test run, so a pause that ends there holds on the real clock.
-const T0: &str = "2030-01-01T10:00:00Z";
-const END: &str = "2030-01-01T10:00:02Z";
+/// The time a pause starts and its end 2 s later, years ahead, so a pause that ends there holds on
+/// the real clock.
+fn t0_and_end() -> (String, String) {
+    (years_on("10:00:00"), years_on("10:00:02"))
+}
 
 /// `priory` with `args`, standing at the time `now`.
 fn at(setup: &Setup, now: &str, args: &[&str]) -> Exit {
@@ -184,29 +186,30 @@ fn desk_pause(setup: &Setup, now: &str) -> (serde_json::Value, serde_json::Value
 #[test]
 fn a_pause_with_an_end_lifts_by_itself_once_the_clock_passes_it() {
     let mut setup = Setup::new("pause-ends");
-    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    let (t0, end) = t0_and_end();
+    let paused = at(&setup, &t0, &["pause", "lunch", "--for", "2s"]);
     assert!(paused.status.success(), "{paused:?}");
     assert!(
-        String::from_utf8_lossy(&paused.stdout).contains(&format!("paused until {END}")),
+        String::from_utf8_lossy(&paused.stdout).contains(&format!("paused until {end}")),
         "{paused:?}"
     );
-    let (banner, until) = desk_pause(&setup, "2030-01-01T10:00:01Z");
+    let (banner, until) = desk_pause(&setup, &years_on("10:00:01"));
     assert!(
         banner
             .as_str()
             .is_some_and(|banner| banner.starts_with("paused since ")
-                && banner.ends_with(&format!(" until {END}: lunch"))),
+                && banner.ends_with(&format!(" until {end}: lunch"))),
         "{banner}"
     );
-    assert_eq!(until, END);
+    assert_eq!(until, end);
     assert_eq!(
-        desk_pause(&setup, "2030-01-01T10:00:03Z"),
+        desk_pause(&setup, &years_on("10:00:03")),
         (serde_json::Value::Null, serde_json::Value::Null)
     );
 
     setup.publish(&requested(42));
     setup.start();
-    let waits = format!("waits: priory is paused until {END}: lunch");
+    let waits = format!("waits: priory is paused until {end}: lunch");
     setup.until("tasks", |rows| {
         rows.first().is_some_and(|row| row[7] == waits)
     });
@@ -214,13 +217,13 @@ fn a_pause_with_an_end_lifts_by_itself_once_the_clock_passes_it() {
     setup.crash();
     setup.start_with(
         Path::new(env!("CARGO_BIN_EXE_priory")),
-        &[("PRIORY_NOW", "2030-01-01T10:00:03Z")],
+        &[("PRIORY_NOW", &years_on("10:00:03"))],
     );
 
     setup.until("runs", |rows| rows.len() == 1);
     let log = fs::read_to_string(setup.dir.join("daemon.log")).unwrap();
     assert_eq!(
-        log.matches(&format!("the pause ended at {END}")).count(),
+        log.matches(&format!("the pause ended at {end}")).count(),
         1,
         "{log}"
     );
@@ -230,17 +233,17 @@ fn a_pause_with_an_end_lifts_by_itself_once_the_clock_passes_it() {
 #[test]
 fn pause_refuses_a_past_end_and_both_flags() {
     let setup = Setup::new("pause-refused");
+    let (t0, _) = t0_and_end();
+    let past = years_on("09:00:00");
+    let not_ahead = format!("{past} is not in the future");
     for (args, error) in [
-        (
-            &["pause", "--until", "2030-01-01T09:00:00Z"][..],
-            "2030-01-01T09:00:00Z is not in the future",
-        ),
+        (&["pause", "--until", past.as_str()][..], not_ahead.as_str()),
         (
             &["pause", "x", "--until", "11:00", "--for", "1h"][..],
             "give --until or --for, not both",
         ),
     ] {
-        let refused = at(&setup, T0, args);
+        let refused = at(&setup, &t0, args);
 
         assert!(!refused.status.success(), "{args:?}");
         assert!(
@@ -249,7 +252,7 @@ fn pause_refuses_a_past_end_and_both_flags() {
         );
     }
     assert_eq!(
-        desk_pause(&setup, T0),
+        desk_pause(&setup, &t0),
         (serde_json::Value::Null, serde_json::Value::Null)
     );
 }
@@ -267,17 +270,18 @@ fn desk_queue(setup: &Setup, now: &str) -> (Vec<serde_json::Value>, serde_json::
 #[test]
 fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
     let mut setup = Setup::new("pause-folds");
-    let paused = at(&setup, T0, &["pause", "lunch", "--for", "2s"]);
+    let (t0, end) = t0_and_end();
+    let paused = at(&setup, &t0, &["pause", "lunch", "--for", "2s"]);
     assert!(paused.status.success(), "{paused:?}");
     setup.publish(&requested(42));
     setup.publish(&requested(43));
     setup.start();
-    let waits = format!("waits: priory is paused until {END}: lunch");
+    let waits = format!("waits: priory is paused until {end}: lunch");
     setup.until("tasks", |rows| {
         rows.len() == 2 && rows.iter().all(|row| row[7] == waits)
     });
 
-    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:01Z");
+    let (queue, pause) = desk_queue(&setup, &years_on("10:00:01"));
     assert_eq!(queue, Vec::<serde_json::Value>::new());
     let folded = pause["folded"].as_array().unwrap().iter();
     let folded: Vec<_> = folded
@@ -287,10 +291,10 @@ fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
         folded,
         [("queue".into(), 1.into()), ("queue".into(), 2.into())]
     );
-    assert_eq!(pause["until"], END);
-    let desk = at(&setup, "2030-01-01T10:00:01Z", &["desk"]);
+    assert_eq!(pause["until"], end);
+    let desk = at(&setup, &years_on("10:00:01"), &["desk"]);
     let line =
-        format!(" until {END}: lunch; 2 queued tasks wait for it; see them with `priory queue`");
+        format!(" until {end}: lunch; 2 queued tasks wait for it; see them with `priory queue`");
     assert!(
         String::from_utf8_lossy(&desk.stdout)
             .lines()
@@ -299,7 +303,7 @@ fn the_pause_folds_the_tasks_it_holds_until_it_ends() {
     );
 
     setup.crash();
-    let (queue, pause) = desk_queue(&setup, "2030-01-01T10:00:03Z");
+    let (queue, pause) = desk_queue(&setup, &years_on("10:00:03"));
     assert_eq!(pause, serde_json::Value::Null);
     let tasks: Vec<_> = queue.iter().map(|item| item["task"].clone()).collect();
     assert_eq!(tasks, [1, 2]);
