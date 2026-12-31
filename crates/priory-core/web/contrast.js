@@ -25,6 +25,8 @@ const PAIRS = [
   ["control-line", "bg", 3],
   ["control-line", "surface", 3],
   ["count", "bg", 3],
+  // The shelf's open report: its time and its line on the row's selected ground.
+  ["text-2", "action-soft", 4.5],
   ["text", "tile-ok", 4.5, 0.16],
   ["text", "tile-danger", 4.5, 0.14],
   ["text", "tile-warn", 4.5, 0.16],

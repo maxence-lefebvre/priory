@@ -78,6 +78,8 @@ export const Shelf = {
     await expect(canvasElement.querySelectorAll(".wstrip li")).toHaveLength(7);
     await expect(canvasElement.querySelectorAll(".shelf .srow")).toHaveLength(3);
     await expect(canvasElement.querySelector(".wstrip [data-step=later]")).toBeNull();
+    // On the current week the later arrow is disabled, and looks it.
+    await expect(getComputedStyle(canvasElement.querySelector('.wstrip button[aria-label="Later week"]:disabled')).opacity).toBe("0.5");
     await pressKey("j");
     await waitFor(() => expect(current(canvasElement)).toBe("/reports/20"));
     await pressKey("k");
