@@ -23,7 +23,7 @@
     },
     "ReportCommented": {
       "additionalProperties": false,
-      "description": "A person on another machine comments on a row of a runner's report, or replies in, resolves or\nreopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
+      "description": "A person on another machine comments on a part of a runner's report, sends several comments\non it at once, or replies in, resolves or reopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
       "properties": {
         "anchor": {
           "description": "With `anchor`: the part, as `POST /api/reports/comment` takes it."
@@ -33,11 +33,19 @@
           "type": "string"
         },
         "comment": {
-          "description": "`comment`, `reply`, `resolve` or `reopen`, or `anchor` for a comment on a part that is\nno row named by its id or key, which a runner on a release before anchors refuses.",
+          "description": "`comment`, `reply`, `resolve` or `reopen`, `anchor` for a comment on a part that is no row\nnamed by its id or key, which a runner on a release before anchors refuses, or `several`\nfor `comments`, which a runner on a release before them refuses whole.",
           "type": "string"
         },
+        "comments": {
+          "description": "With `several`: up to 20 comments, each a `text` and a `row` or an `anchor`, as\n`POST /api/reports/comments` takes them. The runner stores all of them or none.",
+          "items": true,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "expected": {
-          "description": "The report's revision the person saw, for `comment`.",
+          "description": "The report's revision the person saw, for `comment`, `anchor` and `several`.",
           "format": "int64",
           "type": [
             "integer",
@@ -45,7 +53,7 @@
           ]
         },
         "on": {
-          "description": "The row's id or key for `comment`, the comment's number on that runner for the others, and\nempty for `anchor`.",
+          "description": "The row's id or key for `comment`, the comment's number on that runner for the others, and\nempty for `anchor` and `several`.",
           "type": "string"
         },
         "runner": {
@@ -81,7 +89,7 @@
       "type": "object"
     }
   },
-  "description": "A person on another machine comments on a row of a runner's report, or replies in, resolves or\nreopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
+  "description": "A person on another machine comments on a part of a runner's report, sends several comments\non it at once, or replies in, resolves or reopens one of its threads. Only that runner applies it, with the checks of the same\n`priory report` verb, and says what became of it in `priory.report.applied`.",
   "properties": {
     "data": {
       "$ref": "#/definitions/ReportCommented"

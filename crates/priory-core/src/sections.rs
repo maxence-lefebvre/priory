@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub mod anchors;
 pub mod blocks;
+pub mod comments;
 mod heads;
 mod missing;
 pub mod remote;

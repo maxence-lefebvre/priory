@@ -37,6 +37,8 @@ pub(super) enum Write<'a> {
     Ack,
     Add,
     Comment(sections::Remark),
+    /// A person's comments on one report, sent together.
+    Comments,
     Pick,
     Act(&'a str, &'a str),
     Subscribe,
@@ -77,6 +79,7 @@ impl<'a> Write<'a> {
             "/api/request" => return Some(Write::Add),
             "/api/reports/pick" => return Some(Write::Pick),
             "/api/reports/comment" => return Some(Write::Comment(sections::Remark::Comment)),
+            "/api/reports/comments" => return Some(Write::Comments),
             "/api/reports/reply" => return Some(Write::Comment(sections::Remark::Reply)),
             "/api/reports/resolve" => return Some(Write::Comment(sections::Remark::Resolve)),
             "/api/reports/reopen" => return Some(Write::Comment(sections::Remark::Reopen)),
@@ -402,6 +405,27 @@ pub(super) fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<section
         session: None,
         report: body.report,
     })
+}
+
+/// The comments line the comments endpoint's body sends, with its call id.
+pub(super) fn comments_of(
+    body: &[u8],
+) -> Result<crate::tools::Called<sections::comments::Line>, Reply> {
+    serde_json::from_slice::<sections::comments::Body>(body)
+        .map(sections::comments::Body::line)
+        .map_err(|error| Reply::error(400, &error.to_string()))
+}
+
+/// A refusal of comments sent together: `422` names the comment refused by its place, counted from
+/// 1, so the page keeps the drafts and marks that one.
+pub(super) fn comments_refusal(status: u16, refused: &str) -> Reply {
+    match sections::comments::refused_at(refused) {
+        Some(comment) => Reply::json(
+            422,
+            serde_json::json!({ "error": refused, "comment": comment }).to_string(),
+        ),
+        None => Reply::error(status, refused),
+    }
 }
 
 /// The choice the pick endpoint's body sends.

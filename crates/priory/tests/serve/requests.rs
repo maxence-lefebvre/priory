@@ -435,3 +435,69 @@ fn the_pick_endpoint_records_a_choice_and_tells_a_stale_one_by_409() {
         400
     );
 }
+
+#[test]
+fn the_comments_endpoint_stores_all_or_none_and_names_the_comment_it_refuses() {
+    let mut setup = Setup::new("web-comments-together", SERVE);
+    setup.asleep_on_ask();
+    setup
+        .db()
+        .execute(
+            "INSERT INTO runs (task, step, tmux, session, ended) VALUES (1, 'implement', 'gone', 'gone', '2026-11-20T08:00:00Z')",
+            [],
+        )
+        .unwrap();
+    succeeded(&setup.put("1", &report()));
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let send = |revision: i64, comments: Value| {
+        let body = json!({ "report": "1", "revision": revision, "comments": comments,
+                           "call": "00000000-0000-0000-0000-000000000007" });
+        let (status, reply) = post(&address, "/api/reports/comments", "", &body.to_string());
+        (status, serde_json::from_str::<Value>(&reply).unwrap())
+    };
+    let two = json!([
+        { "row": "eng-2409", "text": "Why?" },
+        { "anchor": { "kind": "headline" }, "text": "Title?" },
+    ]);
+    let mut three = two.clone();
+    three
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "row": "eng-1", "text": "Gone?" }));
+
+    let (status, refused) = send(1, three);
+    assert_eq!(
+        (status, &refused["comment"], &refused["error"]),
+        (
+            422,
+            &json!(3),
+            &json!("comment 3: no report has the row eng-1")
+        )
+    );
+    let (status, stale) = send(4, two.clone());
+    assert_eq!(status, 409, "{stale}");
+    let many: Vec<Value> = (0..21)
+        .map(|_| json!({ "row": "eng-2409", "text": "Again" }))
+        .collect();
+    let (status, many) = send(1, json!(many));
+    assert_eq!((status, &many["comment"]), (422, &Value::Null), "{many}");
+    let (status, _) = send(1, json!([{ "row": "eng-2409" }]));
+    assert_eq!(status, 400);
+    assert_eq!(setup.shown(&[])["report"]["revision"], 1);
+
+    let (status, sent) = send(1, two.clone());
+    let (again_status, again) = send(1, two);
+    assert_eq!(
+        (status, &sent["ok"]),
+        (
+            200,
+            &json!("comments 1, 2 on task 1's report at revision 2")
+        )
+    );
+    assert_eq!((again_status, again), (status, sent));
+    let report = setup.shown(&[])["report"].clone();
+    assert_eq!(
+        [&report["revision"], &report["comments_open"]],
+        [&json!(2), &json!(2)]
+    );
+}

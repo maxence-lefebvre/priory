@@ -94,6 +94,7 @@ It redacts the text, and prints at most `N` bytes."#,
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
             "priory report comment --anchor KIND [--section SECTION] [--label LABEL] [--index N] --expected REVISION TEXT --task TASK",
+            "priory report comment --batch FILE",
             "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
@@ -116,7 +117,9 @@ chart point on a line, a table in aligned columns, and prose line by line.
 
 `pick` picks an option of a report, and `comment` comments on a row, or with `--anchor` on any
 part: `headline`, a `stat` or `chart` point by `--label`, a `prose` paragraph, a `table` row or a
-`row` without an id by `--index`, each in `--section`. `show` prints every thread under Comments.
+`row` without an id by `--index`, each in `--section`. `comment --batch` sends up to 20 comments on
+one report from a JSON file, as `POST /api/reports/comments` takes them: it stores all or none and
+wakes the report's agent once. `show` prints every thread under Comments.
 `reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
 goes to that runner through the log. A run cannot write on another runner's report.
 
@@ -145,6 +148,10 @@ investigators and debate steps did."#,
             (
                 "--anchor KIND",
                 "with comment: the kind of part, row, headline, stat, chart, prose or table",
+            ),
+            (
+                "--batch FILE",
+                "with comment: sends the comments of a JSON file of report, revision, call and comments together",
             ),
             ("--section SECTION", "with --anchor: the section's id"),
             (

@@ -128,6 +128,7 @@ pub enum SocketLine {
     Ack,
     Choice,
     Comment,
+    ReportComments,
     PlanComment,
     PlanUncomment,
     Review,
@@ -158,7 +159,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 56] = [
+    pub const ALL: [SocketLine; 57] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -193,6 +194,7 @@ impl SocketLine {
         SocketLine::Ack,
         SocketLine::Choice,
         SocketLine::Comment,
+        SocketLine::ReportComments,
         SocketLine::PlanComment,
         SocketLine::PlanUncomment,
         SocketLine::Review,
@@ -254,6 +256,7 @@ impl SocketLine {
             SocketLine::Ack => "ack",
             SocketLine::Choice => "choice",
             SocketLine::Comment => "comment",
+            SocketLine::ReportComments => "report_comments",
             SocketLine::PlanComment => "plan_comment",
             SocketLine::PlanUncomment => "plan_uncomment",
             SocketLine::Review => "review",
@@ -320,6 +323,7 @@ impl SocketLine {
             | SocketLine::Ack
             | SocketLine::Choice
             | SocketLine::Comment
+            | SocketLine::ReportComments
             | SocketLine::PlanComment
             | SocketLine::PlanUncomment
             | SocketLine::Review

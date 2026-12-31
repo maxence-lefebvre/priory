@@ -230,6 +230,9 @@ pub(crate) fn report(args: Vec<String>) -> ExitCode {
         Some("consults") => return report_consults(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some("debates") => return report_debates(args[1..].to_vec()),
+        Some("comment") if args.get(1).is_some_and(|flag| flag == "--batch") => {
+            return report_comments(&args[2..]);
+        }
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
         }
@@ -475,6 +478,39 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     send(
         &verb,
         &serde_json::to_string(&comment).expect("a comment serializes"),
+    )
+}
+
+/// Sends `priory report comment --batch FILE`: the comments FILE holds, on one report, stored all
+/// or none with one wake.
+fn report_comments(args: &[String]) -> ExitCode {
+    let verb = "report comment";
+    let [file] = args else {
+        return usage();
+    };
+    let body = std::fs::read_to_string(file)
+        .map_err(|error| format!("{file}: {error}"))
+        .and_then(|text| {
+            serde_json::from_str::<sections::comments::Body>(&text)
+                .map_err(|error| format!("{file}: {error}"))
+        });
+    let line = match body {
+        Ok(body) => body.line(),
+        Err(why) => return exit(verb, Err(why)),
+    };
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::ReportComments)?;
+        report_log()
+    };
+    if let Some(db) = state::current()
+        && let Some(sent) =
+            sections::remote::comments(&db, log, &line.write.report_comments, line.call, "cli")
+    {
+        return report_sent(verb, sent, |sent| sections::remote::wait(&db, sent));
+    }
+    send(
+        verb,
+        &serde_json::to_string(&line).expect("comments serialize"),
     )
 }
 

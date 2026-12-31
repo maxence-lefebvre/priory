@@ -2508,19 +2508,20 @@ what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
 ### `priory.report.commented`
 
-A person on another machine commented on a part of a runner's report, or replied in, resolved or
-reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
+A person on another machine commented on a part of a runner's report, sent several comments on
+it at once, or replied in, resolved or reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
 and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that holds the report |
 | `task` | integer | The report's task, by its number on that runner |
-| `comment` | `comment`, `reply`, `resolve`, `reopen` or `anchor` | The verb. `anchor` is a comment on a part that is no row named by its id or key, which a runner on a release before anchors refuses |
-| `on` | string | The row's id or key for `comment`, the comment's number on that runner for the others, and empty for `anchor` |
+| `comment` | `comment`, `reply`, `resolve`, `reopen`, `anchor` or `several` | The verb. `anchor` is a comment on a part that is no row named by its id or key, which a runner on a release before anchors refuses. `several` carries `comments`, which a runner on a release before them refuses whole |
+| `on` | string | The row's id or key for `comment`, the comment's number on that runner for the others, and empty for `anchor` and `several` |
 | `anchor` | object, optional | With `anchor`: the part, as [`POST /api/reports/comment`](serve-writes.md#writes) takes it |
+| `comments` | array, optional | With `several`: up to 20 comments, each a `text` and a `row` or an `anchor`, as [`POST /api/reports/comments`](serve-writes.md#writes) takes them. The runner stores all of them or none |
 | `text` | string, optional | The text of a comment or a reply |
-| `expected` | integer, optional | The report's revision the person saw, for `comment` |
+| `expected` | integer, optional | The report's revision the person saw, for `comment`, `anchor` and `several` |
 | `by` | string | `cli` or `serve` |
 | `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
 

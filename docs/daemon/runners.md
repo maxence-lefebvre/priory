@@ -586,6 +586,8 @@ copy here was older than the runner's report, the runner refuses it with its own
 comment on a row by its id or key travels as it did before anchors. A comment on any other part
 travels with `comment` set to `anchor`: a runner on a release before anchors refuses it as a
 malformed comment and stores nothing, so the person sees why, and no thread lands on a row.
+Several comments sent at once travel as one message with `comment` set to `several`, which such a
+runner refuses whole in the same way ([reports.md](reports.md#on-another-runners-report)).
 
 The runner publishes [`priory.report.applied`](../reference/events.md#prioryreportapplied) with
 the outcome, and then posts the report's new revision, so every view converges. The CLI command
