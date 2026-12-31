@@ -62,7 +62,9 @@ when it resets ([spend.md](../daemon/spend.md#usage-caps)). A usage cap's row in
 window and leaves the numbers to them. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
-reader fills the screen, and its row is All, which opens the list, the options and More. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
+reader fills the screen, and its row is All, which opens the list, the options and More. On a wider
+screen, a list with no turn selected, as `/?list=decide`, has the caught-up page in the reader: its
+title counts every turn that waits, whichever list is open. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
 `priory seen` does, which the changed marks count from.
 
 The Desk's lists before the bands, and where each is now:
