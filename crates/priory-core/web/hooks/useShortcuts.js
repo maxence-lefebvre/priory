@@ -11,10 +11,12 @@ import { inField, rowsOf, shortcut } from "../shortcuts.js";
 // The asks and the Desk's turns the list draws. A thread's, a dock's or an abbot head's link to an ask is no row, so J and K never open it.
 const drawnRows = () => rowsOf([...document.querySelectorAll(".list :is([href^='/asks/'], [href^='/?card=']):not(:is(.th, .tdock, .abhead) *), .list tr[data-href^='/asks/']")]);
 
-// Focuses the list's filter, if the page draws one, else opens the search.
+// Focuses the list's filter, if the page draws one, or opens it, as a report's search; else opens the search.
 function find() {
   const box = document.querySelector("input[data-search]");
+  const toggle = document.querySelector("[data-search-toggle]");
   if (box) box.focus();
+  else if (toggle) toggle.click();
   else openSearch();
   return true;
 }

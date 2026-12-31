@@ -162,15 +162,15 @@ The `history` panel, History, has two tabs. Feed says what happened, and Costs s
 Machine coverage sits beside both: a runner whose costs have not reached this machine is named
 once, so an offline laptop never reads as idle. The Feed answers what happened since you last
 looked at the Desk. It groups what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
-reports and journal entries, under a since line and a tally of merges, answers, failures and spend.
+notes and journal entries, under a since line and a tally of merges, answers, failures and spend.
 An answer the machine made carries a double chevron and opens its ask. Older entries load below the
-groups, so nothing you read moves. Its filters live in the address: `?kind=report`, `answered`,
+groups, so nothing you read moves. Its filters live in the address: `?kind=answered`,
 `snoozed`, `asks`, `ended` and `unrouted`. The Asks filter lists every ask by section, open first,
 with its band, risk and runner facets in the address too. The Costs tab is `?lens=costs`, with
 `&machine=RUNNER` for one runner's week, and `?lens=attention` opens it at Your attention.
-Another runner's answers, failures and notes stay on that runner: only its merges, reports and
-journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
-and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
+Another runner's answers, failures and notes stay on that runner: only its merges and journal
+entries reach History. A view file's `inbox` and `costs` panels draw History, and the old `/inbox`
+and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
 ![History's Feed on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside Machine coverage, which names the offline desktop.](../images/web-view-history-1440-light.png)
 
@@ -183,8 +183,14 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
-last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as
-`priory report pick` and `priory report comment` do. See [docs/daemon/reports.md](../daemon/reports.md).
+last one, and `priory report list` lists the earlier ones. The `reports` panel, Reports, is a
+place of its own, after Abbots. It lists every report on a shelf by day, under a week strip, and
+opens one in the reader beside it, at `/reports/<task>`. Pick a day in the strip, `?day=YYYY-MM-DD`,
+to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its
+last day. `j` and `k` open the next and previous report, and `/` searches the one open. On a phone
+the shelf and the reader are pages of their own. The reader takes picks and row comments as
+`priory report pick` and `priory report comment` do. The old `/history?report=<task>` and
+`/history?kind=report` addresses redirect to Reports. See [docs/daemon/reports.md](../daemon/reports.md).
 
 History's Costs tab opens on the week's total against last week, then a column per day from Monday,
 this week filled beside the same weekday a week earlier, outlined. Pick a day's column to read its

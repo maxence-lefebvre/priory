@@ -9,7 +9,9 @@ const shell = (href, size = "wide", list = "desk", node = layout) => shellOf(whe
 const parts = (href, size = "wide", list = "desk", node = layout) => partsOf(where(href), shell(href, size, list, node), { size, layout: node });
 
 test("an address leads to its page, and to the ask, task, batch or review it opens", () => {
-  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null, review: null, run: false });
+  assert.deepEqual(where("/"), { here: "desk", ask: null, task: null, batch: null, menu: null, report: null, review: null, run: false });
+  assert.equal(where("/reports/laptop%3A4?day=2026-12-29").report, "laptop:4");
+  assert.equal(where("/reports").report, null);
   assert.equal(where("/?view=run").run, true);
   assert.equal(where("/work?view=run").run, false);
   assert.equal(where("/menu/journals/nightly%2Fsweep").menu, "journals");
@@ -98,13 +100,13 @@ test("an address that does not decode leads to its page as it is written", () =>
 test("the frame's layout before the views are read is the view Priory ships, with the places that took its retired panels", () => {
   const shipped = readFileSync(new URL("../../priory-factory/views/default.toml", import.meta.url), "utf8");
   assert.deepEqual(SHIPPED_LAYOUT, placed({ tabs: [...shipped.matchAll(/\{ panel = "(\w+)" \}/g)].map(([, panel]) => ({ panel })) }));
-  assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), ["desk", "work", "history", "workflow"]);
+  assert.deepEqual(SHIPPED_LAYOUT.tabs.map(({ panel }) => panel), ["desk", "work", "history", "reports", "workflow"]);
 });
 
 test("a view file's retired panels draw the place that took them, once in the tree", () => {
   assert.deepEqual(placed({ columns: [{ panel: "queue" }, { rows: [{ panel: "runs" }, { panel: "desk" }] }] }), { columns: [{ panel: "work" }, { rows: [{ panel: "desk" }] }] }, "one Work, so its ids stay one each");
   assert.deepEqual(placed({ columns: [{ panel: "tasks" }, { rows: [{ panel: "runs" }] }, { panel: "desk" }] }), { columns: [{ panel: "work" }, { panel: "desk" }] }, "a node left empty goes too");
-  assert.deepEqual(placed({ columns: [{ panel: "desk" }, { tabs: [{ panel: "costs" }, { panel: "reports" }, { panel: "queue" }] }] }), { columns: [{ panel: "desk" }, { tabs: [{ panel: "history" }, { panel: "work" }] }] });
+  assert.deepEqual(placed({ columns: [{ panel: "desk" }, { tabs: [{ panel: "costs" }, { panel: "reports" }, { panel: "queue" }] }] }), { columns: [{ panel: "desk" }, { tabs: [{ panel: "history" }, { panel: "reports" }, { panel: "work" }] }] }, "Reports is a place of its own again");
   assert.deepEqual(navPanels(placed({ tabs: [{ panel: "inbox" }, { panel: "desk" }, { panel: "runs" }, { panel: "tasks" }, { panel: "terminal" }] })), ["history", "desk", "work"]);
   assert.deepEqual(navPanels(placed({ tabs: [{ panel: "asks" }, { panel: "desk" }] })), ["desk"], "a view file's Asks panel draws the Desk, once");
 });
@@ -113,7 +115,8 @@ test("a view file whose only retired panel is inbox opens History on Unrouted, a
   const inbox = placed({ tabs: [{ panel: "desk" }, { panel: "inbox" }] });
   assert.deepEqual(inbox.tabs[1], { panel: "history", opens: "unrouted" });
   assert.equal(panelHref("history", inbox), "/history?kind=unrouted");
-  assert.equal(panelHref("history", SHIPPED_LAYOUT), "/history", "the view Priory ships names Reports and Costs too: the feed");
+  assert.equal(panelHref("history", SHIPPED_LAYOUT), "/history", "the view Priory ships names Costs too: the feed");
+  assert.equal(panelHref("history", placed({ tabs: [{ panel: "inbox" }, { panel: "reports" }] })), "/history?kind=unrouted", "Reports is no History panel");
   assert.equal(panelHref("desk", inbox), "/");
 });
 

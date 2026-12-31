@@ -58,7 +58,9 @@ export function moved(href, owners = null) {
   if (first === "runbooks") return to(id ? `/work/runbooks/${id}` : "/work/runbooks", {}, query, [], hash);
   // The deck took the Asks list's open and snoozed asks, and History its answered and all.
   if (first === "asks" && !id) return deckList(view ?? "open", query, ["view"], hash);
-  if (first === "reports") return to("/history", id ? { report: decoded(id) } : { kind: "report" }, query, [], hash);
+  // Reports took History's report page and its Reports filter.
+  if (first === "history" && !id && query.has("report")) return to(`/reports/${encodeURIComponent(query.get("report"))}`, {}, query, ["report", "kind"], hash);
+  if (first === "history" && !id && query.get("kind") === "report") return to("/reports", {}, query, ["kind"], hash);
   if (first === "costs" && !id) return to("/history", { lens: view === "attention" ? "attention" : "costs" }, query, ["view"], hash);
   if (first === "inbox" && !id) return to("/history", { kind: "unrouted" }, query, ["view"], hash);
   return null;

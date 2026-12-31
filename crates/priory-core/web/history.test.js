@@ -1,17 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { feed, groupNote, hiddenFailures, historyAt, itemKey, reportItems, rowOf, sinceOf, sinceWords, tally } from "./history.js";
+import { feed, groupNote, hiddenFailures, historyAt, itemKey, rowOf, sinceOf, sinceWords, tally } from "./history.js";
 
 const at = (hour, minute = 0) => new Date(2026, 11, 26, hour, minute).toISOString();
 const answer = (ask, kind, hour) => ({ kind, at: at(hour), task: 12, key: "ENG-231", line: "Which page size?", ask, answer: "50", by: kind, why: null });
 const merge = (n, hour) => ({ kind: "merge", at: at(hour), task: n, key: `ENG-${n}`, line: `acme/shop#${n} merged`, pull_request: `acme/shop#${n}`, runner: null });
 
-test("the address names a filter, a lens, a report, a range and a machine, and ignores what it does not know", () => {
-  assert.deepEqual(historyAt(""), { kind: null, lens: null, report: null, range: "looked", machine: null });
-  assert.deepEqual(historyAt("?kind=snoozed&range=week"), { kind: "snoozed", lens: null, report: null, range: "week", machine: null });
-  assert.deepEqual(historyAt("?lens=attention&kind=nope&range=year"), { kind: null, lens: "attention", report: null, range: "looked", machine: null });
+test("the address names a filter, a lens, a range and a machine, and ignores what it does not know", () => {
+  assert.deepEqual(historyAt(""), { kind: null, lens: null, range: "looked", machine: null });
+  assert.deepEqual(historyAt("?kind=snoozed&range=week"), { kind: "snoozed", lens: null, range: "week", machine: null });
+  assert.deepEqual(historyAt("?lens=attention&kind=nope&range=year"), { kind: null, lens: "attention", range: "looked", machine: null });
   assert.equal(historyAt("?lens=costs&machine=laptop").machine, "laptop");
-  assert.equal(historyAt("?report=laptop%3A4").report, "laptop:4");
+  assert.equal(historyAt("?kind=report").kind, null, "Reports took the Reports filter");
 });
 
 test("Since I looked asks the server for its line, every time, and Today and This week count from midnight", () => {
@@ -29,7 +29,7 @@ test("the feed groups what went wrong, the answers, the merges and the notes, ne
     ["Went wrong", [itemKey(items[2])]],
     ["Answered for you", [itemKey(items[3]), itemKey(items[1])]],
     ["Landed", [itemKey(items[0]), itemKey(items[4])]],
-    ["Reports and journals", [itemKey(items[5])]],
+    ["Notes and journals", [itemKey(items[5])]],
   ]);
   assert.deepEqual(older, []);
   assert.equal(groupNote(groups[1]), "1 by a lead, 1 by autopilot");
@@ -75,14 +75,6 @@ test("what a machine answered takes the double chevron and opens its ask; only a
   assert.deepEqual(rowOf({ ...merge(1, 6), task: null, key: "ENG-1", runner: "desktop" }).parts, ["on desktop"], "another runner's merge names it");
   assert.equal(rowOf({ kind: "failed", line: "Export failed", times: 1, task: null, key: "linear:ENG-2", runner: "desktop" }).href, "/tasks/desktop:linear%3AENG-2", "another runner's failed task opens its page here");
   assert.equal(rowOf({ ...merge(1, 6), task: null, key: "ENG-1", runner: "desktop" }).href, "/tasks/desktop:ENG-1");
-});
-
-test("a report written since the start joins the feed and opens at its own address", () => {
-  const reports = [{ task: 21, date: "2026-12-26", greeting: "Good morning", put: at(6), runner: null }, { task: "laptop:4", date: "2026-12-24", greeting: "Hi", put: "2026-12-24T06:00:00Z", runner: "laptop" }];
-  const items = reportItems(reports, at(0));
-  assert.deepEqual(items.map((item) => item.task), [21]);
-  assert.equal(rowOf(reportItems(reports, null)[1]).href, "/history?report=laptop%3A4");
-  assert.deepEqual(rowOf(reportItems(reports, null)[1]).parts, ["2026-12-24", "on laptop"]);
 });
 
 test("the head counts what it loaded, with a plus while older pages wait, and says when it starts", () => {
