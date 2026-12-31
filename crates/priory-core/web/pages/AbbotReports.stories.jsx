@@ -74,7 +74,8 @@ export default {
   parameters: { layout: "fullscreen", seed: seeded },
 };
 
-const NEWEST = /^A calm night for orders/;
+// A card is named by its date first, a link beside the view by its headline.
+const NEWEST = /A calm night for orders/;
 
 // A card opens the report on the abbot's page; its back link returns to the Reports view.
 const opensAndGoesBack = async (canvasElement, step) => {
