@@ -245,11 +245,17 @@ a plan the asker attaches. Priory reads each file when the ask is stored, from t
 It keeps the bytes with that revision. The web view draws the stored bytes, never the file as it
 is now, so a person approves what they saw.
 
-Priory reads a relative path from that folder first. When the folder has no such file, it reads
-the path beneath `.priory/`, so a plan in `.priory/` can name `![Shot](shot.png)` beside itself,
-as a Markdown renderer resolves it. The path from the folder wins when both files exist, even when
-it lies outside `.priory/` and is refused. A plan in a subfolder of `.priory/` names its pictures
-from `.priory/` or from the folder, not from its own subfolder.
+Priory looks for a relative path in up to three places, in this order:
+
+1. Beside the plan that names it, when that plan lies in `.priory/` or one of its subfolders. A
+   plan at `.priory/shots/plan.md` can name `![Shot](shot.png)` as a Markdown renderer resolves it.
+2. Beneath `.priory/`.
+3. In the folder itself.
+
+The first file that would show wins, so a copy or a symlink at the folder's root never hides the
+good file in `.priory/`. A path that starts with `.priory/` and an absolute path are read from the
+folder only. When no place shows a picture, the reason comes from the first file Priory found and
+refused. When it found no file at all, the reason says so.
 
 The web view draws a picture where its text names it, in the Desk's card, on the ask page and in
 the task's thread. Its caption is the image's alt text, with the path under it. A tap opens it
@@ -275,12 +281,22 @@ shows no picture: <why>` for each file refused. An image on the web, an image in
 and a path Markdown does not mark as an image stay text and are not read. Past 20 pictures, one
 more row says that it and the rest are not shown, and Priory reads no further names.
 
+A reason names no machine path. It names the folder the file belongs in, such as `there is no file
+shot.png in .priory/shots/` or `put the file itself in .priory/, not a symlink or a file outside
+.priory/`. The `ask` tool's reply then tells the agent to fix each picture before it ends its
+turn. The run cannot ask again while it waits, but the person's answer reads the pictures again
+and asks again with the ones that now show.
+
 An answer checks the pictures as it checks a plan. When one changed, went or can no longer be
-read, Priory refuses the answer and asks again as the next revision, with the new bytes. A
-picture the limits refused is not compared, since another ask's pictures move them. An
-outside ask asked again with other pictures gets a new revision. `priory asks --json` lists them
-as the ask's `pictures`, and `priory task ID --json` as its `plan_file`'s, and
-`/api/asks/{ask}/pictures/{n}?v=SHA256` serves each by the hash of its bytes ([serve.md](../reference/serve.md#an-asks-pictures)).
+read, Priory refuses the answer and asks again as the next revision, with the new bytes. When a
+picture showed none and still shows none, nothing changed, whatever the reason. A picture the
+limits refused is not compared, since another ask's pictures move them. An outside ask asked again
+with other pictures gets a new revision. `priory asks --json` lists them as the ask's `pictures`,
+and `priory task ID --json` as its `plan_file`'s, and `/api/asks/{ask}/pictures/{n}?v=SHA256`
+serves each by the hash of its bytes ([serve.md](../reference/serve.md#an-asks-pictures)).
+
+An ask that an older release stored read the folder first and `.priory/` second. It keeps its
+answer while that order still finds the same file.
 
 Priory drops the bytes 30 days after the ask is answered or withdrawn, or after its task ends,
 and those of an outside ask still open after 90 days. The rows keep each picture's hash, with the

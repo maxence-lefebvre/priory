@@ -338,10 +338,16 @@ fn shown(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Vec<Shown>>> {
     }
 }
 
-/// The text of each part of the plan ask `ask` shows.
-pub(crate) fn shown_texts(tx: &Transaction, ask: i64) -> rusqlite::Result<Vec<String>> {
+/// The text of each part of the plan ask `ask` shows, with its file unless it is the summary.
+pub(crate) fn shown_texts(
+    tx: &Transaction,
+    ask: i64,
+) -> rusqlite::Result<Vec<(Option<String>, String)>> {
     let parts = shown(tx, ask)?.unwrap_or_default();
-    Ok(parts.into_iter().map(|part| part.text).collect())
+    Ok(parts
+        .into_iter()
+        .map(|part| (part.path, part.text))
+        .collect())
 }
 
 fn of_ask(tx: &Transaction, ask: i64) -> rusqlite::Result<Option<Taken>> {

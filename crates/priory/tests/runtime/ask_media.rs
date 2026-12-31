@@ -230,15 +230,12 @@ fn each_picture_priory_refuses_shows_its_caption_and_why_and_the_asker_hears_it(
     .unwrap();
     fs::create_dir_all(folder.join("docs")).unwrap();
     fs::write(folder.join("docs/shot.png"), png(4, 4)).unwrap();
-    let outside = format!(
-        "it is not a regular file beneath .priory/ of {}, such as a symlink or a file elsewhere",
-        folder.canonicalize().unwrap().display()
-    );
+    let outside = "put the file itself in .priory/, not a symlink or a file outside .priory/";
     let refused = [
-        (".priory/link.png", outside.as_str()),
-        (".priory/pipe.png", &outside),
-        (".priory/../docs/shot.png", &outside),
-        ("docs/shot.png", &outside),
+        (".priory/link.png", outside),
+        (".priory/pipe.png", outside),
+        (".priory/../docs/shot.png", outside),
+        ("docs/shot.png", outside),
         (
             ".priory/big.png",
             "the file is 11.5 MB, over the limit of 10 MB",
@@ -437,17 +434,13 @@ fn an_older_runners_ask_post_lists_no_picture() {
 }
 
 /// `priory ask NAME` from `folder` with `text` as the ask's text and `.priory/plan.md` attached.
-fn ask_with_plan(setup: &Setup, folder: &Path, name: &str, text: &str) -> Exit {
+const PLAN: &str = ".priory/plan.md";
+
+fn ask_with_plan(setup: &Setup, folder: &Path, name: &str, text: &str, plan: &str) -> Exit {
     let fields = json!({ "title": "Ship the page?", "text": text, "options": ["ship", "wait"] });
     setup
         .command(env!("CARGO_BIN_EXE_priory"))
-        .args([
-            "ask",
-            name,
-            &fields.to_string(),
-            "--plan",
-            ".priory/plan.md",
-        ])
+        .args(["ask", name, &fields.to_string(), "--plan", plan])
         .current_dir(folder)
         .output()
         .unwrap()
@@ -463,7 +456,7 @@ fn a_picture_an_attached_plan_names_beside_itself_shows_and_its_answer_is_checke
     fs::write(folder.join(".priory/plan.md"), plan).unwrap();
     fs::write(folder.join(".priory/shot.png"), png(3, 2)).unwrap();
 
-    let asked = ask_with_plan(&setup, &folder, "page.sibling", "See the plan.");
+    let asked = ask_with_plan(&setup, &folder, "page.sibling", "See the plan.", PLAN);
 
     assert!(asked.status.success(), "{asked:?}");
     assert_eq!(String::from_utf8_lossy(&asked.stderr), "");
@@ -492,7 +485,7 @@ fn a_picture_an_attached_plan_names_beside_itself_shows_and_its_answer_is_checke
 }
 
 #[test]
-fn a_bare_picture_name_reads_the_askers_folder_first_and_never_escapes_priory() {
+fn a_bare_picture_name_reads_priory_first_and_never_escapes_it() {
     let setup = Setup::new("pictures-bare");
     let folder = work(&setup);
     fs::write(folder.join(".priory/plan.md"), "# Plan\n").unwrap();
@@ -501,32 +494,101 @@ fn a_bare_picture_name_reads_the_askers_folder_first_and_never_escapes_priory() 
     fs::write(folder.join(".priory/both.png"), png(7, 7)).unwrap();
     fs::create_dir_all(folder.join(".priory/shots")).unwrap();
     fs::write(folder.join(".priory/shots/nested.png"), png(8, 8)).unwrap();
-    let outside = format!(
-        "it is not a regular file beneath .priory/ of {}, such as a symlink or a file elsewhere",
-        folder.canonicalize().unwrap().display()
-    );
+    let outside = "put the file itself in .priory/, not a symlink or a file outside .priory/";
     let text = "![Gone](gone.png)\n![Out](../outside.png)\n![Both](both.png)\n\
                 ![Ours](.priory/both.png)\n![Nested](shots/nested.png)";
 
-    let asked = ask_with_plan(&setup, &folder, "page.bare", text);
+    let asked = ask_with_plan(&setup, &folder, "page.bare", text, PLAN);
 
     assert!(asked.status.success(), "{asked:?}");
-    let pictures = listed(&setup, "page.bare")["pictures"].clone();
-    let shown: Vec<_> = pictures
+    assert_eq!(
+        shown(&setup, "page.bare"),
+        [
+            json!(["gone.png", null, "there is no file gone.png in .priory/"]),
+            json!(["../outside.png", null, outside]),
+            json!(["both.png", 7, null]),
+            json!([".priory/both.png", 7, null]),
+            json!(["shots/nested.png", 8, null]),
+        ],
+        "the file in .priory/ wins over one at the root"
+    );
+}
+
+/// Each picture ask `name` lists, as its path, its width and why it shows none.
+fn shown(setup: &Setup, name: &str) -> Vec<Value> {
+    listed(setup, name)["pictures"]
         .as_array()
         .unwrap()
         .iter()
         .map(|picture| json!([picture["path"], picture["width"], picture["reason"]]))
-        .collect();
+        .collect()
+}
+
+#[test]
+fn a_plans_picture_beside_it_shows_over_a_copy_or_a_symlink_at_the_root() {
+    let setup = Setup::new("pictures-root");
+    let folder = work(&setup);
+    fs::write(folder.join(".priory/plan.md"), "![A](a.png)\n![B](b.png)\n").unwrap();
+    fs::write(folder.join(".priory/a.png"), png(2, 2)).unwrap();
+    fs::write(folder.join("a.png"), png(9, 9)).unwrap();
+    fs::write(folder.join(".priory/b.png"), png(3, 3)).unwrap();
+    symlink(folder.join(".priory/b.png"), folder.join("b.png")).unwrap();
+
+    let asked = ask_with_plan(&setup, &folder, "page.root", "See the plan.", PLAN);
+
+    assert!(asked.status.success(), "{asked:?}");
+    assert_eq!(String::from_utf8_lossy(&asked.stderr), "");
     assert_eq!(
-        shown,
+        shown(&setup, "page.root"),
+        [json!(["a.png", 2, null]), json!(["b.png", 3, null])]
+    );
+}
+
+#[test]
+fn a_plan_in_a_subfolder_reads_its_pictures_beside_itself_and_says_where_a_missing_one_goes() {
+    let setup = Setup::new("pictures-subfolder");
+    let folder = work(&setup);
+    fs::create_dir_all(folder.join(".priory/shots")).unwrap();
+    fs::write(
+        folder.join(".priory/shots/plan.md"),
+        "![Shot](shot.png)\n![Gone](gone.png)\n![Linked](linked.png)\n",
+    )
+    .unwrap();
+    fs::write(folder.join(".priory/shots/shot.png"), png(5, 4)).unwrap();
+    fs::write(folder.join(".priory/shot.png"), png(1, 1)).unwrap();
+    symlink(
+        folder.join(".priory/shots/shot.png"),
+        folder.join("linked.png"),
+    )
+    .unwrap();
+    let outside = "put the file itself in .priory/shots/, not a symlink or a file outside .priory/";
+
+    let asked = ask_with_plan(
+        &setup,
+        &folder,
+        "page.shots",
+        "See the plan.",
+        ".priory/shots/plan.md",
+    );
+
+    assert!(asked.status.success(), "{asked:?}");
+    assert_eq!(
+        shown(&setup, "page.shots"),
         [
-            json!(["gone.png", null, "there is no file gone.png"]),
-            json!(["../outside.png", null, outside]),
-            json!(["both.png", null, outside]),
-            json!([".priory/both.png", 7, null]),
-            json!(["shots/nested.png", 8, null]),
-        ],
-        "the asker's folder wins, even when it holds a file outside .priory/: {pictures}"
+            json!(["shot.png", 5, null]),
+            json!([
+                "gone.png",
+                null,
+                "there is no file gone.png in .priory/shots/"
+            ]),
+            json!(["linked.png", null, outside]),
+        ]
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&asked.stderr),
+        format!(
+            "priory ask: gone.png shows no picture: there is no file gone.png in .priory/shots/\n\
+             priory ask: linked.png shows no picture: {outside}\n"
+        )
     );
 }

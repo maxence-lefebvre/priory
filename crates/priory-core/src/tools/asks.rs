@@ -301,9 +301,15 @@ pub(super) fn ask(
     let hint = unattached
         .map(|path| plan_hint(&path, "the plans field"))
         .unwrap_or_default();
+    let repair = match unshown.is_empty() {
+        true => "",
+        false => {
+            ". Fix each picture before you end your turn: the answer reads them again and asks again with the ones that now show"
+        }
+    };
     let unshown = unshown_hint(&unshown);
     Ok(Ok(format!(
-        "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}{unshown}"
+        "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}{unshown}{repair}"
     )))
 }
 
@@ -457,7 +463,7 @@ pub fn ask_outside(
     let shown = [Some(&question), texts[3].as_ref()]
         .into_iter()
         .flatten()
-        .map(String::as_str)
+        .map(|text| text.as_str().into())
         .chain(attached.iter().flat_map(crate::plan::Attachment::texts));
     let pictures = crate::pictures::Pictures::read(folder, shown);
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
