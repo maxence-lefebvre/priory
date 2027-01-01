@@ -438,6 +438,7 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
         "comments",
         "older",
         "newer",
+        "changes",
     ] {
         read_back.as_object_mut().unwrap().remove(added);
     }
