@@ -264,15 +264,19 @@ See [Abbots](abbots.md) and [`serve` endpoints: Abbots](serve.md#abbots).
 
 ### `priory abbot`
 
-- `priory abbot [DIR] say ID TEXT`
+- `priory abbot [DIR] say ID TEXT [--about REPORT]`
 - `priory abbot [DIR] retire ID`
 - `priory abbot [DIR] resume ID`
 
 Says a message to an abbot, or retires or resumes it.
 
-`say` publishes `TEXT` as a person's message to the abbot `ID`. A wake of its messages that is active hears it; else it starts a wake through the abbot's triage.
+`say` publishes `TEXT` as a person's message to the abbot `ID`. A wake of its messages that is active hears it; else it starts a wake through the abbot's triage. `--about` names the report the message is about, as `priory report show` takes its task: the wake reads its date, series, task and headline before the message. It refuses a report that no runner holds, and one the abbot neither wrote nor owns the series of.
 
 `retire` turns off every trigger of the abbot but its messages, its schedules included, and keeps its journal. `resume` turns them back on. Every runner applies either as it reads the log.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--about REPORT` | With say: the report the message is about, a task here or RUNNER:TASK |
 
 See [Abbots: Messages](abbots.md#messages) and [Abbots: Retiring](abbots.md#retiring).
 

@@ -3329,6 +3329,18 @@ the Desk's rows do. The page sits on `--surface`.
   except on a touch screen, where Enter adds a line and Send sends. The draft is kept per abbot
   while the person moves between pages. The viewport resizes with the phone's keyboard, so the
   box stays above it.
+- **About a report**: while a report sits beside the talk, or the strip "You are reading" shows, a
+  line over the message box names it: `file-text`, then "About Nightly, Tue 29 Dec" in
+  `--type-small` `--text`, with the series' name as the shelf says it, and "About the report of
+  Tue 29 Dec" for a report of no series. The line is cut at one line. A 44 px close with `x`, named
+  "Leave out the report: About Nightly, Tue 29 Dec", takes it off for the next message, and so does
+  Backspace in the empty box; the focus stays in the box, and a polite live region says "Your next
+  message leaves out the report". From 761 px the box's placeholder reads "Ask NAME about this
+  report" while the line shows; a narrower screen keeps "Message NAME", which stays on one line.
+  The box is described by the line. Above a short phone's keyboard, the folded ask, the line, the
+  box and Send all show whole, and the thread gives way to them. After a send the line is back. The sent message,
+  and its retry, keep the report, and its entry in the thread shows the same words with `file-text`
+  as a link under the text, which opens `/abbots/ID?report=TASK`.
 
 | State | What it shows |
 | ----- | ------------- |

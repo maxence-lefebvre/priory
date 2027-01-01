@@ -947,6 +947,7 @@ impl Setup {
     }
 }
 
+mod abbot_about;
 mod abbot_changes;
 mod abbots;
 mod access;

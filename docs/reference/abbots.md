@@ -194,6 +194,20 @@ and does not end with `-compact`.
   `waits: abbot <id> paused by its breaker; the message starts a wake once a person answers its
   ask`. Once a person answers, even `stay paused until`, it starts. The abbot's `wake` and `day`
   caps still hold it.
+- **About a report.** `priory abbot say ID TEXT --about REPORT` and the say endpoint's `about`
+  name a report, as `priory report show` takes its task: `7` here, or `desk:7` for runner desk's.
+  The abbot may be asked about a report it wrote, and about one with no writer of a series of a
+  trigger it owns, as `priory report list --abbot` lists them. Any other report, or one that no
+  runner this machine reads holds, is refused with a reason, and nothing is published. The sender
+  names the report by its runner, so each machine reads it as its own: the `heard` entry's `about`
+  holds `task`, `runner`, `series` and `date`, and the source event's also holds the report's
+  `headline`, cut at 280 characters. The journal page adds `report`, the task as the reading
+  machine names it. The wake reads Priory's line before the person's words: "The person wrote the
+  message below while reading your report of 2026-12-29, series trigger/nightly, from task 7 on
+  runner desk. Read it with `priory report show 7` on desk, or `priory report show desk:7` on
+  another runner." Then comes `Its headline:` and the headline, the agent's text, on its own `>`
+  lines. A runner of the release before reads the words alone, as before, and its journal keeps no
+  `about`.
 - **Comments on its reports.** Once the task that wrote a report of the abbot ended, a person's
   comments, replies and reopens on it reach the abbot as one message, under a key, as above. The
   abbot's runs reply in the threads of every report it wrote with `priory report reply`

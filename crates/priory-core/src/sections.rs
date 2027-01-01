@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod abbot;
+pub mod about;
 pub mod anchors;
 pub mod blocks;
 pub mod comments;

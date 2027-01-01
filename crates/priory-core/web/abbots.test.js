@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportCards, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars, withCards } from "./abbots.js";
+import { SLOP, aboutChip, conversation, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportCards, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars, withCards } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -219,4 +219,18 @@ test("a card sits after its wake's last note, else when its report was written, 
   assert.deepEqual(withCards([{ id: "sent", mine: true, state: "failed", at: "2026-12-29T08:00:00Z" }], cards.slice(1)).map((entry) => entry.id), ["report-8", "sent"]);
   const asked = [{ id: "ask", open: true, at: "2026-12-29T06:30:00Z" }, { id: "heard", mine: true, at: "2026-12-29T06:40:00Z" }];
   assert.deepEqual(withCards(asked, cards.slice(1)).map((entry) => entry.id), ["ask", "heard", "report-8"], "an open ask and a heard message keep their time");
+});
+
+test("a message about a report carries a chip with the series' name and its day, and opens the report as this machine names it", () => {
+  const now = Date.parse("2026-12-31T12:00:00Z");
+  assert.deepEqual(aboutChip({ report: "desk:7", series: "trigger/nightly-backup", date: "2026-12-29" }, now), { report: "desk:7", words: "About Nightly backup, Tue 29 Dec" });
+  assert.deepEqual(aboutChip({ report: 3, series: null, date: "2026-12-29" }, now), { report: "3", words: "About the report of Tue 29 Dec" });
+  assert.deepEqual(aboutChip({ report: 3, series: null, date: null }, now), { report: "3", words: "About report 3" });
+  assert.equal(aboutChip(null), null);
+  const heard = [{ id: "h1", written: "2026-12-29T07:20:00Z", seq: 4, body: "why did this jump?", about: { task: 7, runner: "desk", series: "trigger/nightly", date: "2026-12-29", report: "desk:7" } },
+    { id: "h2", written: "2026-12-29T07:21:00Z", seq: 5, body: "thanks" }];
+  const [about, plain] = conversation({ needs: [] }, [], heard, []);
+  assert.equal(about.about.report, "desk:7");
+  assert.match(about.about.words, /^About Nightly, /);
+  assert.equal(plain.about, null);
 });

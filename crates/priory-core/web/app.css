@@ -1979,6 +1979,16 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .areading p { flex: 1; min-width: 0; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .areading b { font-weight: 600; }
 .areading .btn { flex: none; }
+/* The report a message goes about: one line over the box, the series and day, and a 44 px close. */
+.say .aabout { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text); }
+.aabout > .ico { flex: none; color: var(--text-2); }
+.aabout > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The close keeps a 44 px target that reaches into the gaps around the line, so the line stays 28 px tall. */
+.say .aabout { min-height: 28px; margin-bottom: -4px; }
+.aabout-x { flex: none; display: inline-grid; place-items: center; width: var(--control); height: var(--control); margin: -8px 0; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); cursor: pointer; }
+.aabout-x:hover { color: var(--text); background: var(--raised); }
+.aabout-said { margin: 6px 0 0; font: 400 var(--type-small) var(--font-ui); }
+.aabout-said a { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; overflow-wrap: anywhere; }
 .rask { gap: 8px; padding: 0 14px; }
 .top > .back + .rask { margin-left: auto; margin-right: 12px; }
 /* A narrow reader keeps Ask as its icon, still named by its words, so the bar never scrolls sideways. */
@@ -2050,6 +2060,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .afold { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); text-align: left; }
 .afold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .afold b { color: var(--text); font-weight: 600; }
+/* The fold, a chip and the box outgrow the dock's 60 % above a short phone's keyboard: the thread gives way, so the sticky box covers no part of the fold. */
+.tdock:has(> .afold) { max-height: none; }
 /* Below 1120 px the summary beside the view goes; each view holds its facts in full. */
 @media (max-width: 1120px) {
   .abody { grid-template-columns: minmax(0, 680px); justify-content: start; }

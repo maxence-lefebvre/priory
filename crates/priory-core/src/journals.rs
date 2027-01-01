@@ -16,6 +16,7 @@
 
 use limits::{kept_in, refused, requested, used};
 use priory_factory::factory::Factory;
+use priory_intake::abbot::About;
 use priory_intake::intake::JOURNAL_APPENDED;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
@@ -138,6 +139,8 @@ struct Write<'a> {
     journal: &'a str,
     label: &'a str,
     body: String,
+    /// For a person's message, the report it is about, as JSON.
+    about: Option<String>,
     task: &'a str,
     /// The person who imported it, for a write no task made.
     person: &'a str,
@@ -163,6 +166,15 @@ impl<'a> Write<'a> {
             } else {
                 data["body"].to_string()
             },
+            about: data
+                .get("about")
+                .filter(|_| entry && text("kind") == "heard")
+                .and_then(|about| serde_json::from_value::<About>(about.clone()).ok())
+                .map(|about| About {
+                    headline: None,
+                    ..about
+                })
+                .map(|about| serde_json::to_string(&about).expect("an about serializes")),
             task: text("task"),
             person: text("person"),
             runner: data["runner"].as_str(),
@@ -204,8 +216,14 @@ impl<'a> Write<'a> {
                 self.at,
                 seq
             ],
-        )
-        .map(drop)
+        )?;
+        if let Some(about) = &self.about {
+            tx.execute(
+                "INSERT OR IGNORE INTO journal_abouts (id, about) VALUES (?1, ?2)",
+                params![self.id, about],
+            )?;
+        }
+        Ok(())
     }
 
     /// Applies it, read from the log at inbox position `seq`: an entry joins the journal, and a

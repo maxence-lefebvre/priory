@@ -19,6 +19,14 @@ function useRows(id) {
   return { read, rows: read.data ? reportRows(read.data, now) : null };
 }
 
+/** The chip of abbot `id`'s report of task `task`, which a message from the box beside it carries; null for none. */
+export function useAbout(id, task) {
+  const read = useQuery({ ...abbotReports(id), enabled: usePageReads() && task != null });
+  const now = useMinute() * 60000;
+  if (task == null || !read.data) return null;
+  return reportRows(read.data, now).find((row) => String(row.task) === String(task))?.about ?? null;
+}
+
 const none = (panel) => `${panel.name} has written no report yet.`;
 
 /** The Reports view: every report the abbot wrote, newest first. */
