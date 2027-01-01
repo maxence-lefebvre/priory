@@ -2,7 +2,7 @@
 // report, the mode, the 5 s hold and the send in parts through `POST /api/reports/comments`.
 import { refresh } from "../data.js";
 import { keep, readKept } from "../hooks/useReviewEnding.js";
-import { HOLD_MS, commentOf, commentWords, draftWords, draftsKey, draftsOf, keepDraft, partsOf, reasonOf, storedOf, stoppedWords } from "../reportdrafts.js";
+import { HOLD_MS, commentOf, commentWords, draftWords, draftsKey, draftsOf, keepDraft, partsOf, placeDrafts, placeOf, reasonOf, storedOf, stoppedWords, unsureKey, unsureOf } from "../reportdrafts.js";
 import { onSignOut, post, refuse, writeRefusal } from "../session.js";
 import { store } from "../store.js";
 import { timers } from "../times.js";
@@ -36,6 +36,24 @@ export function showReport(task) {
 
 /** Another tab kept or dropped this report's drafts. */
 export const readDrafts = () => set({ drafts: draftsOf(readKept(draftsKey(commenting.get().task))) });
+
+/**
+ * The report was written again: each draft on a row without an id follows its quote, or is gone,
+ * and so does the open box. A row with an id keeps its drafts by it.
+ * @param {Map<string, any>} rows the report's rows by their reader id
+ */
+export function placeAll(rows) {
+  const { drafts, open } = commenting.get();
+  const next = placeDrafts(drafts, rows);
+  if (next !== drafts) putDrafts(next);
+  if (!open) return;
+  const taken = new Set(next.filter((draft) => draft.row !== open.row.id).map((draft) => draft.row));
+  const row = placeOf({ row: open.row.id, quote: open.row.quote }, rows, taken);
+  if (row === open.row.id) return;
+  if (rows.has(row)) return set({ open: { ...open, row: rows.get(row) } });
+  // Its row is gone: the words become a draft that goes as a comment on the report.
+  putDrafts(keepDraft(next, { ...open.row, id: row }, open.text), { open: null, said: "The row you were writing on is gone. Your words are kept as a draft." });
+}
 
 export const enter = () => set({ mode: true, restored: false, refused: null, sheet: null, said: "Comment mode on. Picks wait until you leave." });
 
@@ -91,6 +109,7 @@ export const keepAll = () => set({ sheet: null, mode: false, open: null, said: `
 /** Discard takes a second tap. */
 export function discard() {
   if (!commenting.get().armed) return set({ armed: true });
+  keep(unsureKey(commenting.get().task), null);
   putDrafts([], { sheet: null, armed: false, mode: false, open: null, refused: null, said: "Drafts discarded." });
 }
 
@@ -137,61 +156,94 @@ export function leaveReport() {
   commenting.set(FRESH());
 }
 
-// Each part keeps its call id until it applies, so the same part sent again is stored once.
-const calls = new Map();
-const callOf = (key) => {
-  if (!calls.has(key)) calls.set(key, crypto.randomUUID());
-  return calls.get(key);
-};
+// Status 0, a 504 or another 5xx: the daemon may have stored the part, or not.
+const unknown = (/** @type {number} */ status) => status === 0 || status >= 500;
 
 /** Why a part did not go, as the page says it. */
 function why(status, body) {
   if (status === 409) return "The report changed while you wrote. Read what changed, then send again.";
-  if (status === 0 || status === 504) return "The connection dropped before Priory confirmed the send. Send again: what it stored, it stores once.";
+  if (unknown(status)) return "The connection dropped before Priory confirmed the send. Send again: what it stored, it stores once.";
   const reason = reasonOf(body.error || `the server answered ${status}`);
   return writeRefusal(status, body, () => `${reason[0].toUpperCase()}${reason.slice(1)}${reason.endsWith(".") ? "" : "."}`);
 }
 
+// A draft by its quote and words, which a rewrite that moves its row leaves alone.
+const wordsOf = (draft) => `${draft.quote}\n${draft.text}`;
+
 // Drops each sent draft, unless the person changed it meanwhile, even once the page has left the report.
 function dropSent(task, sent) {
-  const gone = new Set(sent.map((draft) => `${draft.row}\n${draft.text}`));
-  const left = draftsOf(readKept(draftsKey(task))).filter((draft) => !gone.has(`${draft.row}\n${draft.text}`));
+  const gone = new Set(sent.map(wordsOf));
+  const left = draftsOf(readKept(draftsKey(task))).filter((draft) => !gone.has(wordsOf(draft)));
   keep(draftsKey(task), left.length ? left : null);
   if (commenting.get().task === task) set({ drafts: left });
 }
 
+const posted = (body) => post("/api/reports/comments", body).catch(() => ({ status: 0, body: {} }));
+
+/**
+ * The part this device sent whose outcome it never learned goes first, as the same bytes with the
+ * same call id, so the daemon stores it once: its old revision, and the drafts as they were then. A
+ * 409 says it was never stored, so its drafts go again with the rest. Returns what became of it.
+ */
+async function settle(task) {
+  const unsure = unsureOf(readKept(unsureKey(task)));
+  if (!unsure) return { status: 409, drafts: [] };
+  const { status, body } = await posted(unsure.body);
+  if (!unknown(status) && status !== 401) keep(unsureKey(task), null);
+  if (status === 200 || status === 202) dropSent(task, unsure.drafts);
+  return { status, body, drafts: unsure.drafts };
+}
+
 async function deliver({ task, revision, rows, to, runner, drafts }) {
   set({ hold: null, sending: drafts.length });
-  const comments = drafts.map((draft) => commentOf(draft, rows));
-  const parts = partsOf(comments, { remote: Boolean(runner) });
   let at = revision;
   let sent = 0;
   const threads = [];
   let stopped = null;
+  const settled = await settle(task);
+  if (settled.status === 401) {
+    set({ sending: 0 });
+    return refuse();
+  }
+  if (settled.status === 200 || settled.status === 202) {
+    // Its drafts are stored as they were sent; an edit made since goes as a new comment.
+    const stored = new Set(settled.drafts.map(wordsOf));
+    drafts = drafts.filter((draft) => !stored.has(wordsOf(draft)));
+    sent += settled.drafts.length;
+    const found = settled.status === 200 ? storedOf(settled.body.ok) : null;
+    threads.push(...(found?.threads ?? []));
+    if (found) at = Math.max(at, found.revision);
+    if (settled.status === 202 && drafts.length) stopped = { words: stoppedWords(sent, sent + drafts.length, `Send the rest once ${runner} shows the first ${sent}.`), row: null, reason: null };
+  } else if (settled.status !== 409) {
+    stopped = { words: stoppedWords(0, drafts.length, why(settled.status, settled.body)), row: null, reason: null };
+  }
+  const total = sent + drafts.length;
+  const comments = drafts.map((draft) => commentOf(draft, rows));
+  const parts = stopped ? [] : partsOf(comments, { remote: Boolean(runner) });
   for (const [number, part] of parts.entries()) {
-    const unsent = { report: String(task), revision: at, comments: part.map((index) => comments[index]) };
-    const key = JSON.stringify(unsent);
-    const { status, body } = await post("/api/reports/comments", { ...unsent, call: callOf(key) }).catch(() => ({ status: 0, body: {} }));
+    const body = { report: String(task), revision: at, comments: part.map((index) => comments[index]), call: crypto.randomUUID() };
+    const { status, body: reply } = await posted(body);
     if (status === 401) {
       set({ sending: 0 });
       return refuse();
     }
     if (status !== 200 && status !== 202) {
-      const named = status === 422 && Number.isInteger(body.comment) ? drafts[part[body.comment - 1]]?.row ?? null : null;
-      stopped = { words: stoppedWords(sent, drafts.length, why(status, body)), row: named, reason: named ? reasonOf(body.error) : null };
+      // Kept beside the drafts, so a send after a reload still sends these bytes again first.
+      if (unknown(status)) keep(unsureKey(task), { body, drafts: part.map((index) => drafts[index]) });
+      const named = status === 422 && Number.isInteger(reply.comment) ? drafts[part[reply.comment - 1]]?.row ?? null : null;
+      stopped = { words: stoppedWords(sent, total, why(status, reply)), row: named, reason: named ? reasonOf(reply.error) : null };
       break;
     }
-    calls.delete(key);
     dropSent(task, part.map((index) => drafts[index]));
     sent += part.length;
     if (status === 200) {
-      const stored = storedOf(body.ok);
+      const stored = storedOf(reply.ok);
       threads.push(...(stored?.threads ?? []));
       at = stored?.revision ?? at + 1;
       continue;
     }
     // Another runner raises its revision only once it applies a part, so a second part waits for that.
-    if (number < parts.length - 1) stopped = { words: stoppedWords(sent, drafts.length, `Send the rest once ${runner} shows the first ${sent}.`), row: null, reason: null };
+    if (number < parts.length - 1) stopped = { words: stoppedWords(sent, total, `Send the rest once ${runner} shows the first ${sent}.`), row: null, reason: null };
     break;
   }
   // The report reads again for the new threads; a read that hangs never holds the send's outcome.

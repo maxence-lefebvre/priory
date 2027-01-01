@@ -2690,7 +2690,8 @@ paragraphs and tables take no comment yet, and neither do the rows that stand in
 - **Leave sheet**: Done, `c` or Esc with drafts opens it: "You have 3 drafts", who wakes, the
   drafts themselves when there are 3 or fewer, then Send 3 comments ("Starts Lark now. 5 s to
   undo."), Keep as drafts, Discard, which takes a second tap and turns danger, and Back to
-  commenting.
+  commenting. Send, Keep as drafts and Discard carry `send`, `message-text` and `trash-2`, and the
+  bar's Send carries `send`.
 - **Hold**: Send turns the bar `--emph`: a draining ring, "Sending 3 comments to Lark in 4 s." and
   Undo with `Z`, for 5 s; nothing leaves before. Undo brings the mode and every draft back. Leaving
   the report during the hold sends nothing, and keeps the drafts.
@@ -2704,6 +2705,15 @@ paragraphs and tables take no comment yet, and neither do the rows that stand in
 - **A send in parts**: more than 20 drafts, or more than another runner's report takes, go in
   several sends the person sees as one. When a later one fails, the alert says "20 of 22 sent. The
   other 2 are kept as drafts." and why.
+- **A send Priory never confirmed**: when the connection drops or the server answers 5xx, the part
+  may be stored. This device keeps it beside the drafts, as it went, with its call id and revision,
+  through a reload too. The next Send sends it first, as the same bytes, so Priory stores it once,
+  then the rest at the report's new revision. A 409 to it means it was never stored, so its drafts
+  go again with the rest. A draft of that part edited meanwhile goes as a new comment after it; a
+  deleted one may already be stored, so deleting it does not take it back.
+- **A report written again**: a draft on a row without an id follows its quote. When the row at its
+  place reads differently, it moves to the one row of its section that reads as its quote, and the
+  open box does the same; with none or several, it is gone. A row with an id keeps its drafts by it.
 
 | State | What shows |
 | ----- | ---------- |

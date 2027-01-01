@@ -268,7 +268,7 @@ export const Dock = memo(function Dock({ report, offline }) {
       {count ? <button type="button" className="btn secondary rlistbtn" onClick={showList}>Drafts</button> : null}
       <button type="button" className="btn primary" aria-disabled={off ? "true" : "false"} aria-keyshortcuts="Control+Enter Meta+Enter" onClick={() => {
         if (!off) send(report);
-      }}>{`Send${count ? ` ${count}` : ""}`}</button></div>
+      }}><Icon name="send" size="s15" />{`Send${count ? ` ${count}` : ""}`}</button></div>
   );
 });
 
@@ -312,9 +312,9 @@ export const Sheets = memo(function Sheets({ report, rows, offline }) {
       <div className="rstack">
         <button type="button" className="btn primary" aria-disabled={offline ? "true" : "false"} onClick={() => {
           if (!offline) send(report);
-        }}><span>{`Send ${commentWords(count)}`}<small>{offline ? "Reconnect to send. Your drafts stay on this device." : `Starts ${report.to} now. 5 s to undo.`}</small></span></button>
-        <button type="button" className="btn secondary" onClick={keepAll}><span>Keep as drafts<small>They stay on this device. Nothing is sent.</small></span></button>
-        <button type="button" className={armed ? "btn danger" : "btn secondary"} onClick={discard}><span>{armed ? `Tap again to discard ${draftWords(count)}` : `Discard ${draftWords(count)}`}<small>{armed ? "This cannot be undone." : "Deletes them from this device."}</small></span></button>
+        }}><Icon name="send" /><span>{`Send ${commentWords(count)}`}<small>{offline ? "Reconnect to send. Your drafts stay on this device." : `Starts ${report.to} now. 5 s to undo.`}</small></span></button>
+        <button type="button" className="btn secondary" onClick={keepAll}><Icon name="message-text" /><span>Keep as drafts<small>They stay on this device. Nothing is sent.</small></span></button>
+        <button type="button" className={armed ? "btn danger" : "btn secondary"} onClick={discard}><Icon name="trash-2" /><span>{armed ? `Tap again to discard ${draftWords(count)}` : `Discard ${draftWords(count)}`}<small>{armed ? "This cannot be undone." : "Deletes them from this device."}</small></span></button>
         <button type="button" className="ghost" onClick={closeSheet}>Back to commenting</button>
       </div>
     </dialog>

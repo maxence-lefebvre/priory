@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOST, REMOTE_BYTES, commentOf, draftsOf, keepDraft, partsOf, stoppedWords, storedOf } from "./reportdrafts.js";
+import { MOST, REMOTE_BYTES, commentOf, draftsOf, keepDraft, partsOf, placeDrafts, placeOf, stoppedWords, storedOf, unsureOf } from "./reportdrafts.js";
 
 const withId = { id: '["sentry","eng-2413"]', target: "eng-2413", section: "sentry", index: 1, quote: "ENG-2413 Private fonts show" };
 const bare = { id: '["reading",0]', target: null, section: "reading", index: 0, quote: "OpenTelemetry GenAI" };
@@ -47,4 +47,31 @@ test("a stopped send says how many went and that the rest are kept", () => {
   assert.equal(stoppedWords(0, 3, "The report changed."), "Not sent. Your 3 drafts are kept, as you wrote them. The report changed.");
   assert.equal(stoppedWords(20, 25, "The connection dropped."), "20 of 25 sent. The other 5 are kept as drafts. The connection dropped.");
   assert.equal(stoppedWords(20, 21, "x"), "20 of 21 sent. The other 1 is kept as a draft. x");
+});
+
+test("a draft on a row without an id follows its quote when a rewrite moves the row, and is gone when no one row reads as it", () => {
+  const added = { id: '["reading",0]', target: null, section: "reading", index: 0, quote: "A new link" };
+  const shifted = { ...bare, id: '["reading",1]', index: 1 };
+  const after = new Map([withId, added, shifted].map((row) => [row.id, row]));
+  const drafts = [{ row: withId.id, quote: withId.quote, text: "Why?" }, { row: bare.id, quote: bare.quote, text: "Read it" }];
+  const placed = placeDrafts(drafts, after);
+  assert.deepEqual(placed.map((draft) => draft.row), [withId.id, shifted.id]);
+  assert.deepEqual(commentOf(placed[1], after), { anchor: { kind: "row", section: "reading", index: 1 }, text: "Read it" });
+  assert.equal(placeDrafts(placed, after), placed, "drafts already on their rows stay the same list");
+  // Two rows read as the quote: the draft cannot tell which, so it is gone.
+  const twice = new Map([added, shifted, { ...shifted, id: '["reading",2]', index: 2 }].map((row) => [row.id, row]));
+  const gone = placeOf(drafts[1], twice);
+  assert.equal(twice.has(gone), false);
+  assert.equal(commentOf({ ...drafts[1], row: gone }, twice).anchor.kind, "headline");
+  // A row with an id keeps its draft by the id, whatever it reads now.
+  assert.equal(placeOf({ row: withId.id, quote: "What it read before" }, after), withId.id);
+  // A row another draft sits on is not taken.
+  assert.equal(placeOf(drafts[1], after, new Set([shifted.id])), '["reading",null,0]');
+});
+
+test("an unconfirmed send keeps its body as it went, call id included, or is nothing", () => {
+  const body = { report: "21", revision: 3, comments: [{ row: "eng-2413", text: "Why?" }], call: "c1" };
+  assert.deepEqual(unsureOf({ body, drafts: [{ row: withId.id, quote: withId.quote, text: "Why?" }] }), { body, drafts: [{ row: withId.id, quote: withId.quote, text: "Why?" }] });
+  assert.equal(unsureOf({ body: { ...body, call: undefined } }), null);
+  assert.equal(unsureOf(null), null);
 });

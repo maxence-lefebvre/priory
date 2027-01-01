@@ -4,7 +4,7 @@ import fixture from "../fixtures/report.json";
 import { Framed } from "../.storybook/framed.jsx";
 import { holdTimers, later, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
-import { draftsKey } from "../reportdrafts.js";
+import { draftsKey, unsureKey } from "../reportdrafts.js";
 import { followLink, history as address } from "../router.js";
 import { session } from "../session.js";
 import { Reports, reportsKey } from "./Reports.jsx";
@@ -42,6 +42,42 @@ const THREE = [
   { row: '["sentry","eng-1"]', quote: "ENG-1 Card declined loop", text: "Did the fix land? Buyers still write about it." },
 ];
 const keepDrafts = (drafts) => () => localStorage.setItem(draftsKey("21"), JSON.stringify(drafts));
+
+// A server that keeps a report as the daemon does: a send at another revision is refused with 409,
+// a send stores its comments and raises the revision by one, and a call id it stored answers again
+// as it did, for the same bytes only. `drop` loses the reply of that many stored sends. `reread`
+// changes the report it reads, as an agent writing it again would.
+const daemon = ({ drop = 0, revision = 3, calls = [], reread = (read) => read } = {}) => {
+  const state = { revision, calls: new Map(calls), comments: 0, drop, reread };
+  const read = () => {
+    const found = state.reread(READ());
+    found.report.revision = state.revision;
+    return found;
+  };
+  return {
+    state,
+    routes: routes({
+      "GET /api/reports/21": read,
+      "POST /api/reports/comments": ({ body }) => {
+        const bytes = JSON.stringify(body);
+        const kept = state.calls.get(body.call);
+        if (kept) return kept.bytes === bytes ? kept.reply : fail(422, { error: "this call id was used for another write" });
+        if (body.revision !== state.revision) return fail(409, { error: `the report is at revision ${state.revision}` });
+        state.revision += 1;
+        const ids = body.comments.map(() => 50 + state.comments++);
+        const reply = stored(ids, state.revision);
+        state.calls.set(body.call, { bytes, reply });
+        if (state.drop-- > 0) return fail(0);
+        return reply;
+      },
+    }),
+  };
+};
+// The report written again, with a new row above the first one of Reading.
+const ROW_ADDED = (read) => {
+  read.report.sections[0].rows.unshift({ ...read.report.sections[0].rows[0], text: "A new link on the top of Reading", meta: "example.com" });
+  return read;
+};
 
 const Following = ({ href }) => {
   const [at, setAt] = useState(href);
@@ -253,21 +289,126 @@ export const Stale = {
   },
 };
 
-/** A dropped connection: Send again reuses the call id, so what the first try stored is stored once. */
+/**
+ * The daemon stored the send but its reply was lost, and the page read the report's next revision.
+ * Send again sends the same bytes with the same call id, the old revision too, so the comment is
+ * stored once.
+ */
+const dropped = daemon({ drop: 1 });
 export const DroppedThenSentAgain = {
-  beforeEach: [keepDrafts(THREE.slice(0, 1)), holdTimers],
-  parameters: { server: routes({ "POST /api/reports/comments": [fail(0), stored([50])] }) },
+  beforeEach: [keepDrafts(THREE.slice(0, 1)), holdTimers, () => {
+    Object.assign(dropped.state, { revision: 3, calls: new Map(), comments: 0, drop: 1 });
+  }],
+  parameters: { server: dropped.routes },
   play: async ({ canvasElement, server }) => {
     await drawn(canvasElement);
     await pressKey("c");
     await tap(await within(canvasElement).findByRole("button", { name: "Send 1" }));
     await later(5000);
     await waitFor(() => expect(within(canvasElement).getByRole("alert").textContent).toContain("Send again: what it stored, it stores once."));
+    await expect(JSON.parse(localStorage.getItem(unsureKey("21"))).body.revision).toBe(3);
+    // The page reads revision 4, which the lost send made.
+    await waitFor(() => expect(server.sent.some((request) => request.path === "/api/reports/21" && request.method === "GET")).toBe(true));
     await tap(within(canvasElement).getByRole("button", { name: "Send 1" }));
     await later(5000);
     await waitFor(() => expect(posted(server)).toHaveLength(2));
-    await expect(posted(server)[1].body.call).toBe(posted(server)[0].body.call);
+    await expect(posted(server)[1].body).toEqual(posted(server)[0].body);
     await waitFor(() => expect(localStorage.getItem(draftsKey("21"))).toBeNull());
+    await expect(dropped.state.comments).toBe(1);
+    await expect(localStorage.getItem(unsureKey("21"))).toBeNull();
+    await waitFor(() => expect(canvasElement.querySelector(".rlive")?.textContent).toContain("Lark is reading your 1 comment."));
+  },
+};
+
+// A send this device made before a reload, which the daemon stored at revision 3 without the page hearing back.
+const UNSURE = { body: { report: "21", revision: 3, comments: [{ row: "eng-2413", text: THREE[0].text }], call: "call-before-the-reload" }, drafts: THREE.slice(0, 1) };
+
+/** After a reload the drafts and the unconfirmed send are still on this device: Send sends that first, as it was, and stores it once. */
+const reloaded = daemon({ revision: 4 });
+export const SentAgainAfterAReload = {
+  beforeEach: [keepDrafts(THREE.slice(0, 2)), holdTimers, () => {
+    localStorage.setItem(unsureKey("21"), JSON.stringify(UNSURE));
+    Object.assign(reloaded.state, { revision: 4, calls: new Map([[UNSURE.body.call, { bytes: JSON.stringify(UNSURE.body), reply: stored([49], 4) }]]), comments: 0 });
+  }],
+  parameters: { server: reloaded.routes },
+  play: async ({ canvasElement, server }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await tap(await within(canvasElement).findByRole("button", { name: "Send 2" }));
+    await later(5000);
+    await waitFor(() => expect(posted(server)).toHaveLength(2));
+    await expect(posted(server)[0].body).toEqual(UNSURE.body);
+    // Only the draft the lost send did not hold goes now, at the revision the page read.
+    await expect(posted(server)[1].body.comments).toEqual([{ anchor: { kind: "row", section: "reading", index: 0 }, text: THREE[1].text }]);
+    await expect(posted(server)[1].body.revision).toBe(4);
+    await expect(reloaded.state.comments).toBe(1);
+    await waitFor(() => expect(localStorage.getItem(draftsKey("21"))).toBeNull());
+    await expect(localStorage.getItem(unsureKey("21"))).toBeNull();
+  },
+};
+
+/** The unconfirmed send was never stored and the report moved on: its 409 drops it, and its draft goes fresh with the rest. */
+const neverStored = daemon({ revision: 4 });
+export const UnconfirmedNeverStored = {
+  beforeEach: [keepDrafts(THREE.slice(0, 2)), holdTimers, () => {
+    localStorage.setItem(unsureKey("21"), JSON.stringify(UNSURE));
+    Object.assign(neverStored.state, { revision: 4, calls: new Map(), comments: 0 });
+  }],
+  parameters: { server: neverStored.routes },
+  play: async ({ canvasElement, server }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await tap(await within(canvasElement).findByRole("button", { name: "Send 2" }));
+    await later(5000);
+    await waitFor(() => expect(posted(server)).toHaveLength(2));
+    await expect(posted(server)[1].body.comments).toHaveLength(2);
+    await expect(posted(server)[1].body.call).not.toBe(UNSURE.body.call);
+    await expect(neverStored.state.comments).toBe(2);
+    await waitFor(() => expect(localStorage.getItem(draftsKey("21"))).toBeNull());
+    await expect(localStorage.getItem(unsureKey("21"))).toBeNull();
+  },
+};
+
+/** The agent wrote the report again with a row above a draft's row, which has no id: the draft follows its quote to the row's new place, and goes there. */
+const moved = daemon({ reread: ROW_ADDED });
+export const RowMovedByARewrite = {
+  beforeEach: [keepDrafts(THREE.slice(1, 2)), holdTimers, () => {
+    Object.assign(moved.state, { revision: 3, calls: new Map(), comments: 0 });
+  }],
+  parameters: { server: moved.routes },
+  play: async ({ canvasElement, server }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await waitFor(() => expect(part(canvasElement, BARE.quote)?.getAttribute("aria-label")).toBe(`Comment on row: ${BARE.quote}. Has draft 1`));
+    await expect(part(canvasElement, "A new link").getAttribute("aria-label")).not.toContain("Has draft");
+    await expect(JSON.parse(localStorage.getItem(draftsKey("21")))[0].row).toBe('["reading",1]');
+    await tap(await within(canvasElement).findByRole("button", { name: "Send 1" }));
+    await later(5000);
+    await waitFor(() => expect(posted(server)).toHaveLength(1));
+    await expect(posted(server)[0].body.comments).toEqual([{ anchor: { kind: "row", section: "reading", index: 1 }, text: THREE[1].text }]);
+  },
+};
+
+/** The open box follows its row too when a rewrite lands while the person types. */
+const typing = daemon();
+export const BoxFollowsItsRow = {
+  beforeEach: () => {
+    Object.assign(typing.state, { revision: 3, calls: new Map(), comments: 0, reread: (read) => read });
+  },
+  parameters: { server: typing.routes },
+  play: async ({ canvasElement, server }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await waitFor(() => expect(part(canvasElement, BARE.quote)).not.toBeNull());
+    await tapPart(canvasElement, BARE.quote);
+    const box = await within(canvasElement).findByRole("textbox", { name: `Your comment on ${BARE.quote}` });
+    await userEvent.type(box, "Still worth it");
+    typing.state.reread = ROW_ADDED;
+    server.refresh();
+    await waitFor(() => expect(part(canvasElement, "A new link")).not.toBeNull());
+    await expect(within(canvasElement).getByRole("textbox", { name: `Your comment on ${BARE.quote}` }).value).toBe("Still worth it");
+    await pressKey("Control+Enter");
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(draftsKey("21")) ?? "[]")).toEqual([{ row: '["reading",1]', quote: BARE.quote, text: "Still worth it" }]));
   },
 };
 

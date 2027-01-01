@@ -25,7 +25,7 @@ import { LinkCards } from "../components/LinkCards.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useOtherTab } from "../hooks/useOtherTab.js";
 import { draftsKey } from "../reportdrafts.js";
-import { commenting, leaveReport, readDrafts, showReport, write } from "./commenting.js";
+import { commenting, leaveReport, placeAll, readDrafts, showReport, write } from "./commenting.js";
 import { Band, CommentButton, Dock, LiveBar, Notes, Part, RowDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
@@ -325,6 +325,8 @@ const Report = memo(function Report({ read, tasks }) {
     showReport(String(model.task));
     scroller.current?.scrollTo({ top: 0 });
   }, [model.task]);
+  // A report written again moves each draft on a row without an id to the row that reads as its quote.
+  useLayoutEffect(() => placeAll(rows), [rows, drafts]);
   const numbers = new Map(drafts.map((draft, at) => [draft.row, at + 1]));
   return (
     <Panel label="Report" kind={mode ? "report commenting" : "report"}>

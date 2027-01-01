@@ -1171,7 +1171,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rleft .rq { display: block; }
 .rstack { display: grid; gap: 8px; margin-top: 16px; }
 .sheet .rstack .btn { height: auto; min-height: 52px; padding: 10px 14px; justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.25; }
+.rstack .btn { gap: 10px; }
 .rstack .btn > span { display: block; }
+.rstack .btn > .ico { flex: none; }
 .rstack .btn small { display: block; margin-top: 2px; font: 400 var(--type-caption) var(--font-ui); opacity: 0.85; }
 .rstack .ghost { justify-content: center; }
 /* With room, the drafts sit beside the report in the mode, and the sections go back to their strip. */
