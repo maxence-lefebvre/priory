@@ -733,3 +733,25 @@ pub(super) const SCHEMA_281: &str = "CREATE TABLE IF NOT EXISTS abbot_deliveries
 );
 PRAGMA user_version = 281;
 ";
+
+// The reports a person opened in the reader, by their runner ('' for this machine) and task, and
+// for another runner's the task's key, so a number that runner reuses starts unread. The upgrade
+// counts each report already stored as read (docs/daemon/reports.md).
+pub(super) const SCHEMA_282: &str = concat!(
+    "CREATE TABLE IF NOT EXISTS report_reads (
+  person  TEXT NOT NULL,
+  runner  TEXT NOT NULL,
+  task    INTEGER NOT NULL,
+  key     TEXT,
+  read_at TEXT NOT NULL,
+  PRIMARY KEY (person, runner, task)
+) WITHOUT ROWID;
+INSERT INTO report_reads (person, runner, task, key, read_at)
+  SELECT 'me', '', task, NULL, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM reports;
+INSERT INTO report_reads (person, runner, task, key, read_at)
+  SELECT 'me', runner, task, key, strftime('%Y-%m-%dT%H:%M:%SZ', 'now') FROM remote_reports;
+",
+    bumps!("report_reads"),
+    "PRAGMA user_version = 282;
+"
+);

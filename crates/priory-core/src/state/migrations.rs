@@ -822,3 +822,48 @@ fn a_file_at_279_keeps_its_threads_and_replies_as_they_read_and_the_release_befo
     );
     assert_eq!(report["comments_open"], 1);
 }
+
+#[test]
+fn a_file_at_281_counts_each_report_it_holds_as_read_and_the_release_before_still_opens_it() {
+    let mut db = at(281);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+             (1, 'cli:a', 'bonjour', 'write', 'done', 'cli', 'e'),
+             (2, 'cli:b', 'bonjour', 'write', 'done', 'cli', 'e');
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (1, 1, '{"date":"2026-11-20","greeting":"Hi","sections":[]}', '2026-11-20T08:00:00Z');
+           INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+             ('a', 7, 'cli:c', 1, 1, '2026-11-20T09:00:00Z', '{"date":"2026-11-20","greeting":"Yo","sections":[]}');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(281, 230),
+        230,
+        "282 keeps the oldest schema that opens it"
+    );
+    db.execute_batch(
+        r#"UPDATE reports SET revision = 2, put = '2026-11-21T08:00:00Z' WHERE task = 1;
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (2, 1, '{"date":"2026-11-21","greeting":"New","sections":[]}', '2026-11-21T09:00:00Z');"#,
+    )
+    .unwrap();
+    let listed = crate::sections::list(&db, &Default::default()).unwrap();
+    let read: Vec<(String, bool)> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|head| (head["task"].to_string(), head["read_at"].is_string()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("2".to_owned(), false),
+            ("1".to_owned(), true),
+            ("\"a:7\"".to_owned(), true)
+        ],
+        "a report written after the upgrade is unread, and a later write keeps one read"
+    );
+}

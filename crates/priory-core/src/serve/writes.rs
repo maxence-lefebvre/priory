@@ -59,6 +59,8 @@ pub(super) enum Write<'a> {
     AbbotSay(&'a str),
     /// The order a person keeps the abbots in.
     AbbotOrder,
+    /// A person opened a report in the reader.
+    ReportRead,
     /// A person's write to a runbook.
     Runbook(runbooks::Act<'a>),
     /// A person's review write on a task's pull request, by the task as the path names it, or on
@@ -83,6 +85,7 @@ impl<'a> Write<'a> {
             "/api/reports/reply" => return Some(Write::Comment(sections::Remark::Reply)),
             "/api/reports/resolve" => return Some(Write::Comment(sections::Remark::Resolve)),
             "/api/reports/reopen" => return Some(Write::Comment(sections::Remark::Reopen)),
+            "/api/reports/read" => return Some(Write::ReportRead),
             "/api/push/subscribe" => return Some(Write::Subscribe),
             "/api/push/unsubscribe" => return Some(Write::Unsubscribe),
             "/api/subscribe" => return Some(Write::Follow),
@@ -455,6 +458,13 @@ pub(super) struct SeenBody {
     /// Whether a person was behind the look, which only then moves History's line.
     #[serde(default)]
     pub(super) active: bool,
+}
+
+/// `POST /api/reports/read`'s body: the report the person opened, by its task.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadBody {
+    pub(super) report: String,
 }
 
 /// `POST /api/subscribe`'s body: `revision` as `--expected`.

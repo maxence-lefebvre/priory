@@ -109,14 +109,15 @@ fn hourly(db: &Connection, now: jiff::Timestamp) -> rusqlite::Result<()> {
 }
 
 /// Answers a line on a view-only machine, where since you looked, the abbots' order, a person's
-/// autopilot `off` and a read report are its own, an added task or another runner's read note
-/// goes to the log, and the rest is refused.
+/// autopilot `off`, a read report and a report opened in the reader are its own, an added task or
+/// another runner's read note goes to the log, and the rest is refused.
 fn seen(db: &mut Connection, factory: &Factory, line: Line) -> Result<(), Error> {
     let reply = match serde_json::from_str::<Input>(&calls::inner(&line.text)) {
         Ok(Input::Seen(line)) => state::seen(db, &line.seen).map_err(|error| error.to_string()),
         Ok(Input::AbbotOrder(line)) => {
             crate::abbots::order::put(db, &line.abbot_order).map_err(|error| error.to_string())
         }
+        Ok(Input::ReportRead(line)) => crate::sections::reads::put(db, &line.report_read)?,
         Ok(Input::AutopilotOff(_)) => autopilot_off(db, factory, room::hostname().as_deref()),
         Ok(Input::Push(line)) => push::change(db, &line)?,
         Ok(Input::Read(line)) => crate::notes::read_viewed(db, factory.log(), line.read)?,

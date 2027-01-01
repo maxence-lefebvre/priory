@@ -37,6 +37,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
     SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269, SCHEMA_270, SCHEMA_271, SCHEMA_272, SCHEMA_273,
     SCHEMA_274, SCHEMA_275, SCHEMA_276, SCHEMA_277, SCHEMA_278, SCHEMA_279, SCHEMA_280, SCHEMA_281,
+    SCHEMA_282,
 ];
 
 /// What a migration does to the releases before it.
@@ -447,6 +448,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 281 only adds `abbot_deliveries`: a release before it refuses a comment on an ended task, so
     // it writes no row, and a row left unpublished waits for the next release.
+    Kind::Additive,
+    // 282 only adds `report_reads`: a release before it marks no report read, and a report it
+    // writes meanwhile is unread once this release opens the file again.
     Kind::Additive,
 ];
 

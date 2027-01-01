@@ -16,20 +16,27 @@ pub struct Filter {
     pub owned: Vec<String>,
 }
 
-/// Every report's head on any runner, with `number`, its task's number on its runner.
-const HEADS: &str = "SELECT reports.task AS task, heads.date AS date, heads.greeting AS greeting,
+/// Every report's head on any runner, with `number`, its task's number on its runner, and
+/// `read_at`, when `me` first opened it.
+pub(super) const HEADS: &str =
+    "SELECT reports.task AS task, heads.date AS date, heads.greeting AS greeting,
        titles.headline AS headline, titles.line AS line,
        reports.put AS put, NULL AS runner, NULL AS key, heads.writer AS writer,
        heads.abbot AS abbot, heads.series AS series, heads.picks_open AS picks_open,
        heads.picks_total AS picks_total,
-       coalesce(counts.open, heads.comments_open) AS comments_open, reports.task AS number
+       coalesce(counts.open, heads.comments_open) AS comments_open, reports.task AS number,
+       (SELECT read_at FROM report_reads AS reads WHERE reads.person = 'me'
+         AND reads.runner = '' AND reads.task = reports.task) AS read_at
      FROM reports JOIN report_heads AS heads ON heads.task = reports.task
        LEFT JOIN report_titles AS titles ON titles.task = reports.task
        LEFT JOIN report_comment_counts AS counts ON counts.task = reports.task
      UNION ALL SELECT reports.runner || ':' || reports.task, heads.date, heads.greeting,
        titles.headline, titles.line,
        reports.put, reports.runner, reports.key, heads.writer, heads.abbot, heads.series,
-       heads.picks_open, heads.picks_total, heads.comments_open, reports.task
+       heads.picks_open, heads.picks_total, heads.comments_open, reports.task,
+       (SELECT read_at FROM report_reads AS reads WHERE reads.person = 'me'
+         AND reads.runner = reports.runner AND reads.task = reports.task
+         AND reads.key IS reports.key)
      FROM remote_reports AS reports JOIN remote_report_heads AS heads
        ON heads.runner = reports.runner AND heads.task = reports.task
        LEFT JOIN remote_report_titles AS titles
@@ -251,7 +258,7 @@ pub(super) fn dated(db: &Connection, series: &str, date: Option<&str>) -> rusqli
 pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> {
     let mut statement = db.prepare(&format!(
         "SELECT task, date, greeting, put, runner, key, writer, series, picks_open, picks_total,
-           comments_open, coalesce(headline, greeting), line, abbot IS ?2
+           comments_open, coalesce(headline, greeting), line, abbot IS ?2, read_at
          FROM ({HEADS}) WHERE (?1 IS NULL OR series = ?1) AND (?2 IS NULL OR abbot = ?2
            OR (writer IS NULL AND series IN (SELECT 'trigger/' || value FROM json_each(?3))))
          ORDER BY {}",
@@ -274,6 +281,7 @@ pub(super) fn list(db: &Connection, filter: &Filter) -> rusqlite::Result<Value> 
                 "comments_open": row.get::<_, i64>(10)?,
                 "headline": text(11)?,
                 "line": text(12)?,
+                "read_at": text(14)?,
             });
             if filter.abbot.is_some() {
                 let by_writer = row.get::<_, bool>(13)?;

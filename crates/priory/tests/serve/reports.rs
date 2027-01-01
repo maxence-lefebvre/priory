@@ -81,11 +81,15 @@ fn the_report_endpoints_return_what_report_show_json_prints() {
     succeeded(&setup.put("1", &first));
     let address = setup.start(&["serve", &setup.factory()]);
 
-    // The page also reads who takes the comments, which `report show` does not print.
+    // The page also reads who takes the comments and whether the person opened the report, which
+    // `report show` does not print.
     let served = |path: &str| {
         let mut read = api(&address, path);
         assert!(read["report"]["reader"]["kind"].is_string(), "{read}");
-        read["report"].as_object_mut().unwrap().remove("reader");
+        assert!(read["report"]["read_at"].is_null(), "{read}");
+        let report = read["report"].as_object_mut().unwrap();
+        report.remove("reader");
+        report.remove("read_at");
         read
     };
     assert_eq!(served("/api/reports/latest"), setup.shown(&[]));
@@ -458,4 +462,72 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
 
 fn sections_of(shown: &Value) -> &Vec<Value> {
     shown["report"]["sections"].as_array().unwrap()
+}
+
+#[test]
+fn a_report_opened_in_the_reader_stays_read_after_a_later_write_and_the_unread_mark_follows() {
+    let mut setup = Setup::new("report-read", SERVE);
+    setup.seed();
+    succeeded(&setup.put("1", &report()));
+    setup
+        .db()
+        .execute(
+            r#"INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+                 ('a', 7, 'cli:c', 1, 1, '2026-11-19T09:00:00Z',
+                  '{"date":"2026-11-19","greeting":"Yo","sections":[]}')"#,
+            [],
+        )
+        .unwrap();
+    let address = setup.start(&["daemon", &setup.factory()]);
+    let read = |report: &str| {
+        let body = json!({ "report": report }).to_string();
+        post(&address, "/api/reports/read", "", &body)
+    };
+    let read_at = |task: Value| {
+        let listed = api(&address, "/api/reports")["reports"].clone();
+        let head = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|head| head["task"] == task);
+        head.unwrap()["read_at"].clone()
+    };
+    let unread = || api(&address, "/api/reports/unread")["unread"].clone();
+    assert_eq!(unread(), true);
+
+    // The daemon serves before its loop runs, and serve gives up on a reply after 10 s.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (status, reply) = loop {
+        let (status, reply) = read("1");
+        if status != 504 || Instant::now() > deadline {
+            break (status, reply);
+        }
+    };
+
+    assert_eq!(status, 200, "{reply}");
+    let first = read_at(json!(1));
+    assert!(first.is_string(), "{first}");
+    assert_eq!(api(&address, "/api/reports/1")["report"]["read_at"], first);
+    assert_eq!(read("1").0, 200);
+    succeeded(&setup.put("1", &report()));
+    assert_eq!(read_at(json!(1)), first, "a later write leaves it read");
+    assert_eq!(unread(), true, "another runner's report is still unread");
+    assert_eq!(read("a:7").0, 200);
+    assert_eq!(unread(), false);
+    setup
+        .db()
+        .execute("UPDATE remote_reports SET key = 'cli:d' WHERE task = 7", [])
+        .unwrap();
+    assert_eq!(
+        read_at(json!("a:7")),
+        Value::Null,
+        "a reused number is a new report"
+    );
+    assert_eq!(unread(), true);
+    assert_eq!(read("9").0, 404);
+    assert_eq!(read("a:8").0, 404);
+    assert_eq!(
+        post(&address, "/api/reports/read", "", r#"{"task": 1}"#).0,
+        400
+    );
 }

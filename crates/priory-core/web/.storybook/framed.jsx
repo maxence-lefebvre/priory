@@ -17,6 +17,8 @@ export const Framed = ({ href, abbots: factory, name = "shop", children }) => {
   // The read stays off, so a refresh never waits for a desk the story's server does not serve.
   const desk = useQuery({ queryKey: keyOf("desk"), enabled: false }).data;
   const asks = useQuery({ queryKey: keyOf("asks"), enabled: false }).data?.asks;
+  // The Reports place's dot, from what a story seeds, for the same reason.
+  const unread = Boolean(useQuery({ queryKey: ["unread"], enabled: false }).data);
   const size = useSize();
   const bottom = useBottomBar();
   const at = useMemo(() => where(href), [href]);
@@ -26,7 +28,7 @@ export const Framed = ({ href, abbots: factory, name = "shop", children }) => {
   return (
     <div id="app">
       <Place.Provider value={place}>
-        <Frame shell={shell} size={size} factory={name} tab={Boolean(factory?.length)} layout={SHIPPED_LAYOUT} open={desk ? waitingOf(deckOf(desk), asks).length : 1} bottom={bottom} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
+        <Frame shell={shell} size={size} factory={name} tab={Boolean(factory?.length)} layout={SHIPPED_LAYOUT} open={desk ? waitingOf(deckOf(desk), asks).length : 1} unread={unread} bottom={bottom} onRetry={() => {}} onAdd={() => {}}>{children}</Frame>
       </Place.Provider>
     </div>
   );

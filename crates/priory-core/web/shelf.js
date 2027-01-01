@@ -96,6 +96,7 @@ function rowOf(report) {
     writer,
     by: writerWords(writer),
     picks: open ? `${plural(open, "pick")} open` : null,
+    unread: !report.read_at,
   };
 }
 
@@ -122,7 +123,7 @@ function seriesOf(rows, shown, today) {
     seen.add(row.series);
     const kept = all.get(row.series);
     series.push({
-      series: row.series, title: row.title, newest: row, writer: row.writer, by: row.by, kept: kept.length,
+      series: row.series, title: row.title, newest: row, writer: row.writer, by: row.by, kept: kept.length, unread: kept.some((each) => each.unread),
       newestWords: `Newest: ${dayWords(row.day, today)}.`,
       days: kept.slice(0, SERIES_DAYS).reverse().map((each) => {
         const date = dateOf(each.day);
@@ -137,9 +138,10 @@ function seriesOf(rows, shown, today) {
  * The shelf of `reports`, as `/api/reports` lists them, at `now`. `day` is the day picked, which
  * the shelf alone shows, and `week` the strip's last day, both `YYYY-MM-DD` or null. With no week
  * before today, the strip holds the picked day, else ends today. `show` is `pick` to keep the
- * reports with an open pick, and `by` is `series` to list each series once.
+ * reports with an open pick, or `unread` to keep those the person has not opened and the tasks
+ * `kept` names, read while the filter was on. `by` is `series` to list each series once.
  */
-export function shelfOf(reports, { now, day = null, week = null, show = null, by = null }) {
+export function shelfOf(reports, { now, day = null, week = null, show = null, by = null, kept = null }) {
   const today = dayText(new Date(now));
   const picked = real(day);
   const end = real(week) && real(week) < today ? real(week) : weekEnd(picked && picked <= today ? picked : today, today);
@@ -155,8 +157,9 @@ export function shelfOf(reports, { now, day = null, week = null, show = null, by
   });
   const inDay = picked ? rows.filter((row) => row.day === picked) : rows;
   const toPick = inDay.filter((row) => row.picks);
-  const filter = show === "pick" ? "pick" : "all";
-  const shown = filter === "pick" ? toPick : inDay;
+  const unread = inDay.filter((row) => row.unread);
+  const filter = show === "pick" || show === "unread" ? show : "all";
+  const shown = { all: inDay, pick: toPick, unread: inDay.filter((row) => row.unread || kept?.has(String(row.task))) }[filter];
   const byDay = new Map();
   for (const row of [...shown].sort(newestFirst)) {
     if (!byDay.has(row.day)) byDay.set(row.day, []);
@@ -167,7 +170,7 @@ export function shelfOf(reports, { now, day = null, week = null, show = null, by
   return {
     days, strip, picked, total: rows.length, ranks,
     filter, by: grouped.series ? "series" : "day",
-    counts: { all: inDay.length, pick: toPick.length },
+    counts: { all: inDay.length, unread: unread.length, pick: toPick.length },
     ...grouped,
     // The row the reader shows when the address names no report.
     first: (grouped.series ? grouped.series[0]?.newest ?? grouped.loose[0] : days[0]?.rows[0])?.task ?? null,

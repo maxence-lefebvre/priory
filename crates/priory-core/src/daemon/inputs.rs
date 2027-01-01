@@ -85,6 +85,7 @@ pub(super) enum Person {
     AutopilotOff,
     Seen(state::SeenLine),
     AbbotOrder(crate::abbots::order::Line),
+    ReportRead(sections::reads::Line),
     Read(crate::post::ReadLine),
     Snooze(Snooze),
     Ack(crate::ack::Ack),
@@ -123,6 +124,7 @@ impl Person {
             Input::AutopilotOff(_) => Some(Person::AutopilotOff),
             Input::Seen(line) => Some(Person::Seen(line)),
             Input::AbbotOrder(line) => Some(Person::AbbotOrder(line)),
+            Input::ReportRead(line) => Some(Person::ReportRead(line)),
             Input::Read(line) => Some(Person::Read(line)),
             Input::Snooze(snooze) => Some(Person::Snooze(snooze)),
             Input::Ack(ack) => Some(Person::Ack(ack)),
@@ -180,6 +182,7 @@ impl Person {
             Person::AbbotOrder(line) => {
                 (Ok(crate::abbots::order::put(db, &line.abbot_order)?), None)
             }
+            Person::ReportRead(line) => (sections::reads::put(db, &line.report_read)?, None),
             Person::Read(line) => (
                 crate::notes::read(db, line.read, trace.runner.as_deref())?,
                 None,
@@ -456,6 +459,7 @@ impl Input {
             Input::Push(_) => SocketLine::Push,
             Input::Seen(_) => SocketLine::Seen,
             Input::AbbotOrder(_) => SocketLine::AbbotOrder,
+            Input::ReportRead(_) => SocketLine::ReportRead,
             Input::AutopilotOff(_) => SocketLine::AutopilotOff,
             Input::Read(_) => SocketLine::Read,
             Input::BatchEdit(_) => SocketLine::BatchEdit,
@@ -525,6 +529,7 @@ pub(super) enum Input {
     Push(push::Line),
     Seen(state::SeenLine),
     AbbotOrder(crate::abbots::order::Line),
+    ReportRead(sections::reads::Line),
     AutopilotOff(crate::autopilot::OffLine),
     Read(crate::post::ReadLine),
     BatchEdit(crate::batch::EditLine),
@@ -753,6 +758,42 @@ mod tests {
             .unwrap();
         assert_eq!(told, 0, "the agent was told the person commented");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_run_cannot_mark_a_report_read_for_the_person() {
+        let line = r#"{"report_read":{"person":"me","report":"1"}}"#;
+        let mut sender = std::process::Command::new("sh")
+            .args(["-c", "echo started; read _"])
+            .env("PRIORY_SESSION", "s")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut started = String::new();
+        std::io::BufRead::read_line(
+            &mut std::io::BufReader::new(sender.stdout.take().unwrap()),
+            &mut started,
+        )
+        .unwrap();
+
+        // This test process stands in for the tmux server, so the sender is a pane.
+        let peer = Peer::Process(sender.id());
+        let checked = peer::with_server(std::process::id(), || checked(line, peer));
+        let jailed = foreign_of(line, "s", |_| Some(1));
+        sender.kill().unwrap();
+        sender.wait().unwrap();
+
+        let refused = checked.unwrap_err();
+        assert!(
+            refused.contains("report_read: only a person calls it, and this call comes from a run"),
+            "{refused}"
+        );
+        assert!(
+            jailed.is_some_and(|why| why.starts_with("report_read: only a person")),
+            "a run's own socket refuses it too"
+        );
     }
 
     #[test]
