@@ -3157,7 +3157,7 @@ the Desk's rows do. The page sits on `--surface`.
     reaches. `a` puts the focus in the box.
   - Narrower, the back link's bar holds Ask NAME, with the face, which opens
     `?reading=TASK#talk`: the talk under a strip on `--action-soft`, with `file-text`, "You are
-    reading HEADLINE, Tue 29 Dec, 07:02" and a secondary "Back to the report". That returns to
+    reading HEADLINE, Tue 29 Dec, 07:02", cut at two lines, and a secondary "Back to the report". That returns to
     `?report=TASK` at the place the person left it. Leaving a report keeps its drafts on the
     device, the words of an open draft box too, and ends comment mode.
 - **Journal**: under Watching, with a link back to it, the journal as the [Journals
