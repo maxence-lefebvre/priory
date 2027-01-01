@@ -871,7 +871,10 @@ pub(crate) fn comment_in(
         return Ok(Err(refused));
     }
     let reader = readers::local(tx, factory, task, &state)?;
-    if let (None, Reader::Nobody(why)) = (run, &reader) {
+    // Resolve and Reopen stay: they store the thread's state and wake nobody.
+    if let (None, Reader::Nobody(why), Remark::Comment | Remark::Reply) =
+        (run, &reader, comment.comment)
+    {
         return Ok(Err(format!("comments are closed: {why}")));
     }
     let revised = revision + 1;

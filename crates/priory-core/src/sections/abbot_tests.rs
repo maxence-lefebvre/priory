@@ -387,6 +387,45 @@ fn with_no_abbot_to_read_them_comments_are_closed_and_nothing_is_stored() {
 }
 
 #[test]
+fn with_no_abbot_to_read_them_a_person_still_resolves_and_reopens_a_thread_and_wakes_nobody() {
+    let lark = with_lark();
+    let without = factory();
+    for (factory, closed) in [
+        (&without, "its abbot lark is no longer in the factory"),
+        (&lark, "no abbot wrote its report"),
+    ] {
+        let mut db = done(&lark);
+        remark(&mut db, &lark, (Remark::Comment, "r1", Some("Open?")), None).unwrap();
+        db.execute_batch("DELETE FROM abbot_deliveries").unwrap();
+        if factory.abbots.contains_key("lark") {
+            db.execute("UPDATE report_heads SET abbot = NULL", [])
+                .unwrap();
+        }
+
+        let resolved = remark(&mut db, factory, (Remark::Resolve, "1", None), None);
+        let reopened = remark(&mut db, factory, (Remark::Reopen, "1", None), None);
+        let replied = remark(&mut db, factory, (Remark::Reply, "1", Some("Still?")), None);
+        let commented = remark(
+            &mut db,
+            factory,
+            (Remark::Comment, "r2", Some("New?")),
+            None,
+        );
+
+        assert_eq!(
+            [resolved, reopened],
+            [
+                Ok("thread 1 is resolved at revision 3".to_owned()),
+                Ok("thread 1 is open at revision 4".to_owned())
+            ]
+        );
+        let refused = Err(format!("comments are closed: task 1 is done, and {closed}"));
+        assert_eq!([&replied, &commented], [&refused, &refused]);
+        assert_eq!((queued(&db), threads(&db)), ((vec![], 0), 1), "{closed}");
+    }
+}
+
+#[test]
 fn the_read_says_who_reads_a_comment_and_another_runners_says_it_only_with_the_feature() {
     let factory = with_lark();
     let db = done(&factory);

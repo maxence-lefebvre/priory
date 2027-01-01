@@ -446,7 +446,8 @@ The report read says who reads a new comment, as `reader`
 - `nobody`: the task ended, and no abbot wrote the report, or its abbot left the factory, or it
   owns no message trigger. `why` says which. The daemon refuses every new comment and reply with
   `comments are closed:` and that reason, and stores nothing, so no comment waits for a reader
-  that never comes.
+  that never comes. A person still resolves and reopens a thread there: the daemon stores its
+  state and wakes nobody.
 
 ### One message to the abbot
 
