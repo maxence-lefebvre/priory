@@ -104,6 +104,8 @@ fn a_count_run_reaches_the_runbooks_endpoint_and_a_failed_one_says_why_over_the_
         )
     };
     let first = count(&setup, "good");
+    // A run compares with the last count the inbox noted, once the daemon read it from the log.
+    succeeded(&setup.priory(&["daemon", &factory, "--once"]));
     let again = count(&setup, "good");
     fs::remove_file(work.join("todo/c")).unwrap();
     git(&work, &["commit", "-q", "-am", "port c"]);

@@ -1,0 +1,115 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.count.failed.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CountFailed": {
+      "additionalProperties": false,
+      "description": "A runbook's holder ran its count, and the run failed, or printed a count that does not add up.\nThe script's stderr stays on the holder.",
+      "properties": {
+        "branch": {
+          "description": "The default branch's name; null when the checkout failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "description": "The commit of the default branch that the script read; null when the checkout failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why it failed, in one sentence, at most 500 bytes, such as `It timed out after 120 s.`",
+          "type": "string"
+        },
+        "runbook": {
+          "description": "The runbook's key, such as `runbook:framework-move`.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that published it; null in a factory of one runner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started": {
+          "description": "When the run started.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runbook",
+        "started",
+        "commit",
+        "branch",
+        "reason",
+        "runner"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runbook's holder ran its count, and the run failed, or printed a count that does not add up.\nThe script's stderr stays on the holder.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/CountFailed"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.count.failed",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.count.failed",
+  "type": "object"
+}
