@@ -100,7 +100,7 @@ export const Band = memo(function Band({ to, abbot, offline }) {
   const { mode } = useStore(commenting);
   if (!mode) return null;
   const words = abbot
-    ? ` This task is ${abbot.task}: your comments go to ${abbot.name}, the abbot that wrote it, as one message.`
+    ? <>{` This task is ${abbot.task}: your comments go to `}<b>{abbot.name}</b>, the abbot that wrote it, as one message.</>
     : ` Tap anything in the report to write a draft. Your drafts go to ${to} together, and wake it once.`;
   return (
     <div className="rband" role="region" aria-label="Comment mode"><Icon name="message-text" size="s20" />
