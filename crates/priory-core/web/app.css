@@ -1332,7 +1332,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
    and the first part of the phone's shelf. */
 .edition { max-width: 720px; padding: 32px clamp(16px, 4vw, 48px) 48px; }
 .edition .ed-date { margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.edition h1 { margin: 6px 0 8px; font: var(--display-weight) var(--type-task) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.4px; }
+.edition h1 { margin: 6px 0 8px; font: var(--display-weight) var(--type-page) var(--font-display); font-stretch: var(--display-stretch); letter-spacing: -0.4px; }
 .edition .ed-say { margin: 0; max-width: 64ch; font: 400 var(--type-option) var(--font-ui); color: var(--text-2); }
 .edition .due { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
 .edition .due li { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -1351,7 +1351,6 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .srow-edition .stile { color: var(--action-text); }
 .edin { padding: 14px var(--gutter) 18px; background: var(--surface); }
 .edin .edition { max-width: none; padding: 0; }
-.edin .edition h1 { font: var(--display-weight) var(--type-question) var(--font-display); font-stretch: var(--display-stretch); }
 .edin .edition .ed-say { font: 400 var(--type-read) var(--font-ui); }
 .edin .eg { margin-top: 20px; }
 .band.earlier { position: static; }

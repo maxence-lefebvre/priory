@@ -130,9 +130,10 @@ or by a worker is no wake's, and shows in the Reports view only.
 
 The server keeps which reports the person opened, on the machine that serves the web view. A
 report counts as read once it has shown in the reader for 2 s in a shown tab, in Reports or on an
-abbot's page. Seeing its row in a list does not count. A report the reader opened by itself, such
-as the newest one on `/reports`, also waits for one act of the person inside the reader: a press, a
-key, a wheel turn or a touch. Once read, the web view sends nothing more for it.
+abbot's page. Seeing its row in a list, or its card in the day's edition, does not count. A report
+the reader opened by itself, such as the newest one on `/reports?day=<today>`, also waits for one
+act of the person inside the reader: a press, a key, a wheel turn or a touch. `/reports` alone shows
+the day's edition and opens no report by itself. Once read, the web view sends nothing more for it.
 
 The web view sends `POST /api/reports/read`, and the daemon writes the read as a person's line:
 a run cannot send it, on its own socket or on the main one. `read_at` on each report of the list
@@ -198,6 +199,37 @@ These runs are not covered:
 - Another runner's run that sent no `ended` hold, such as one on a release before outcomes, or a
   firing that only that runner's intake skipped.
 - A report whose `date` its writer set to another day than its run's: the list compares no dates.
+
+## What a schedule owes today
+
+`GET /api/reports/due` says, for each schedule that writes reports, when its last run was due, what
+became of it, and when the next one is due. The day's edition of Reports reads it to list what is
+due today and to name a late run ([views.md](../reference/views.md#what-each-panel-shows)).
+
+- **Which schedules.** A trigger with `source = "schedule"` in the served factory whose series,
+  `trigger/<name>`, holds at least one report on any runner. A schedule that never wrote a report
+  is not expected to write one. A trigger of another source fires on events, so it is never due,
+  and a request by hand is never due either.
+- **The slots.** `last` is the trigger's latest slot at or before now, and `next` the first after
+  it, both in the trigger's `timezone`, as the intake fires them. So a slot in a change of clocks
+  is the one the intake fired: 02:30 on a spring day that skips it is 03:30, and on an autumn day
+  that has it twice it is the first.
+- **What became of the last slot.** `written` when a report of the series was put at or after the
+  slot, on any runner. `started` while the slot's run has not ended, on this machine or, by its
+  claim, on another runner. `waiting` for the 10 minutes after the slot when nothing says it
+  started. `late` after that, or when its run ended with no report.
+- **The cause of a late slot.** `reason` is what the state recorded, with the words of
+  [Runs that wrote no report](#runs-that-wrote-no-report): the run's `failed: <reason>`,
+  `dropped: <reason>` or `no report`, another runner's `ended` outcome, or the firing's `skipped`,
+  `late`, `dropped by its pre script` or refusal. A request still routed says `its request is still
+  <outcome>`. When nothing recorded says why, as for a slot whose firing never reached this machine,
+  `reason` is null and the web view says the cause is not known. Priory never guesses one.
+
+A view-only machine loads the same factory, so it knows every schedule's slots. It reads the
+firings and requests on the intake's log, each runner's claims and `ended` holds, and every posted
+report, so it shows `written`, `started` and the recorded causes as a runner does. It cannot know
+whether an intake or a runner is down, nor a firing that only one runner's intake skipped: those
+read as a late slot with no known cause.
 
 ## Blocks
 

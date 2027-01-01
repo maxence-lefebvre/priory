@@ -2636,7 +2636,35 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   box with its weekday's two letters over its day's number, opens that report; the open one is
   solid `--emph`. On a touch screen each box is 44 px. Reports with no series follow under "One-off
   reports", as rows.
-- **Reader**: with no report named, it shows the shelf's newest, and keeps that report while the
+- **Edition**: `/reports` with no report, day, week, filter or order named shows the day's edition,
+  in the browser's time zone. On a wide screen it fills the reader, and the shelf's first row, a
+  `reports` tile with the edition's title, its time and "The day's reports as one page, picks
+  first.", is current while it shows; `j` from it opens the next row. On a phone it is the first
+  part of the shelf's scroll, under the Segmented and the chips, then an "Every report" band, the
+  week strip and the earlier days, with today's rows left out.
+  - Head: the day and time in `--type-small` `--text-2`, the title in the display role at
+    `--type-page`, then one sentence in `--text-2`. The title is "This
+    morning" until noon, "Today" until 18:00, then "This evening"; the shelf row says the same.
+  - Sentence: "3 reports since midnight. 1 wants your picks. 1 from Monday is still open.", or
+    "..., and you opened each of them." In the evening: "The day wrote 3 reports, and you opened 2 of
+    them. The Morning briefing still holds 4 open picks. The next one is due at 07:00 tomorrow."
+    "1 is late:" comes before the list of late runs. Each number counts cards the edition draws.
+  - Groups: "Wants your pick", today's reports with an open pick, then each earlier report with open
+    picks that is the newest of its series or a one-off, with "still open from Mon 28 Dec", then
+    "To read", today's other reports, titled "Also today" once each is opened. Each group's title
+    is in `--type-option` weight 650 with its count in `--text-3`.
+  - Card: as a report card in an abbot's Talk: the writer's face at 20 px, the series' name in
+    weight 600 and "Lark, 07:02" in `--text-2`, the unread dot at the end, the headline at 18 px
+    weight 650, the line, then "4 picks open" and Open report, its one way in. A card seen is not a
+    report read. A card draws no chart until the list carries its numbers.
+  - Empty day: "Nothing written yet today", "No report since midnight. Three are due today:", then a
+    list of each schedule due today, its face and name over "Due at 06:30, in 18 min." or "Due at
+    04:00, late by 2 h 12 min." and its cause, "No run of it is recorded here, so the cause is not
+    known." when none is recorded. Then the last day's reports, "Yesterday, Mon 28 Dec", picks first.
+    "What is due is not known here." when the due read failed.
+  - No report ever: "No report yet" and "Reports are what abbots and scheduled jobs write: a morning
+    briefing, a weekly review, a sweep's findings. The first one lands here."
+- **Reader**: with a day, week, filter or order named and no report, it shows the shelf's newest, and keeps that report while the
   address stays, though a pick agreed or a newer report changes the list. `j` and `k` from a
   report whose row a filter left out open its neighbours, newest first. On a phone the shelf is a
   page of its own and a report pushes over it, with a back link, "Reports", to the same day, week,

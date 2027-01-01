@@ -1,11 +1,12 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/reports", "/api/desk /api/reports /api/reports/21 /api/reports/unread /api/tasks"],
+  ["/reports", "/api/desk /api/reports /api/reports/due /api/reports/unread"],
   ["/reports/21", "/api/desk /api/reports /api/reports/21 /api/reports/unread /api/tasks"],
 ];
 
 const refused = { error: "refused by the check" };
 const READY = 'document.querySelector("#app .rbar")';
+const EDITION = 'document.querySelector("#app .edition h1")';
 // The button of `scope` whose text is `text`, clicked.
 const CLICK = (text, scope = "#app") => `[...document.querySelectorAll("${scope} button")].find((each) => each.textContent === ${JSON.stringify(text)}).click()`;
 const ROW = (key) => `[...document.querySelectorAll("#app .rrow")].find((row) => row.querySelector(".rl1 .mono")?.textContent === "${key}")`;
@@ -15,7 +16,7 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
   // A report open 2 s sends its read and loses its dot at once. Once the reads land in the state,
   // as the daemon the demo lacks would write them, the place's dot clears too, with no reload.
   const marks = '({ rows: [...document.querySelectorAll("#app .srow")].filter((row) => row.querySelector(".udot")).map((row) => row.getAttribute("href")), place: Boolean(document.querySelector(\'.places a[href="/reports"] .pdot\')) })';
-  await hooked("a report open 2 s in the reader clears its dot on the shelf, and the place's once none is left", "/reports", READY, {}, async () => {
+  await hooked("a report open 2 s in the reader clears its dot on the shelf, and the place's once none is left", "/reports", EDITION, {}, async () => {
     await until('document.querySelector("#app .srow .udot")', "the shelf");
     const before = await evaluate(marks);
     await evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/reports/20" }); document.body.append(link); link.click(); link.remove(); }`);
