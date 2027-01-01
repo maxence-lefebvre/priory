@@ -597,7 +597,10 @@ endpoint answers `202` at once, so no write waits on a slow runner, and the view
 once the report's new revision comes. The CLI reads the log from the factory that
 `PRIORY_FACTORY` names, else from the current folder, as `priory answer RUNNER:ASK` does.
 
-A run's comment or reply stays on its own runner: it comments only on its own task's report. A
+A run's comment or reply stays on its own runner: it comments only on its own task's report, or an
+abbot's run replies on a report that abbot wrote. So an abbot whose message wake runs on another
+runner than its report cannot reply in that report's threads
+([reports.md](reports.md#the-abbots-reply)). A
 process inside a run cannot write on another runner's report, or answer or dismiss another
 runner's ask, even with `PRIORY_SESSION` unset. The CLI refuses it with the sentence the daemon
 gives a run's person-only line, as `priory add` checks it.
@@ -829,7 +832,8 @@ message does, so wants compare one clock. On herdr-bus, a want keeps its sender'
 skew only lengthens or shortens its life.
 
 An alive message may name `features`, what its build knows beyond older builds, such as
-`carried-says` ([A say moves with its task](#a-say-moves-with-its-task)). A message without the list
+`carried-says` ([A say moves with its task](#a-say-moves-with-its-task)) or `report-abbot-comments`
+([reports.md](reports.md#another-runners-report)). A message without the list
 names none.
 
 `priory runners` shows each runner's last alive message, its features, its room from its newest
