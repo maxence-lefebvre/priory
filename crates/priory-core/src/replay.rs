@@ -16,7 +16,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a replay lets one turn run when neither `--turn-timeout` nor a shorter step timeout says.
 pub const TURN: Duration = Duration::from_secs(30 * 60);
@@ -653,7 +653,7 @@ pub fn replay(
         .repo
         .as_deref()
         .ok_or("the case names no repository: set repo in case.toml")?;
-    let began = Instant::now();
+    let began = priory_runtime::clock::stopwatch();
     let prefix = std::env::temp_dir().join("priory-replay-");
     let mut path = prefix.clone().into_os_string();
     path.push(std::process::id().to_string());
@@ -1074,9 +1074,9 @@ mod tests {
 
         // The scratch removes its folder, socket and all, so the server is found by its pid.
         // One read decides: a second read after the loop can catch the server between Z and gone.
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(5);
         let mut alive = running();
-        while alive && Instant::now() < deadline {
+        while alive && priory_runtime::clock::stopwatch() < deadline {
             std::thread::sleep(Duration::from_millis(20));
             alive = running();
         }

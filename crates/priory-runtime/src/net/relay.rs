@@ -48,7 +48,7 @@ pub fn serve(listener: TcpListener, socket: PathBuf) {
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
         let socket = socket.clone();
-        std::thread::spawn(move || carry(stream, &socket, local));
+        crate::clock::spawn(move || carry(stream, &socket, local));
     }
 }
 
@@ -71,7 +71,7 @@ fn carry(client: TcpStream, socket: &Path, local: SocketAddr) {
     let (Ok(mut client_in), Ok(mut proxy_out)) = (client.try_clone(), proxy.try_clone()) else {
         return;
     };
-    let up = std::thread::spawn(move || {
+    let up = crate::clock::spawn(move || {
         let _ = io::copy(&mut client_in, &mut proxy_out);
         let _ = proxy_out.shutdown(Shutdown::Write);
     });

@@ -52,7 +52,7 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         let probe = running.take().expect("a probe runs");
         let stream = std::fs::read_to_string(&probe.stream).unwrap_or_default();
         let _ = std::fs::remove_file(&probe.stream);
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let kept = match readings::probe_stream(&stream, now) {
             Some(snapshot) => readings::keep(home, &probe.account, &snapshot, Origin::Probe, now),
             None => {
@@ -77,7 +77,7 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     }
     let account = readings::account();
     let caps = super::caps(factory);
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let files: Vec<_> = caps
         .iter()
         .map(|(window, cap)| {
@@ -92,7 +92,7 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(&account)
-        .is_some_and(|at| at.elapsed() < EVERY);
+        .is_some_and(|at| priory_runtime::clock::since(*at) < EVERY);
     date(home, &account, &files, recent, now);
     let statuses = super::statuses(&caps, home, now, &TimeZone::system());
     for status in &statuses {
@@ -116,10 +116,13 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         return Ok(());
     };
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if last.get(&account).is_some_and(|at| at.elapsed() < every) {
+    if last
+        .get(&account)
+        .is_some_and(|at| priory_runtime::clock::since(*at) < every)
+    {
         return Ok(());
     }
-    last.insert(account.clone(), Instant::now());
+    last.insert(account.clone(), priory_runtime::clock::instant());
     let dir = home.join("usage");
     let stream = dir.join(format!("probe-{account}.jsonl"));
     let env = crate::secrets::daemon_env(factory);

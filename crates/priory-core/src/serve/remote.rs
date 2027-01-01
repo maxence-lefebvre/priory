@@ -167,7 +167,7 @@ fn detailed(
     task: &mut serde_json::Value,
 ) -> rusqlite::Result<()> {
     use crate::runners::details;
-    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let kept = details::kept(db, served.task_details, runner, key, now)?;
     let due = kept.due;
     details::attach(task, kept);

@@ -44,11 +44,11 @@ fn echo(banner: &'static [u8]) -> (SocketAddr, Arc<Mutex<Vec<u8>>>) {
     let address = listener.local_addr().unwrap();
     let got = Arc::new(Mutex::new(Vec::new()));
     let kept = got.clone();
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             let kept = kept.clone();
-            std::thread::spawn(move || {
+            crate::clock::spawn(move || {
                 let _ = stream.write_all(banner);
                 let mut chunk = [0; 4096];
                 while let Ok(read) = stream.read(&mut chunk) {
@@ -101,7 +101,7 @@ impl Setup {
     fn connect(&self) -> UnixStream {
         let (client, served) = UnixStream::pair().unwrap();
         let proxy = self.proxy.clone();
-        std::thread::spawn(move || proxy.handle(served));
+        crate::clock::spawn(move || proxy.handle(served));
         client
             .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
@@ -111,8 +111,8 @@ impl Setup {
     /// The refusals the proxy sent, once it sent `count`. It sends each after its reply, so those
     /// of several connections come in any order.
     fn refusals(&self, count: usize) -> Vec<Refusal> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while self.refusals.lock().unwrap().len() < count && std::time::Instant::now() < deadline {
+        let deadline = crate::clock::stopwatch() + std::time::Duration::from_secs(10);
+        while self.refusals.lock().unwrap().len() < count && crate::clock::stopwatch() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         self.refusals.lock().unwrap().clone()

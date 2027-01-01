@@ -46,7 +46,7 @@ pub(crate) fn pushed(db: &mut Connection, trace: &Trace, home: &Path) -> rusqlit
     for (task, parent, branch, worktree, told) in stacked {
         if stalled()
             .get(&task)
-            .is_some_and(|again| *again > Instant::now())
+            .is_some_and(|again| *again > priory_runtime::clock::instant())
         {
             continue;
         }
@@ -65,7 +65,7 @@ pub(crate) fn pushed(db: &mut Connection, trace: &Trace, home: &Path) -> rusqlit
             // A hung disk would hold this tick for each entry, and each tick for this one.
             Err(why) => {
                 eprintln!("priory daemon: task {task}: {why}; asked again in 10 minutes");
-                stalled().insert(task, Instant::now() + AGAIN);
+                stalled().insert(task, priory_runtime::clock::instant() + AGAIN);
                 return Ok(());
             }
         };

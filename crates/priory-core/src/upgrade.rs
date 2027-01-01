@@ -346,10 +346,10 @@ impl<'a> Upgrader<'a> {
         if let Some(upgrade) = upgrade
             && self
                 .looked
-                .is_none_or(|at| at.elapsed() >= upgrade.every.unwrap_or(EVERY))
+                .is_none_or(|at| priory_runtime::clock::since(at) >= upgrade.every.unwrap_or(EVERY))
             && !chosen(home)?
         {
-            self.looked = Some(Instant::now());
+            self.looked = Some(priory_runtime::clock::instant());
             match host(&upgrade.units) {
                 Ok(_) if self.not_a_release => {}
                 Ok(_) => self.look(upgrade, home)?,
@@ -360,10 +360,13 @@ impl<'a> Upgrader<'a> {
             }
             return Ok(());
         }
-        if self.checked.is_some_and(|at| at.elapsed() < LOOK) {
+        if self
+            .checked
+            .is_some_and(|at| priory_runtime::clock::since(at) < LOOK)
+        {
             return Ok(());
         }
-        self.checked = Some(Instant::now());
+        self.checked = Some(priory_runtime::clock::instant());
         let Some(staged) = read_json::<Staged>(&staged_file(home))? else {
             return Ok(());
         };
@@ -383,7 +386,7 @@ impl<'a> Upgrader<'a> {
         staged: &Staged,
         working: bool,
     ) -> Result<(), Error> {
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         // A person may have installed it, or narrowed the channel, since it was staged.
         let store = Store::read(home)?;
         let accepted =
@@ -468,7 +471,7 @@ impl<'a> Upgrader<'a> {
         reason: &str,
     ) -> Result<(), Error> {
         self.rehearsed = None;
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let outcome = Outcome {
             op: format!("{}-{}", now.as_millisecond(), std::process::id()),
             kind: PUT_OFF.to_owned(),
@@ -579,7 +582,7 @@ impl<'a> Upgrader<'a> {
         let staged = read_json::<Staged>(&staged_file(home))?;
         let (home, channel) = (home.to_path_buf(), upgrade.channel);
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let _ = sender.send(find(&home, channel, &store, staged));
         });
         self.work = Some(Work::Looking(receiver));
@@ -590,7 +593,7 @@ impl<'a> Upgrader<'a> {
         let (home, staged, host) = (home.to_path_buf(), staged.clone(), host.clone());
         let factory = factory.to_path_buf();
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let _ = sender.send(rehearse(&home, &staged, &host, &factory));
         });
         self.work = Some(Work::Rehearsing(receiver));
@@ -610,7 +613,7 @@ fn delay(home: &Path, outcome: &Outcome) -> Result<(), String> {
         let hours = 2_i64.saturating_pow(times).min(PUT_OFF_HOURS);
         let put_off = PutOff {
             times: times.saturating_add(1),
-            until: Timestamp::now() + jiff::SignedDuration::from_hours(hours),
+            until: priory_runtime::clock::wall() + jiff::SignedDuration::from_hours(hours),
             op: outcome.op.clone(),
         };
         store.put_off.insert(outcome.to.clone(), put_off);
@@ -758,7 +761,7 @@ fn fetch(home: &Path, version: String, origin: Origin) -> Result<Staged, String>
     Ok(Staged {
         version,
         sha256,
-        since: Timestamp::now(),
+        since: priory_runtime::clock::wall(),
         origin,
     })
 }
@@ -1022,7 +1025,11 @@ fn plan(
         .dir
         .canonicalize()
         .map_err(|error| format!("{}: {error}", factory.dir.display()))?;
-    let op = format!("{}-{}", Timestamp::now().as_second(), std::process::id());
+    let op = format!(
+        "{}-{}",
+        priory_runtime::clock::wall().as_second(),
+        std::process::id()
+    );
     let backup = |path: &Path| journal::beside(path, &format!("upgrade-{CURRENT}-{op}"));
     // A file a person kept under the plain name stays theirs.
     let plain = journal::beside(&host.exe, CURRENT);

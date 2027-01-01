@@ -32,7 +32,7 @@ fn a_cut_phase_runs_again_and_a_commit_cut_too_often_is_a_timeout() {
     );
     fs::write(&flag, "").unwrap();
     let short = |tries: u32, late: u64| Miner {
-        began: Instant::now() - Duration::from_secs(late),
+        began: crate::clock::stopwatch() - Duration::from_secs(late),
         limit: Duration::from_secs(30),
         tries,
         ..miner(&repo)
@@ -145,10 +145,13 @@ fn a_cargo_killed_by_a_signal_is_a_fault_and_leaves_no_test_running() {
         "Add a slow test",
     );
     let miner = miner(&repo);
-    let mining = std::thread::spawn(move || miner.mine(&commit));
-    let deadline = Instant::now() + Duration::from_secs(180);
+    let mining = crate::clock::spawn(move || miner.mine(&commit));
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(180);
     while !pid.exists() {
-        assert!(Instant::now() < deadline, "the slow test never started");
+        assert!(
+            crate::clock::stopwatch() < deadline,
+            "the slow test never started"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(200));
@@ -169,8 +172,8 @@ fn a_cargo_killed_by_a_signal_is_a_fault_and_leaves_no_test_running() {
         .unwrap();
 
     let mined = mining.join().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while alive(&test) && Instant::now() < deadline {
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(20);
+    while alive(&test) && crate::clock::stopwatch() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
     if alive(&test) {

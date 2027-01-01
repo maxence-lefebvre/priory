@@ -362,11 +362,11 @@ fn a_cleared_verdict_leaves_the_patterns_and_three_comments_make_one_pattern() {
         &factory,
         3,
         COMMENTED_WRONG,
-        jiff::Timestamp::now(),
+        priory_runtime::clock::wall(),
     )
     .unwrap();
 
-    let now = jiff::Timestamp::now().to_string();
+    let now = priory_runtime::clock::wall().to_string();
     crate::patterns::find(&mut db, &trace(&factory), "2026-01-01T00:00:00Z", &now).unwrap();
 
     let patterns = crate::patterns::patterns(&db).unwrap();
@@ -379,7 +379,7 @@ fn a_cleared_verdict_leaves_the_patterns_and_three_comments_make_one_pattern() {
             &factory,
             3,
             COMMENTED_WRONG,
-            jiff::Timestamp::now()
+            priory_runtime::clock::wall()
         )
         .is_err()
     );

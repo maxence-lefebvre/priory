@@ -89,7 +89,7 @@ impl Shared {
             places.entry(key.to_owned()).or_default().clone()
         };
         let mut held = place.lock().unwrap_or_else(PoisonError::into_inner);
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         // Read before the body, so a write in between makes the next request read it again.
         let marks = match kept {
             Kept::Tables => Marks::read(db).ok(),
@@ -243,7 +243,7 @@ mod tests {
             for _ in 0..8 {
                 scope.spawn(|| {
                     let db = state::memory();
-                    let arrived = Instant::now();
+                    let arrived = priory_runtime::clock::stopwatch();
                     start.wait();
                     let reply = shared.read(
                         &db,
@@ -274,7 +274,7 @@ mod tests {
                 &db,
                 factory,
                 ("/api/asks", Kept::Revision),
-                &request(Instant::now()),
+                &request(priory_runtime::clock::stopwatch()),
                 reply,
             ))
         };
@@ -299,11 +299,11 @@ mod tests {
             &db,
             &factory,
             ("/api/asks", Kept::Revision),
-            &request(Instant::now()),
+            &request(priory_runtime::clock::stopwatch()),
             reply,
         );
         std::thread::sleep(KEPT);
-        let other = Request::get("/api/desk", Instant::now());
+        let other = Request::get("/api/desk", priory_runtime::clock::stopwatch());
         shared.read(&db, &factory, ("/api/desk", Kept::Revision), &other, reply);
         let places = shared.0.lock().unwrap();
         assert_eq!(places.keys().collect::<Vec<_>>(), ["/api/desk"]);
@@ -321,7 +321,13 @@ mod tests {
                 Reply::json(200, text.to_owned())
             };
             let key = ("/api/asks@1", Kept::Tables);
-            body(&shared.read(&db, &factory, key, &request(Instant::now()), reply))
+            body(&shared.read(
+                &db,
+                &factory,
+                key,
+                &request(priory_runtime::clock::stopwatch()),
+                reply,
+            ))
         };
         assert_eq!(read(r#"{"asks":[]}"#), r#"{"asks":[]}"#);
         assert_eq!(read(r#"{"asks":[1]}"#), r#"{"asks":[]}"#);

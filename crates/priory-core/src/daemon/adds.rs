@@ -139,7 +139,7 @@ impl Adds {
         between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let ended: Vec<Ended> = self.ended.try_iter().collect();
-        let until = Instant::now() + ADD_WAITS;
+        let until = priory_runtime::clock::stopwatch() + ADD_WAITS;
         for (number, published) in ended {
             self.reply(db, number, published, trace, counter, until, between)?;
         }
@@ -166,13 +166,13 @@ impl Adds {
                 unapplied(db, &pending.callers)?;
             }
         }
-        let until = Instant::now() + STOP_WAITS;
+        let until = priory_runtime::clock::stopwatch() + STOP_WAITS;
         while !self.adds.is_empty() {
-            let left = until.saturating_duration_since(Instant::now());
+            let left = until.saturating_duration_since(priory_runtime::clock::stopwatch());
             let Ok((number, published)) = self.ended.recv_timeout(left) else {
                 break;
             };
-            let until = Instant::now() + ADD_WAITS;
+            let until = priory_runtime::clock::stopwatch() + ADD_WAITS;
             self.reply(
                 db,
                 number,
@@ -189,7 +189,7 @@ impl Adds {
         // Each worker sends what it took, so every add left ends once its script is ended.
         while !self.adds.is_empty() {
             let (number, published) = self.ended.recv().expect("the loop keeps a sender");
-            let now = Instant::now();
+            let now = priory_runtime::clock::stopwatch();
             self.reply(db, number, published, trace, counter, now, &mut |_| Ok(()))?;
         }
         Ok(())
@@ -224,7 +224,7 @@ impl Adds {
         if queue.workers < RUNNING {
             queue.workers += 1;
             let (queue, ends) = (Arc::clone(&self.queue), self.ends.clone());
-            std::thread::spawn(move || work(&queue, &ends));
+            priory_runtime::clock::spawn(move || work(&queue, &ends));
         }
     }
 
@@ -444,7 +444,7 @@ pub(super) fn add(
     match prepared(db, add, adder, trace.factory)? {
         Ok(prepared) => {
             let published = prepared.publish(&script::Cancel::default());
-            let until = Instant::now() + ADD_WAITS;
+            let until = priory_runtime::clock::stopwatch() + ADD_WAITS;
             reply_to(db, published, trace, counter, until, &mut |_| Ok(()))
         }
         Err(refused) => Ok(Err(refused)),
@@ -655,7 +655,7 @@ pub(super) fn take_in_request(
     until: Instant,
     between: &mut dyn FnMut(&mut Connection) -> Result<(), Error>,
 ) -> Result<(), Error> {
-    while Instant::now() < until
+    while priory_runtime::clock::stopwatch() < until
         && !take_in(bus, consumer, db, trace, counter, between)?
         && added(db, key)?.is_none()
     {}

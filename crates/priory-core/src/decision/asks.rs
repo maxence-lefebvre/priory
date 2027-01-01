@@ -111,7 +111,7 @@ pub(crate) fn tick(
         if weighing.calls.iter().any(|call| call.ask == ask) {
             continue;
         }
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let (decision, question, calibrated) =
             match prepare(db, factory, ask, weighing.calls.len())? {
                 Ok(prepared) => prepared,
@@ -132,7 +132,7 @@ pub(crate) fn tick(
             };
         let command = command(factory, decision);
         let (key_env, timeout) = (decision.key_env.clone(), decision.timeout());
-        let done = std::thread::spawn(move || {
+        let done = priory_runtime::clock::spawn(move || {
             let stdout = super::run(command, Some(&key_env), &question, timeout)?;
             parse(&stdout, PICKED, &NOUL)
         });

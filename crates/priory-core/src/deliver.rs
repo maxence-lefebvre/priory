@@ -183,7 +183,8 @@ pub(crate) fn adopt(db: &Connection) -> rusqlite::Result<Vec<Delivering>> {
             pid: row.get::<_, Option<u32>>(1)?.unwrap_or_default(),
             started: row.get(2)?,
             script: None,
-            deadline: Instant::now() + Duration::from_secs(row.get::<_, u32>(3)?.into()),
+            deadline: priory_runtime::clock::stopwatch()
+                + Duration::from_secs(row.get::<_, u32>(3)?.into()),
         })
     })?
     .collect()
@@ -205,14 +206,15 @@ pub(crate) fn tick(
             Some(script) => script.poll(),
             None if delivering.started.is_some() => match memory::started(delivering.pid) {
                 // A pid the kernel reused has another start time.
-                Ok(now) if now == delivering.started => (Instant::now() >= delivering.deadline)
-                    .then(|| {
+                Ok(now) if now == delivering.started => {
+                    (priory_runtime::clock::stopwatch() >= delivering.deadline).then(|| {
                         script::kill(delivering.pid);
                         let output = script::collect(&file(home, delivering.id, "log"));
                         (script::timed_out(TIMEOUT), output)
-                    }),
+                    })
+                }
                 // It may still run, and a kill needs proof that the pid is still its own.
-                Err(_) if Instant::now() < delivering.deadline => None,
+                Err(_) if priory_runtime::clock::stopwatch() < delivering.deadline => None,
                 _ => Some(adopted_status(home, delivering.id)),
             },
             None => Some(adopted_status(home, delivering.id)),
@@ -293,7 +295,7 @@ pub(crate) fn tick(
                     pid,
                     started,
                     script: Some(script),
-                    deadline: Instant::now() + TIMEOUT,
+                    deadline: priory_runtime::clock::stopwatch() + TIMEOUT,
                 });
             }
             Err(error) => settle(db, home, id, &format!("cannot start: {error}"), "")?,
@@ -451,7 +453,7 @@ mod tests {
                 Some("exit 3: hc is down".to_owned())
             )
         );
-        let desk = crate::listing::desk(&db, home, true, jiff::Timestamp::now()).unwrap();
+        let desk = crate::listing::desk(&db, home, true, priory_runtime::clock::wall()).unwrap();
         let lines: Vec<&str> = desk["items"]
             .as_array()
             .unwrap()

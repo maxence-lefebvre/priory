@@ -222,9 +222,9 @@ pub fn open_at(path: &std::path::Path) -> Result<Connection, String> {
                 );
                 let by = *MIGRATED_BY.get_or_init(|| {
                     eprintln!("priory: {older}: waiting up to 30 s for the daemon to migrate it");
-                    std::time::Instant::now() + MIGRATES_WITHIN
+                    priory_runtime::clock::stopwatch() + MIGRATES_WITHIN
                 });
-                if std::time::Instant::now() >= by {
+                if priory_runtime::clock::stopwatch() >= by {
                     return Err(format!(
                         "{older}: restart the daemon on this binary, or run `priory daemon --once` when no daemon runs"
                     ));
@@ -460,10 +460,107 @@ pub(crate) fn in_memory() -> Result<Connection, String> {
     Ok(db)
 }
 
-/// A state in memory with every migration applied, for unit tests.
+/// A state in memory with every migration applied, for unit tests: a copy of the template.
 #[cfg(test)]
 pub(crate) fn memory() -> Connection {
-    in_memory().expect("an in-memory state opens and migrates")
+    let mut db = Connection::open_in_memory().expect("an in-memory state opens");
+    let copied = db.restore(
+        rusqlite::MAIN_DB,
+        template(),
+        None::<fn(rusqlite::backup::Progress)>,
+    );
+    // A run of another build may have removed a template it judged a day old.
+    if copied.is_err() {
+        return in_memory().expect("an in-memory state opens and migrates");
+    }
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
+    db
+}
+
+/// A new state file with every migration applied, which the first test process of this schema
+/// makes and every later one copies, so a test pays only for its own work.
+#[cfg(test)]
+pub(crate) fn template() -> &'static std::path::Path {
+    static TEMPLATE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    TEMPLATE.get_or_init(|| {
+        use std::hash::{Hash, Hasher};
+        let mut schema = std::hash::DefaultHasher::new();
+        (VERSION, MIGRATIONS).hash(&mut schema);
+        let name = format!("{TEMPLATE_PREFIX}{:016x}.db", schema.finish());
+        template_in(&std::env::temp_dir(), &name)
+    })
+}
+
+#[cfg(test)]
+const TEMPLATE_PREFIX: &str = "priory-state-template-";
+
+/// The template `name` in `dir`: the one there, touched, or a new one. Making one removes another
+/// schema's template that no run touched for a day, a build long gone.
+#[cfg(test)]
+fn template_in(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    // A file's age is the real one, whatever time this thread's test stands at.
+    #[expect(clippy::disallowed_methods, reason = "file times are real")]
+    let now = std::time::SystemTime::now();
+    let path = dir.join(name);
+    if Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .and_then(|db| db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0)))
+        .is_ok_and(|version| version != 0)
+    {
+        let _ = std::fs::File::options()
+            .append(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(now));
+        return path;
+    }
+    let made = path.with_extension(format!("{}.new", std::process::id()));
+    let _ = std::fs::remove_file(&made);
+    let mut db = Connection::open(&made).expect("the template opens");
+    apply(&mut db, true).expect("the template migrates");
+    drop(db);
+    std::fs::rename(&made, &path).expect("the template takes its name");
+    let day = Duration::from_secs(86_400);
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = entry
+            .metadata()
+            .and_then(|file| file.modified())
+            .is_ok_and(|at| now.duration_since(at).unwrap_or_default() > day);
+        if old
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(TEMPLATE_PREFIX)
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    path
+}
+
+#[cfg(test)]
+#[test]
+fn a_test_that_stands_years_ahead_keeps_another_schemas_fresh_template() {
+    let dir = std::env::temp_dir().join(format!("priory-templates-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let fresh = dir.join(format!("{TEMPLATE_PREFIX}fresh.db"));
+    let gone = dir.join(format!("{TEMPLATE_PREFIX}gone.db"));
+    std::fs::write(&fresh, "").expect("a fresh template");
+    let two_days = Duration::from_secs(2 * 86_400);
+    std::fs::File::create(&gone)
+        .and_then(|file| file.set_modified(std::time::UNIX_EPOCH + two_days))
+        .expect("an old template");
+    let ahead = priory_runtime::clock::spawn({
+        let dir = dir.clone();
+        move || {
+            let years = jiff::SignedDuration::from_hours(5 * 365 * 24);
+            crate::clock::set(Some(priory_runtime::clock::wall() + years));
+            template_in(&dir, &format!("{TEMPLATE_PREFIX}mine.db"))
+        }
+    });
+    let mine = ahead.join().expect("the thread ahead");
+    assert!(mine.exists() && fresh.exists(), "a fresh template stays");
+    assert!(!gone.exists(), "a template no run touched for a day goes");
+    std::fs::remove_dir_all(&dir).expect("the folder goes");
 }
 
 /// The steps of SQLite's plan for `sql`, for unit tests.
@@ -555,12 +652,12 @@ pub(super) fn apply(db: &mut Connection, new: bool) -> Result<(), String> {
     let at = |error: rusqlite::Error| error.to_string();
     // Immediate, so two processes opening a new file do not both create its schema. The other's
     // creation can pass the busy timeout on a loaded machine, so it gets as long as a migration.
-    let until = std::time::Instant::now() + MIGRATES_WITHIN;
+    let until = priory_runtime::clock::stopwatch() + MIGRATES_WITHIN;
     let tx = loop {
         match db.transaction_with_behavior(TransactionBehavior::Immediate) {
             Err(error)
                 if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
-                    && std::time::Instant::now() < until => {}
+                    && priory_runtime::clock::stopwatch() < until => {}
             begun => break begun.map_err(at)?,
         }
     };
@@ -668,7 +765,7 @@ mod tests {
         let (done, finished) = mpsc::channel();
         for _ in 0..2 {
             let (path, done, opened) = (path.clone(), done.clone(), opened.clone());
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 for _ in 0..2_000 {
                     let db = Connection::open(&path).unwrap();
                     // Retrying at once, where `connect` sleeps, meets the race more often.
@@ -710,7 +807,7 @@ mod tests {
         let (began, begun) = mpsc::channel();
         let holder = {
             let path = path.clone();
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 let db = Connection::open(&path).unwrap();
                 db.pragma_update(None, "journal_mode", "WAL").unwrap();
                 db.execute_batch("BEGIN IMMEDIATE").unwrap();

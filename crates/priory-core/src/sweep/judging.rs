@@ -239,7 +239,7 @@ fn merged_heads(db: &Connection, repo: &str) -> rusqlite::Result<Arc<HashSet<Str
 /// longest ago first, and walks the files of one that may go. It takes as long as the disk and the
 /// network do, so call it off the tick.
 pub(super) fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged {
-    let unfetched = fetch(home, repos, jiff::Timestamp::now());
+    let unfetched = fetch(home, repos, priory_runtime::clock::wall());
     {
         let tried = tried();
         jobs.sort_by_key(|job| tried.get(&job.found.path).copied());
@@ -258,7 +258,7 @@ pub(super) fn judge(home: &Path, repos: &[String], mut jobs: Vec<Job>) -> Judged
         // A check that timed out says the disk hangs, so the sweep asks git nothing more.
         let mut hung = matches!(&verdict, Verdict::Keep(why) if timed_out(why));
         if verdict != Verdict::Keep(worktrees::SCAN_WAITS.to_owned()) {
-            tried().insert(job.found.path.clone(), Instant::now());
+            tried().insert(job.found.path.clone(), priory_runtime::clock::instant());
         }
         let goes = (job.torn || job.fresh)
             && !matches!(verdict, Verdict::Keep(_))
@@ -302,8 +302,8 @@ pub(super) struct Off<T> {
 impl<T: Send + 'static> Off<T> {
     pub(super) fn new(what: String, work: impl FnOnce() -> T + Send + 'static) -> Off<T> {
         Off {
-            thread: std::thread::spawn(work),
-            started: Instant::now(),
+            thread: priory_runtime::clock::spawn(work),
+            started: priory_runtime::clock::stopwatch(),
             late: false,
             what,
         }
@@ -338,7 +338,7 @@ mod tests {
     use priory_runtime::worktrees;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn unpushed(home: &Home, task: i64) -> PathBuf {
         let tree = home.task(task, "done");
@@ -531,7 +531,7 @@ mod tests {
         let index = home.dir.join("repos/o/r/.git/worktrees/1/index");
         std::fs::remove_file(&index).unwrap();
         runtime::run(Command::new("mkfifo").arg(&index)).unwrap();
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
 
         let kept = reasons(&home);
 

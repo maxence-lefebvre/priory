@@ -45,7 +45,7 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
         Some(Pane::Found { pid, started }) if crate::memory::start_time(pid) == Some(started) => {
             pid
         }
-        Some(Pane::Missing { at }) if at.elapsed() < RETRY => return None,
+        Some(Pane::Missing { at }) if priory_runtime::clock::since(at) < RETRY => return None,
         // A stopping daemon starts no tmux call: the run is left unmeasured, as without systemd.
         _ if runtime::stopping() => return None,
         // The lock is not held while tmux runs.
@@ -59,7 +59,9 @@ pub(crate) fn memory(run: i64, tmux: &str, session: &str) -> Option<u64> {
             let found = pid.and_then(|pid| Some((pid, crate::memory::start_time(pid)?)));
             let pane = match found {
                 Some((pid, started)) => Pane::Found { pid, started },
-                None => Pane::Missing { at: Instant::now() },
+                None => Pane::Missing {
+                    at: priory_runtime::clock::instant(),
+                },
             };
             panes().insert(key, pane);
             found?.0
@@ -157,10 +159,12 @@ impl Ledger {
             walked.pop();
         }
         for (run, kept) in &mut self.kept {
-            let due = kept.written.is_none_or(|at| at.elapsed() >= WRITE_EVERY);
+            let due = kept
+                .written
+                .is_none_or(|at| priory_runtime::clock::since(at) >= WRITE_EVERY);
             if !live.contains(run) || due {
                 write(db, *run, &kept.sample)?;
-                kept.written = Some(Instant::now());
+                kept.written = Some(priory_runtime::clock::instant());
             }
         }
         let mut ended = Vec::new();
@@ -180,8 +184,9 @@ impl Ledger {
         for (run, worktree) in ended {
             let walked = Arc::clone(&self.walked);
             let worktree = worktree.map(PathBuf::from).filter(|path| path.is_dir());
-            std::thread::spawn(move || {
-                let disk = worktree.and_then(|path| walk(&path, Instant::now() + WALK_LIMIT));
+            priory_runtime::clock::spawn(move || {
+                let disk = worktree
+                    .and_then(|path| walk(&path, priory_runtime::clock::stopwatch() + WALK_LIMIT));
                 walked
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -233,7 +238,7 @@ fn size(root: &Path, mounts: &[PathBuf], deadline: Instant) -> Option<u64> {
     let mut total = 0u64;
     let mut folders = vec![root.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        if Instant::now() > deadline {
+        if priory_runtime::clock::stopwatch() > deadline {
             return None;
         }
         let entries = match std::fs::read_dir(&folder) {
@@ -367,7 +372,7 @@ mod tests {
         db.execute("UPDATE runs SET ended = '2026-11-26T12:00:00Z'", [])
             .unwrap();
         ledger.keep(db, &BTreeSet::new()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(10);
         while db
             .query_row("SELECT measured FROM run_usage WHERE run = 7", [], |row| {
                 row.get::<_, Option<String>>(0)
@@ -377,7 +382,10 @@ mod tests {
             .flatten()
             .is_none()
         {
-            assert!(Instant::now() < deadline, "the walk never finished");
+            assert!(
+                priory_runtime::clock::stopwatch() < deadline,
+                "the walk never finished"
+            );
             std::thread::sleep(Duration::from_millis(10));
             ledger.keep(db, &BTreeSet::new()).unwrap();
         }
@@ -456,7 +464,7 @@ mod tests {
     }
 
     fn later() -> Instant {
-        Instant::now() + Duration::from_secs(60)
+        priory_runtime::clock::stopwatch() + Duration::from_secs(60)
     }
 
     #[test]
@@ -485,7 +493,11 @@ mod tests {
         let worktree = tree.0.join("worktree");
 
         assert_eq!(
-            size(&worktree, &[], Instant::now() - Duration::from_secs(1)),
+            size(
+                &worktree,
+                &[],
+                priory_runtime::clock::stopwatch() - Duration::from_secs(1)
+            ),
             None
         );
         assert_eq!(size(&tree.0.join("gone"), &[], later()), None);
@@ -518,7 +530,7 @@ mod tests {
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let writer = {
             let (churn, stop) = (churn.clone(), Arc::clone(&stop));
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 // A build beside the walk: files and folders appear and vanish.
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                     for name in 0..50 {

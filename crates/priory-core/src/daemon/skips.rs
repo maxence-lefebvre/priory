@@ -151,7 +151,7 @@ impl Skips {
             skippable: false,
             changes: db.total_changes(),
             now,
-            began: Instant::now(),
+            began: priory_runtime::clock::stopwatch(),
             due: None,
         };
         if !self.on {
@@ -180,7 +180,7 @@ impl Skips {
             .now
             .checked_add(running.began.elapsed())
             .unwrap_or(running.now);
-        let ended = ran.max(Timestamp::now());
+        let ended = ran.max(priory_runtime::clock::wall());
         if running.due.is_some_and(|due| due <= ended) {
             return None;
         }
@@ -296,7 +296,10 @@ mod tests {
     #[test]
     fn a_part_runs_again_only_after_a_write_to_a_table_it_read() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let mut skips = Skips::default();
         let mut ran = 0;
         for second in 0..3 {
@@ -319,7 +322,10 @@ mod tests {
     #[test]
     fn a_part_runs_at_its_due_time_with_nothing_changed() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let due = seconds(at, 10);
         let mut skips = Skips::default();
         let mut ran = 0;
@@ -338,7 +344,10 @@ mod tests {
     #[test]
     fn a_part_due_after_its_pass_began_runs_in_that_pass() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let due = seconds(at, 10);
         let mut skips = Skips::default();
         let mut ran = 0;
@@ -354,7 +363,10 @@ mod tests {
     #[test]
     fn a_full_pass_names_no_miss_for_work_that_came_due_after_the_pass_began() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let due = seconds(at, 29);
         let mut skips = Skips::default();
         skips.pass(true, start);
@@ -368,8 +380,11 @@ mod tests {
     #[test]
     fn a_full_pass_names_the_miss_of_a_change_no_count_shows() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
-        let due = seconds(Timestamp::now(), 3600);
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
+        let due = seconds(priory_runtime::clock::wall(), 3600);
         let mut skips = Skips::default();
         skips.pass(true, start);
         writes(&mut skips, &mut db, false, at, Some(due));
@@ -392,7 +407,7 @@ mod tests {
              INSERT INTO outbox (task, run, text, state) VALUES (1, 1, 'go on', 'queued');",
         )
         .unwrap();
-        let wall = Timestamp::now();
+        let wall = priory_runtime::clock::wall();
         let due = Timestamp::from_second(wall.as_second() + 2).unwrap();
         let since = seconds(due, -30).strftime("%Y-%m-%dT%H:%M:%SZ").to_string();
         db.execute(
@@ -409,10 +424,10 @@ mod tests {
                 .unwrap()
                 .1
         };
-        let (start, mut skips) = (Instant::now(), Skips::default());
+        let (start, mut skips) = (priory_runtime::clock::stopwatch(), Skips::default());
         skips.pass(true, start);
         assert_eq!(tick(&mut skips, &mut db, wall), None);
-        while Timestamp::now() < due {
+        while priory_runtime::clock::wall() < due {
             std::thread::sleep(Duration::from_millis(50));
         }
 
@@ -429,7 +444,10 @@ mod tests {
     #[test]
     fn without_the_key_every_part_runs_on_every_pass() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let mut skips = Skips::default();
         let mut ran = 0;
         for second in 0..5 {
@@ -442,7 +460,10 @@ mod tests {
     #[test]
     fn a_full_pass_runs_every_part() {
         let mut db = state::memory();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let mut skips = Skips::default();
         let mut ran = 0;
         for second in [0, 1, FULL.as_secs() - 1, FULL.as_secs()] {
@@ -459,7 +480,10 @@ mod tests {
     fn a_part_that_reads_an_uncounted_table_runs_on_every_pass() {
         let mut db = state::memory();
         db.execute_batch("CREATE TABLE uncounted (x)").unwrap();
-        let (start, at) = (Instant::now(), Timestamp::now());
+        let (start, at) = (
+            priory_runtime::clock::stopwatch(),
+            priory_runtime::clock::wall(),
+        );
         let mut skips = Skips::default();
         let mut ran = 0;
         for second in 0..3 {

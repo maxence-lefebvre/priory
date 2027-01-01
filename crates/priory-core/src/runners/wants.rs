@@ -130,7 +130,7 @@ pub(super) fn held_back(db: &Connection, factory: &Factory) -> rusqlite::Result<
 
 /// The lanes, triggers and batches this runner cannot start a new task of now.
 fn full(db: &Connection, factory: &Factory) -> rusqlite::Result<Value> {
-    let at = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
+    let at = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let mut lanes = Vec::new();
     let mut review_lanes = Vec::new();
     for (name, lane) in &factory.lanes().lane {

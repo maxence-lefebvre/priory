@@ -3,9 +3,9 @@
 //! head reads. No tmux, no agent process and no sleep: a run is the row `state::start` writes, and
 //! its turn ends with the `Stop` hook line the daemon takes.
 
-use super::clock;
 use super::github::{GitHub, REPO, State};
 use super::steps::Step;
+use crate::clock;
 use crate::daemon::*;
 use crate::tools::undo::{HeldAnswer, Withdraw, WithdrawLine};
 use serde_json::{Value, json};
@@ -208,7 +208,7 @@ impl Shuffle {
 
     fn with(case: u64, runner: Option<&'static str>, moves: bool) -> Shuffle {
         clock::install();
-        let now = jiff::Timestamp::now()
+        let now = priory_runtime::clock::wall()
             .round(jiff::Unit::Second)
             .expect("a second rounds");
         clock::set(Some(now));
@@ -239,7 +239,10 @@ impl Shuffle {
             std::fs::write(file, text).expect("a factory file");
         }
         let factory = priory_factory::rules::validated(&dir).expect("the factory loads");
-        std::fs::copy(template(), dir.join("state.db")).expect("the state copies");
+        // A template another build removed leaves no file here, and `open_at` migrates a new one.
+        if std::fs::copy(template(), dir.join("state.db")).is_err() {
+            let _ = std::fs::remove_file(dir.join("state.db"));
+        }
         let mut db = state::open_at(&dir.join("state.db")).expect("the state opens");
         // As the daemon's start does, so the queue orders tasks by band.
         state::bands(&mut db, &factory.bands(), None).expect("the bands store");
@@ -692,7 +695,7 @@ impl Shuffle {
             .execute(
                 "UPDATE runs SET started = strftime('%Y-%m-%dT%H:%M:%SZ', ?2, 'unixepoch')
                  WHERE task = ?1 AND step = 'plan' AND ended IS NULL",
-                rusqlite::params![task, jiff::Timestamp::now().as_second() - 60],
+                rusqlite::params![task, priory_runtime::clock::wall().as_second() - 60],
             )
             .expect("the run's start moves");
         let folder = self.worktree_of(task).join(".priory");
@@ -1112,7 +1115,8 @@ impl Shuffle {
     /// actions of code steps and the start of each run the queue admits.
     pub(super) fn pass(&mut self) {
         self.relay();
-        self.skips.pass(self.skip_quiet, Instant::now());
+        self.skips
+            .pass(self.skip_quiet, priory_runtime::clock::stopwatch());
         self.quiet_parts();
         let trace = trace(&self.factory, self.runner);
         let github = &self.github;
@@ -1360,19 +1364,9 @@ impl Shuffle {
     }
 }
 
-/// A new state file, made once in the process, since its schema takes a second to create.
+/// A new state file, made once for every test process, since its schema takes a second to create.
 fn template() -> &'static Path {
-    static TEMPLATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    TEMPLATE.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("priory-shuffled-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a folder");
-        let path = dir.join("template.db");
-        let _ = std::fs::remove_file(&path);
-        let db = state::open_at(&path).expect("the template opens");
-        db.pragma_update(None, "journal_mode", "DELETE")
-            .expect("the template leaves WAL");
-        path
-    })
+    state::template()
 }
 
 /// A hook line of the run in `session`, with no text.

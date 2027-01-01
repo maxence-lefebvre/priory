@@ -532,7 +532,7 @@ impl Miner {
             return Err(STOPPED.to_owned());
         }
         let until = self.began.checked_add(self.limit);
-        let started = Instant::now();
+        let started = crate::clock::stopwatch();
         if until.is_some_and(|until| started >= until) {
             return Ok(Ran::Cut { counts: false });
         }
@@ -558,7 +558,7 @@ impl Miner {
                 let _ = child.wait();
                 return Err(STOPPED.to_owned());
             }
-            if until.is_some_and(|until| Instant::now() >= until) {
+            if until.is_some_and(|until| crate::clock::stopwatch() >= until) {
                 crate::script::kill(child.id());
                 let _ = child.wait();
                 // A phase that started late in the run is no sign that the commit is slow.

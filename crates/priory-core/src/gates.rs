@@ -256,7 +256,7 @@ pub(crate) fn tick(
         let home = home.to_path_buf();
         grading
             .running
-            .insert(id, std::thread::spawn(move || grade(&home, job)));
+            .insert(id, priory_runtime::clock::spawn(move || grade(&home, job)));
     }
     let finished: Vec<i64> = grading
         .running
@@ -1028,7 +1028,7 @@ mod tests {
 
     #[test]
     fn a_grading_thread_that_panicked_refuses_the_result() {
-        let thread = std::thread::spawn(|| -> Graded { panic!("a scorer panicked") });
+        let thread = priory_runtime::clock::spawn(|| -> Graded { panic!("a scorer panicked") });
 
         let graded = joined(thread.join(), 4, "implement");
 

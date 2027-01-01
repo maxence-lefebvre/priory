@@ -130,11 +130,11 @@ fn patches_over_the_byte_cap_count_every_commit_at_risk() {
 
 #[test]
 fn a_capped_command_ends_at_its_deadline_and_keeps_no_more_than_its_cap() {
-    let soon = Instant::now() + Duration::from_millis(200);
+    let soon = crate::clock::stopwatch() + Duration::from_millis(200);
     let stuck = capped(Command::new("sleep").arg("60"), soon, 10).unwrap_err();
     assert!(timed_out(&stuck), "{stuck}");
 
-    let later = Instant::now() + Duration::from_secs(20);
+    let later = crate::clock::stopwatch() + Duration::from_secs(20);
     assert_eq!(capped(&mut Command::new("yes"), later, 1000), Ok(None));
     let echo = capped(Command::new("printf").arg("ab"), later, 2);
     assert_eq!(echo, Ok(Some(b"ab".to_vec())));
@@ -143,7 +143,7 @@ fn a_capped_command_ends_at_its_deadline_and_keeps_no_more_than_its_cap() {
 /// What `work` gives within 20 s: a red test must not hang, since the runner stops none.
 fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
     let (sender, ended) = mpsc::channel();
-    std::thread::spawn(move || sender.send(work()));
+    crate::clock::spawn(move || sender.send(work()));
     ended
         .recv_timeout(Duration::from_secs(20))
         .expect("the work ends in time")
@@ -231,7 +231,7 @@ fn a_hung_ancestor_check_is_an_error_and_not_a_no() {
     fs::remove_file(&config).unwrap();
     run(Command::new("mkfifo").arg(&config)).unwrap();
 
-    let started = Instant::now();
+    let started = crate::clock::stopwatch();
     let hung = is_ancestor(&tree, &head, "HEAD").unwrap_err();
 
     assert!(timed_out(&hung), "{hung}");
@@ -551,9 +551,12 @@ fn a_folder_whose_gitdir_is_gone_is_added_back_from_its_branch() {
 
     assert!(!sealed.exists());
     let reclaim = home.home().join("reclaim");
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(20);
     while fs::read_dir(&reclaim).unwrap().next().is_some() {
-        assert!(Instant::now() < deadline, "the old folder goes on a thread");
+        assert!(
+            crate::clock::stopwatch() < deadline,
+            "the old folder goes on a thread"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(home.tree().join("README.md").is_file());

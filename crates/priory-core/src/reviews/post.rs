@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a review keeps trying to reach GitHub before the desk says it did not.
 const TRYING: &str = "-30 minutes";
@@ -54,14 +54,15 @@ impl Posts {
 /// next daemon never posts a review that GitHub takes after this one ends. A read is left to end
 /// with the process: it posts nothing.
 pub(crate) fn stop(db: &mut Connection, posts: &mut Posts) -> rusqlite::Result<()> {
-    let until = Instant::now() + runtime::loop_timeout() + Duration::from_secs(2);
+    let until =
+        priory_runtime::clock::stopwatch() + runtime::loop_timeout() + Duration::from_secs(2);
     let calls: Vec<String> = posts.posting.iter().cloned().collect();
     for call in calls {
         let Some(job) = posts.running.remove(&call) else {
             continue;
         };
         posts.posting.remove(&call);
-        while !job.is_finished() && Instant::now() < until {
+        while !job.is_finished() && priory_runtime::clock::stopwatch() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
         if job.is_finished() {
@@ -208,7 +209,7 @@ fn start(db: &Connection, home: &Path, posts: &mut Posts, call: &str) -> rusqlit
         }
     };
     let mark = mark(call);
-    let job = std::thread::spawn(move || look(&due, located, &comments, &mark));
+    let job = priory_runtime::clock::spawn(move || look(&due, located, &comments, &mark));
     posts.running.insert(call.to_owned(), job);
     Ok(())
 }
@@ -220,7 +221,7 @@ fn look(
     comments: &[Sent],
     mark: &str,
 ) -> Done {
-    let deadline = Instant::now() + LOOK;
+    let deadline = priory_runtime::clock::stopwatch() + LOOK;
     // A post that may have reached GitHub posts nothing new until a read of every page says no.
     // The read comes before the 30 minutes count, so a desktop that slept finds its copy.
     if due.github != "due" {
@@ -344,8 +345,9 @@ fn ended(db: &Connection, posts: &mut Posts, call: &str, done: Done) -> rusqlite
                 params![call, login],
             )?;
             let (repo, pull) = (due.repo.clone(), due.pull);
-            let job =
-                std::thread::spawn(move || Done::Posted(runtime::post_review(&repo, pull, &body)));
+            let job = priory_runtime::clock::spawn(move || {
+                Done::Posted(runtime::post_review(&repo, pull, &body))
+            });
             posts.running.insert(call.to_owned(), job);
             posts.posting.insert(call.to_owned());
             Ok(())

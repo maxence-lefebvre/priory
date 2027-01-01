@@ -123,7 +123,7 @@ fn quiet_costs() {
     }
     let tasks = counts.tasks;
     let measured = dir.clone();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         std::thread::sleep(warm);
         ticks::take();
         ticks::take_profile();
@@ -156,7 +156,7 @@ fn report_progress(path: &Path, runs: i64) {
         .unwrap();
     assert_eq!(live.len() as i64, runs, "the seed has {runs} live runs");
     let home = runtime::home();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         for said in 0.. {
             std::thread::sleep(Duration::from_secs(1));
             let task = live[said % live.len()];

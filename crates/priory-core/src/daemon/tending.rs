@@ -270,7 +270,7 @@ pub(super) fn tend(
     }
     ticks::profiled_part("tend: plan_usage");
     crate::plan_usage::probe::tick(db, factory, home)?;
-    let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let at = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     ticks::profiled_part("tend: abbots::caps");
     crate::abbots::caps::tick(db, factory, home, at)?;
     // Before admission, so a run's slow start never delays another run's Enter.
@@ -482,7 +482,7 @@ pub(super) fn tend(
             eprintln!("priory daemon: keep busy: {error}");
         }
     }
-    let at = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let at = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     if let Some(me) = trace.runner.as_deref()
         && !runtime::stopping()
         && wanting.due(factory, at)

@@ -168,7 +168,7 @@ fn queue(
     if let Some(step) = step {
         data["step"] = json!(step);
     }
-    let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let time = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let message = Message::new(MEMORY_WRITTEN, data)
         .subject(name.to_owned())
         .time(time);

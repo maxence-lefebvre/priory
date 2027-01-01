@@ -148,7 +148,7 @@ mod tests {
             "pull_request": null, "sha": "18e5f79", "then": 60, "give_up_days": 14,
             "give_up": "2026-12-30T00:00:00.000Z", "deployed": null, "until": null,
             "rolled_back": null, "unreadable": null, "unknown": false });
-        let alive = jiff::Timestamp::now().to_string();
+        let alive = priory_runtime::clock::wall().to_string();
         let mut rows: Vec<Value> = [deploy(facts), deploy(json!(null))]
             .into_iter()
             .map(|spec| {
@@ -160,7 +160,7 @@ mod tests {
             .collect();
         db.execute(
             "INSERT INTO leases (runner, alive) VALUES ('desktop', ?1)",
-            [jiff::Timestamp::now().as_second()],
+            [priory_runtime::clock::wall().as_second()],
         )
         .unwrap();
         crate::turn::attach(&db, &mut rows, "id", None).unwrap();

@@ -5,7 +5,6 @@ use rusqlite::Connection;
 use rusqlite::hooks::Wal;
 use std::os::raw::c_int;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 /// The WAL's frames after the loop connection's last commit, which another process's commits add to.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
@@ -25,7 +24,7 @@ fn committed(wal: &Wal, frames: c_int) -> rusqlite::Result<()> {
     // A WAL that started again holds only this commit's frames.
     priory_runtime::ticks::committed(now.checked_sub(before).unwrap_or(now));
     if frames >= DUE {
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         // As SQLite's own hook does, a checkpoint that meets a lock leaves the rest for the next commit.
         let _ = wal.checkpoint();
         priory_runtime::ticks::checkpointed(started.elapsed());

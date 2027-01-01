@@ -910,10 +910,10 @@ mod tests {
         .unwrap();
         let home = Path::new("/nonexistent");
 
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         tick(&mut db, &Factory::default(), home).unwrap();
         let first = began.elapsed();
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         for _ in 0..10 {
             tick(&mut db, &Factory::default(), home).unwrap();
         }
@@ -929,7 +929,7 @@ mod tests {
         // The exemption alone: the subquery it replaced, then one lookup per waiting task.
         let waiting = "SELECT id FROM tasks WHERE state IN ('queued', 'ready')
              AND json_array_length(files) > 0";
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let before: Vec<i64> = db
             .prepare(&format!(
                 "{waiting} AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE state = 'open'
@@ -941,7 +941,7 @@ mod tests {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         let subquery = began.elapsed();
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let all: Vec<i64> = db
             .prepare(waiting)
             .unwrap()

@@ -23,7 +23,7 @@ mod tests {
     use rusqlite::Connection;
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A home with a clone of `o/r` and the worktree of each task it adds, removed on drop.
     pub(super) struct Home {
@@ -150,9 +150,12 @@ mod tests {
         /// Runs a sweep to its end.
         pub(super) fn sweep(&mut self) {
             assert!(self.start_sweep());
-            let deadline = Instant::now() + Duration::from_secs(60);
+            let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(60);
             while !self.sweep_tick() {
-                assert!(Instant::now() < deadline, "the sweep does not end");
+                assert!(
+                    priory_runtime::clock::stopwatch() < deadline,
+                    "the sweep does not end"
+                );
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
@@ -160,9 +163,12 @@ mod tests {
         /// Runs a retirement to its end.
         pub(super) fn retire(&mut self) {
             self.sweeping.retire(&self.db).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(60);
+            let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(60);
             while self.sweeping.busy() {
-                assert!(Instant::now() < deadline, "the retirement does not end");
+                assert!(
+                    priory_runtime::clock::stopwatch() < deadline,
+                    "the retirement does not end"
+                );
                 self.sweep_tick();
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -183,9 +189,9 @@ mod tests {
     }
 
     pub(super) fn until(done: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = priory_runtime::clock::stopwatch() + Duration::from_secs(20);
         while !done() {
-            assert!(Instant::now() < deadline, "timed out");
+            assert!(priory_runtime::clock::stopwatch() < deadline, "timed out");
             std::thread::sleep(Duration::from_millis(5));
         }
     }

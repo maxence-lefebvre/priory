@@ -119,7 +119,7 @@ fn a_line_over_the_cap_is_dropped_and_the_socket_still_answers() {
     let _ = fs::remove_dir_all(&home);
     fs::create_dir_all(&home).unwrap();
     let listening = listen(&home, lock(&home).unwrap()).unwrap();
-    let answered = std::thread::spawn(move || {
+    let answered = crate::clock::spawn(move || {
         let mut sizes = Vec::new();
         for line in listening.lines.iter() {
             sizes.push(line.text.len());
@@ -159,7 +159,7 @@ fn a_line_of_the_cap_comes_back_whole_and_one_byte_more_does_not() {
         let (mut client, daemon) = UnixStream::pair().unwrap();
         let mut sent = vec![b'x'; size - 1];
         sent.push(b'\n');
-        let writer = std::thread::spawn(move || {
+        let writer = crate::clock::spawn(move || {
             let _ = client.write_all(&sent);
         });
         let line = line_within(&daemon, Duration::from_secs(5));
@@ -223,7 +223,7 @@ fn a_daemon_before_call_ids_gets_the_plain_line_once() {
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("old.sock");
     let listener = UnixListener::bind(&path).unwrap();
-    let daemon = std::thread::spawn(move || {
+    let daemon = crate::clock::spawn(move || {
         let mut got = Vec::new();
         for reply in [
             r#"{"Err":"unreadable line: unknown field `call`"}"#,
@@ -258,7 +258,7 @@ fn a_hook_that_opened_the_spool_the_daemon_takes_writes_to_the_next_one() {
     // As `drain` takes it, held from before the hook opens it.
     let taking = File::open(&path).unwrap();
     taking.lock().unwrap();
-    let hook = std::thread::spawn({
+    let hook = crate::clock::spawn({
         let path = path.clone();
         move || append(&path, "second\n")
     });
@@ -285,7 +285,7 @@ fn a_drain_waits_for_a_hook_that_holds_the_spool_to_finish_its_line() {
     // A hook between its lock and its write.
     let mut hook = OpenOptions::new().append(true).open(spool(&dir)).unwrap();
     hook.lock().unwrap();
-    let drained = std::thread::spawn({
+    let drained = crate::clock::spawn({
         let dir = dir.clone();
         move || {
             let mut lines = Vec::new();
@@ -312,7 +312,7 @@ fn answering(
     replies: &'static [&'static str],
 ) -> std::thread::JoinHandle<Vec<String>> {
     let path = path.to_owned();
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         std::thread::sleep(after);
         let bound = path.with_extension("new");
         let listener = UnixListener::bind(&bound).unwrap();
@@ -330,7 +330,7 @@ fn answering(
 #[test]
 fn a_verb_fails_at_once_on_a_socket_whose_daemon_did_not_stop() {
     let path = refusing("crashed");
-    let started = Instant::now();
+    let started = crate::clock::stopwatch();
 
     let reply = call_at(&path, "hello", Duration::from_secs(2), RESTART, false);
 
@@ -410,7 +410,7 @@ fn a_daemon_that_never_replies_is_named_by_the_wait() {
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("silent.sock");
     let listener = UnixListener::bind(&path).unwrap();
-    let daemon = std::thread::spawn(move || listener.accept().unwrap());
+    let daemon = crate::clock::spawn(move || listener.accept().unwrap());
 
     let reply = call_at(
         &path,
@@ -436,7 +436,7 @@ fn a_call_whose_retries_get_no_reply_names_its_whole_wait() {
     let path = dir.join("silent.sock");
     let listener = UnixListener::bind(&path).unwrap();
     // Holds every connection open, so each try waits out its 200 ms.
-    let daemon = std::thread::spawn(move || listener.incoming().take(2).collect::<Vec<_>>());
+    let daemon = crate::clock::spawn(move || listener.incoming().take(2).collect::<Vec<_>>());
 
     let reply = call_at(
         &path,
@@ -466,7 +466,7 @@ fn losing(name: &str, then: fn(&Path)) -> (PathBuf, std::thread::JoinHandle<()>)
     let path = refusing(name);
     fs::remove_file(&path).unwrap();
     let listener = UnixListener::bind(&path).unwrap();
-    let daemon = std::thread::spawn({
+    let daemon = crate::clock::spawn({
         let path = path.clone();
         move || {
             let (stream, _) = listener.accept().unwrap();

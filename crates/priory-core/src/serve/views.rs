@@ -220,7 +220,7 @@ impl Tails {
         live: Vec<(i64, String, String)>,
         secrets: &[String],
     ) -> HashMap<i64, Value> {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let mut held = self.held();
         held.panes
             .retain(|run, _| live.iter().any(|(id, _, _)| id == run));
@@ -265,7 +265,7 @@ impl Tails {
     fn read(&self, secrets: &[String]) {
         loop {
             let mut held = self.held();
-            let now = Instant::now();
+            let now = priory_runtime::clock::stopwatch();
             let next = held
                 .panes
                 .iter_mut()
@@ -292,7 +292,7 @@ impl Tails {
                 continue;
             };
             pane.reading = false;
-            pane.next = Instant::now()
+            pane.next = priory_runtime::clock::stopwatch()
                 + match read {
                     Some(_) => TAIL_EVERY,
                     None => TAIL_BACKOFF,
@@ -310,7 +310,7 @@ impl Tails {
 /// Now, as the listings write a time.
 fn stamp() -> String {
     intake::now()
-        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .unwrap_or_else(|_| priory_runtime::clock::wall())
         .strftime("%Y-%m-%dT%H:%M:%SZ")
         .to_string()
 }

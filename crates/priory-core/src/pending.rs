@@ -53,7 +53,7 @@ pub fn start(factory: &Factory) {
         pool: Pool::new(factory.pre_scripts()),
         running: Arc::default(),
     };
-    std::thread::spawn(move || drain(&queue, &woken));
+    priory_runtime::clock::spawn(move || drain(&queue, &woken));
 }
 
 /// Records a `pre` script's outcome on the desk.

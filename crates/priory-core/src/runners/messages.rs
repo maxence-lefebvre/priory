@@ -7,7 +7,6 @@ use super::{
 };
 use crate::trace::Trace;
 use herdr_bus::Message;
-use jiff::Timestamp;
 use priory_intake::intake::{
     self, ASK_ANSWERED as ANSWERED, ASK_APPLIED as APPLIED, ASK_COMMENTED as COMMENTED,
     ASK_DISMISSED as DISMISSED, ASK_POSTED as POSTED, ASK_UNCOMMENTED as UNCOMMENTED,
@@ -286,7 +285,7 @@ pub(crate) fn handle(
         )?;
     }
     if outcome == UNACCEPTED {
-        let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+        let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
         tx.execute(
             "UPDATE inbox SET reason = ?2 WHERE id = ?1",
             params![

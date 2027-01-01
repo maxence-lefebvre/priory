@@ -357,7 +357,7 @@ fn a_want_names_every_lane_trigger_and_batch_it_cannot_start() {
 #[test]
 fn a_runner_back_from_an_8_hour_cut_publishes_its_newest_want_only_and_a_stale_one_not_at_all() {
     use crate::runners::{flush, send, stamped};
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let queue = |db: &mut Connection, ages: &[i64]| {
         let tx = db.transaction().unwrap();
         for (at, age) in ages.iter().enumerate() {
@@ -440,7 +440,7 @@ fn a_clock_that_steps_back_holds_no_want_back() {
 fn a_want_dated_ahead_of_now_is_not_published() {
     use crate::runners::{flush, send, stamped};
     let db = crate::state::memory();
-    let ahead = Timestamp::now() + SignedDuration::from_secs(60);
+    let ahead = priory_runtime::clock::wall() + SignedDuration::from_secs(60);
     let data = json!({ "runner": "b", "want": "ahead" });
     send(&db, &stamped(WANTED, data, "wanted/b/ahead").time(ahead)).unwrap();
 

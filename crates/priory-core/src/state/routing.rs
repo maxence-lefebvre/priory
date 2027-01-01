@@ -167,7 +167,7 @@ pub(crate) fn handle_in(
 /// its key names if any, and returns whether it did. Only the live read judges it: a replay of the
 /// log, or a request routed again, keeps the route it had on time.
 fn skipped_late(tx: &Transaction, message: &Message, trace: &Trace) -> rusqlite::Result<bool> {
-    let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     if !route::late(message, trace.factory, now) {
         return Ok(false);
     }

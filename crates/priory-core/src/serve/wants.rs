@@ -26,7 +26,7 @@ type Wanter = Mutex<Sender<Wanting>>;
 
 static WANTER: std::sync::LazyLock<Wanter> = std::sync::LazyLock::new(|| {
     let (sender, wanted) = std::sync::mpsc::channel::<Wanting>();
-    std::thread::spawn(move || drain(&wanted, &WANTS, publish));
+    priory_runtime::clock::spawn(move || drain(&wanted, &WANTS, publish));
     Mutex::new(sender)
 });
 
@@ -89,7 +89,10 @@ impl Wanting {
             }
             None => {}
         }
-        asked.insert(key.clone(), (Instant::now(), self.again, None));
+        asked.insert(
+            key.clone(),
+            (priory_runtime::clock::stopwatch(), self.again, None),
+        );
         drop(asked);
         let queued = wanter
             .lock()
@@ -102,7 +105,11 @@ impl Wanting {
         let mut asked = wants.lock().unwrap_or_else(PoisonError::into_inner);
         asked.insert(
             key,
-            (Instant::now(), Duration::from_secs(60), Some(why.clone())),
+            (
+                priory_runtime::clock::stopwatch(),
+                Duration::from_secs(60),
+                Some(why.clone()),
+            ),
         );
         Err(why)
     }

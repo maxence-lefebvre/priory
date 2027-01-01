@@ -103,7 +103,7 @@ mod tests {
 
     /// As `passes`, with passes that each take `took`.
     fn passes_of(seconds: u64, gap: Duration, pass: Pass, took: Duration) -> usize {
-        let start = Instant::now();
+        let start = priory_runtime::clock::stopwatch();
         let end = start + Duration::from_secs(seconds);
         let mut lines = std::iter::successors(Some(start), |at| Some(*at + gap)).peekable();
         let (mut clock, mut passes) = (start, 0);
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn a_new_message_starts_the_pass_long_before_the_regular_pace() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let mut pace = Pace::after(began);
         pace.line(Pass::Woken);
 
@@ -284,7 +284,7 @@ mod tests {
 
     #[test]
     fn a_line_that_cannot_wait_starts_the_pass_at_once() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let mut pace = Pace::after(began);
         pace.line(Pass::Paced);
         assert!(pace.wait(began + PASS, false, None).is_some());
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn a_due_enter_cuts_the_wait_after_a_line() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let mut pace = Pace::after(began);
         pace.line(Pass::Paced);
         let enter = Duration::from_millis(50);
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_pass_longer_than_a_second_starts_the_next_at_its_first_line() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let mut pace = Pace::after(began);
         let end = began + Duration::from_secs(2);
         assert_eq!(pace.wait(end, false, None), Some(EVERY));
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn a_pass_that_met_a_lock_tries_again_a_second_after_it_began_even_behind() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let pace = Pace::after_lock(began);
         assert!(!pace.takes_lines());
 
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_log_with_messages_left_waits_for_no_line() {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let mut pace = Pace::after(began);
         assert_eq!(pace.wait(began + PASS, true, None), Some(Duration::ZERO));
 

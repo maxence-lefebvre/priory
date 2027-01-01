@@ -111,7 +111,7 @@ fn stamp(at: Timestamp) -> String {
 }
 
 fn now() -> Timestamp {
-    priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now())
+    priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall())
 }
 
 /// Who holds `key` and until when, while the claim has not lapsed.
@@ -481,12 +481,12 @@ mod tests {
     #[test]
     fn a_claim_from_a_clock_years_ahead_holds_at_most_the_longest_time_from_the_runners_now() {
         let mut db = crate::state::memory();
-        let ahead = Timestamp::now() + SignedDuration::from_hours(3 * 365 * 24);
+        let ahead = priory_runtime::clock::wall() + SignedDuration::from_hours(3 * 365 * 24);
         let mut message = claim_message("linear:ENG-7", "a-person", ahead, None);
         message.time = ahead - SignedDuration::from_hours(24);
-        let before = Timestamp::now();
+        let before = priory_runtime::clock::wall();
         apply(&mut db, &message);
-        let after = Timestamp::now();
+        let after = priory_runtime::clock::wall();
 
         let [(key, until)] = &rows(&db)[..] else {
             panic!("one claim row");
@@ -515,7 +515,7 @@ mod tests {
             &claim_message(
                 "linear:ENG-2",
                 "a-person",
-                Timestamp::now() + SignedDuration::from_hours(1),
+                priory_runtime::clock::wall() + SignedDuration::from_hours(1),
                 None,
             ),
         );

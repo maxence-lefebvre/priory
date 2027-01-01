@@ -356,7 +356,7 @@ mod tests {
         )
         .unwrap();
 
-        let started = std::time::Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let found = rival(&db, 1, "cli:1").unwrap();
 
         assert_eq!(found, None);

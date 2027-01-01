@@ -24,7 +24,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     // A `--once` beside a live daemon leaves that daemon's factory settings and rows alone.
     let beside = lock.is_none() && beside::live(&db, factory, &home)?;
     if !once && state::replaying(&db)? {
-        std::thread::spawn(end_with_replay);
+        priory_runtime::clock::spawn(end_with_replay);
     }
     // Started only now, so no read of the state meets the schema before this migration.
     metrics.start()?;
@@ -125,7 +125,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     };
     if let Some(name) = embedder.clone() {
         let (home, env) = (home.clone(), crate::secrets::daemon_env(factory));
-        std::thread::spawn(move || embed_all(&name, embed::Lazy::new(&home, true, env)));
+        priory_runtime::clock::spawn(move || embed_all(&name, embed::Lazy::new(&home, true, env)));
     }
     let share = Share::of(factory, trace.machine.as_deref());
     let slice = slice::name();
@@ -270,7 +270,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         endpoint: endpoint.trim_end_matches('/').to_owned(),
         headers,
         sending: None,
-        after: Instant::now(),
+        after: priory_runtime::clock::instant(),
     });
     let mut scripts = Vec::new();
     let mut commands = Vec::new();
@@ -297,7 +297,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
     let mut wanting = runners::wants::Wanting::default();
     let mut reclaiming = sweep::Reclaim::default();
     let mut held: Option<Instant> = None;
-    let mut forgot = Instant::now();
+    let mut forgot = priory_runtime::clock::instant();
     let mut beats: Option<Instant> = None;
     let mut pruning = false;
     let mut alive = None;
@@ -332,7 +332,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 pace.line(Pass::Woken);
             }
             let trace = live.trace(&trace);
-            while let Some(wait) = pace.wait(Instant::now(), behind, entering.due()) {
+            while let Some(wait) =
+                pace.wait(priory_runtime::clock::instant(), behind, entering.due())
+            {
                 if !pace.takes_lines() {
                     std::thread::sleep(wait);
                     break;
@@ -359,7 +361,9 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                         // A line that met a lock is back in `waiting`, for the next try.
                         match applied {
                             Ok(pass) => pace.line(pass),
-                            Err(error) if locked.met(&error, Instant::now()) => pace.lock(),
+                            Err(error) if locked.met(&error, priory_runtime::clock::instant()) => {
+                                pace.lock()
+                            }
                             Err(error) => return Err(error),
                         }
                         if runtime::stopping() {
@@ -407,7 +411,7 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             }
             return listening.stop(answer);
         }
-        let tick = Instant::now();
+        let tick = priory_runtime::clock::stopwatch();
         // A pass that meets a lock ends with `pass!`, and the next tries again at this pace.
         next = Some(Pace::after_lock(tick));
         peer::new_tick();
@@ -514,13 +518,14 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             catching_up = tried.is_err() || (catching_up && behind);
             pass!(locked, link.tried(&db, tried));
             // A pick's request that a lost log refused goes out once the log answers again.
-            if reached && redispatch.is_none_or(|after| Instant::now() >= after) {
+            if reached && redispatch.is_none_or(|after| priory_runtime::clock::instant() >= after) {
                 let _part = ticks::part("dispatch");
                 let failed = sections::dispatch(&db, factory, None)?;
                 for error in &failed {
                     eprintln!("priory daemon: {error}");
                 }
-                redispatch = (!failed.is_empty()).then(|| Instant::now() + REDISPATCH);
+                redispatch =
+                    (!failed.is_empty()).then(|| priory_runtime::clock::instant() + REDISPATCH);
             }
         }
         crate::cloud::hold(behind && (trace.runner.is_some() || catching_up));
@@ -668,8 +673,8 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
                 &db,
                 &trace,
                 &mut reading,
-                jiff::Timestamp::now(),
-                Instant::now()
+                priory_runtime::clock::wall(),
+                priory_runtime::clock::instant()
             )
         );
         if runtime::stopping() {
@@ -805,27 +810,27 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
             );
         }
         ticks::profiled_part("held::tick");
-        if held.is_none_or(|at| at.elapsed() >= HELD) {
+        if held.is_none_or(|at| priory_runtime::clock::since(at) >= HELD) {
             pass!(locked, crate::held::tick(&mut db, &trace, intake::now()?));
             pass!(
                 locked,
                 crate::report::attention::notice(&db, factory, &intake::now()?.to_string())
             );
             // After the steps, so a pass that meets the lock tries them again at the next one.
-            held = Some(Instant::now());
+            held = Some(priory_runtime::clock::instant());
         }
         ticks::profiled_part("forget_unspooled");
-        if forgot.elapsed() >= FORGET {
+        if priory_runtime::clock::since(forgot) >= FORGET {
             pass!(
                 locked,
                 calls::forget_unspooled(&db, &runtime::spooled(&home))
             );
-            forgot = Instant::now();
+            forgot = priory_runtime::clock::instant();
         }
         ticks::profiled_part("runners::prune");
-        if pruning || beats.is_none_or(|at| at.elapsed() >= BEATS_PRUNED) {
+        if pruning || beats.is_none_or(|at| priory_runtime::clock::since(at) >= BEATS_PRUNED) {
             if !pruning {
-                beats = Some(Instant::now());
+                beats = Some(priory_runtime::clock::instant());
                 // Another runner's screens and details go only when a newer one comes, so the
                 // hourly beat drops those past their keep.
                 for (what, pruned) in [
@@ -851,9 +856,10 @@ pub(super) fn serve(factory: &Factory, once: bool, metrics: metrics::Pending) ->
         }
         pass!(locked, lines.people(&mut db, &trace));
         ticks::phase("sweep");
-        let due = swept.is_none_or(|at| at.elapsed() >= every) || sweeping.asked();
+        let due =
+            swept.is_none_or(|at| priory_runtime::clock::since(at) >= every) || sweeping.asked();
         if due && sweeping.start(&db, factory, &home)? {
-            swept = Some(Instant::now());
+            swept = Some(priory_runtime::clock::instant());
             if let Some(limits) = &mut limits {
                 limits.check(&slice, &share, &home);
             }
@@ -1050,9 +1056,11 @@ struct Counting {
 
 impl Counting {
     fn get(&mut self, home: &Path) -> Option<&embed::Counter> {
-        let due = self.tried.is_none_or(|at| at.elapsed() >= COUNTER_RETRY);
+        let due = self
+            .tried
+            .is_none_or(|at| priory_runtime::clock::since(at) >= COUNTER_RETRY);
         if let (None, Some(name), true) = (&self.counter, &self.embedder, due) {
-            self.tried = Some(Instant::now());
+            self.tried = Some(priory_runtime::clock::instant());
             self.counter = embed::counter(name, home).ok().flatten();
         }
         self.counter.as_ref()

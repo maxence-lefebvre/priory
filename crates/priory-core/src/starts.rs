@@ -66,7 +66,7 @@ impl<'f> Checks<'f> {
         factory: &'f Factory,
         runner: Option<&'f str>,
     ) -> rusqlite::Result<Self> {
-        let now = priory_intake::intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+        let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
         let plan = crate::abbots::caps::Plan::of(factory);
         Ok(Checks {
             factory,

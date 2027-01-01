@@ -204,10 +204,10 @@ pub fn expect_revision(db: &Connection, expected: Option<i64>) -> Result<(), Str
 
 /// The revision once it differs from `since`, or the same one after `timeout`.
 pub fn wait(db: &Connection, since: i64, timeout: Duration) -> rusqlite::Result<i64> {
-    let deadline = std::time::Instant::now() + timeout;
+    let deadline = priory_runtime::clock::stopwatch() + timeout;
     loop {
         let revision = revision(db)?;
-        if revision != since || std::time::Instant::now() >= deadline {
+        if revision != since || priory_runtime::clock::stopwatch() >= deadline {
             return Ok(revision);
         }
         std::thread::sleep(Duration::from_millis(100));

@@ -1,7 +1,6 @@
 use crate::runners::tests::{COMMENTED, PULL_REQUEST, Pair, Published, TASK_REQUESTED, feedback};
 use crate::runners::{flush, tick, waits};
 use herdr_bus::Message;
-use jiff::Timestamp;
 use serde_json::{Value, json};
 
 /// Runner `b`'s filter keeps `project=oss` tasks off it; `a` takes them.
@@ -80,7 +79,7 @@ fn tick_runner(pair: &mut Pair, index: usize) -> Vec<Message> {
         &mut pair.dbs[index],
         me,
         &pair.factories[index],
-        Timestamp::now(),
+        priory_runtime::clock::wall(),
         &mut None,
     )
     .unwrap();

@@ -22,7 +22,7 @@ struct Noted {
 pub(crate) fn note(home: &Path, name: &str, what: String, refused: bool) {
     eprintln!("priory daemon: {what}");
     let file = home.join(name);
-    let at = jiff::Timestamp::now();
+    let at = priory_runtime::clock::wall();
     let json = serde_json::to_vec(&Noted { at, what, refused }).expect("serializes");
     if let Err(error) = std::fs::write(&file, json) {
         eprintln!("priory daemon: recording {}: {error}", file.display());
@@ -140,7 +140,7 @@ pub(crate) fn banner(home: &Path, name: &str) -> Option<String> {
         return Some(noted.what);
     }
     let day = jiff::SignedDuration::from_hours(24);
-    (noted.at + day > jiff::Timestamp::now()).then(|| {
+    (noted.at + day > priory_runtime::clock::wall()).then(|| {
         let at = noted.at.round(jiff::Unit::Second).unwrap_or(noted.at);
         format!("{} at {at}", noted.what)
     })

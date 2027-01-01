@@ -55,7 +55,7 @@ pub struct Asking(());
 /// Starts an `Asking`.
 pub fn asking() -> Asking {
     ASKING.set(Some(None));
-    TICK.set(Some(std::time::SystemTime::now()));
+    TICK.set(Some(crate::clock::system()));
     Asking(())
 }
 
@@ -63,7 +63,7 @@ impl Drop for Asking {
     fn drop(&mut self) {
         let unanswered = unanswered();
         SILENT.with(|silent| match unanswered {
-            true => silent.set(Some(silent.get().unwrap_or_else(Instant::now))),
+            true => silent.set(Some(silent.get().unwrap_or_else(crate::clock::instant))),
             false => silent.set(None),
         });
         if !unanswered {
@@ -104,7 +104,7 @@ pub fn silent_briefly() -> bool {
         && SILENT.with(|silent| {
             silent
                 .get()
-                .is_none_or(|since| since.elapsed() < silence_limit())
+                .is_none_or(|since| crate::clock::since(since) < silence_limit())
         })
 }
 
@@ -366,7 +366,7 @@ impl Hung {
 /// Why the loop does not capture `pane` now: a capture of it got no answer less than
 /// `HUNG_RETRY` ago.
 pub(super) fn left_unread(pane: &str) -> Option<String> {
-    HUNG.with_borrow(|hung| hung.skips(pane, Instant::now(), HUNG_RETRY))
+    HUNG.with_borrow(|hung| hung.skips(pane, crate::clock::instant(), HUNG_RETRY))
         .then(|| {
             format!(
                 "a capture of {pane} got no answer less than {}s ago",
@@ -378,7 +378,7 @@ pub(super) fn left_unread(pane: &str) -> Option<String> {
 /// Records that a capture of `pane` got no answer, so the tick asks tmux nothing more and later
 /// ticks leave the pane unread for `HUNG_RETRY`.
 pub(super) fn read_hung(pane: &str, error: &str) {
-    HUNG.with_borrow_mut(|hung| hung.hung(pane, Instant::now(), HUNG_RETRY));
+    HUNG.with_borrow_mut(|hung| hung.hung(pane, crate::clock::instant(), HUNG_RETRY));
     no_answer(error, false);
 }
 
@@ -455,9 +455,9 @@ pub struct Snapshot {
 /// after up to `history` rows of its scrollback, read by that pane's id, or none once it is gone or
 /// when tmux takes longer than `deadline`.
 pub fn snapshot(name: &str, session: &str, history: usize, deadline: Duration) -> Option<Snapshot> {
-    let end = std::time::Instant::now() + deadline;
+    let end = crate::clock::stopwatch() + deadline;
     let within = |command: &mut Command| {
-        let left = end.saturating_duration_since(std::time::Instant::now());
+        let left = end.saturating_duration_since(crate::clock::stopwatch());
         let output = fed_within(command, None, left).ok()??;
         output
             .status
@@ -625,7 +625,7 @@ fn kill_retry() -> Duration {
 /// How long the daemon still leaves the tmux session `name` alive, as a kill of it got no answer
 /// less than `kill_retry` ago.
 pub fn kill_left(name: &str) -> Option<Duration> {
-    HUNG_KILLS.with_borrow(|hung| hung.left(name, Instant::now(), kill_retry()))
+    HUNG_KILLS.with_borrow(|hung| hung.left(name, crate::clock::instant(), kill_retry()))
 }
 
 /// Forgets a kill of `name` that got no answer, as tmux just made a new session of that name: the
@@ -637,7 +637,7 @@ pub(super) fn made(name: &str) {
 /// Records that a kill of `name` got no answer, so the tick asks tmux nothing more and later ticks
 /// leave that session alone for `kill_retry`.
 fn kill_hung(name: &str, error: &str) {
-    HUNG_KILLS.with_borrow_mut(|hung| hung.hung(name, Instant::now(), kill_retry()));
+    HUNG_KILLS.with_borrow_mut(|hung| hung.hung(name, crate::clock::instant(), kill_retry()));
     no_answer(error, false);
 }
 
@@ -786,7 +786,7 @@ mod tests {
 
     #[test]
     fn a_session_whose_kill_hung_is_left_alone_for_the_rest_of_the_retry() {
-        let at = Instant::now();
+        let at = crate::clock::stopwatch();
         let retry = Duration::from_secs(60);
         let mut hung = Hung::default();
         assert_eq!(hung.left("priory-1", at, retry), None);
@@ -803,7 +803,7 @@ mod tests {
 
     #[test]
     fn a_pane_whose_capture_hung_is_left_unread_until_the_retry() {
-        let at = Instant::now();
+        let at = crate::clock::stopwatch();
         let mut hung = Hung::default();
         assert!(!hung.skips("%1", at, HUNG_RETRY));
         hung.hung("%1", at, HUNG_RETRY);

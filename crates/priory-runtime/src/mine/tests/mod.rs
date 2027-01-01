@@ -78,7 +78,7 @@ fn miner(repo: &Repo) -> Miner {
         work: repo.dir.join("state/work"),
         target: repo.dir.join("state/target"),
         state: repo.dir.join("state"),
-        began: Instant::now(),
+        began: crate::clock::stopwatch(),
         limit: Duration::from_secs(240),
         tries: 3,
         runs: 1,
@@ -362,10 +362,13 @@ fn a_stopped_miner_kills_cargo_and_the_tests_it_runs() {
     );
     let miner = miner(&repo);
     let stop = miner.stop.clone();
-    let mining = std::thread::spawn(move || miner.mine(&commit));
-    let deadline = Instant::now() + Duration::from_secs(180);
+    let mining = crate::clock::spawn(move || miner.mine(&commit));
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(180);
     while !pid.exists() {
-        assert!(Instant::now() < deadline, "the slow test never started");
+        assert!(
+            crate::clock::stopwatch() < deadline,
+            "the slow test never started"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
     std::thread::sleep(Duration::from_millis(200));
@@ -373,8 +376,8 @@ fn a_stopped_miner_kills_cargo_and_the_tests_it_runs() {
 
     stop.store(true, Ordering::SeqCst);
 
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while alive(&pid) && Instant::now() < deadline {
+    let deadline = crate::clock::stopwatch() + Duration::from_secs(20);
+    while alive(&pid) && crate::clock::stopwatch() < deadline {
         std::thread::sleep(Duration::from_millis(100));
     }
     if alive(&pid) {

@@ -88,7 +88,7 @@ pub fn measure(home: &Path) {
         return;
     }
     let home = home.to_path_buf();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let mut trash = trash(&home);
         let sizes: Vec<(String, u64)> = recorded(&home)
             .into_keys()

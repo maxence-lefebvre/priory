@@ -10,7 +10,6 @@
 //! ```
 
 mod claims_trace;
-mod clock;
 mod driver;
 mod found;
 mod github;
@@ -21,6 +20,7 @@ mod rules;
 mod steps;
 mod timeouts;
 
+use crate::clock;
 use driver::Shuffle;
 use proptest::prelude::*;
 use std::collections::BTreeMap;

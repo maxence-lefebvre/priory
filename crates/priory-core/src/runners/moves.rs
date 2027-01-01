@@ -29,7 +29,7 @@ const ANSWERED: &str = "answered";
 const TAKEN: &str = "want taken";
 
 fn now() -> Timestamp {
-    intake::now().unwrap_or_else(|_| Timestamp::now())
+    intake::now().unwrap_or_else(|_| priory_runtime::clock::wall())
 }
 
 /// The whole minutes of `seconds`, at least one.

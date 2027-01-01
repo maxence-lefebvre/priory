@@ -11,12 +11,11 @@
 //! more. `PRIORY_NOW` sets the time it reads at, as the speed benchmark's seed needs.
 
 use super::*;
-use jiff::Timestamp;
 use rusqlite::OpenFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 thread_local! {
     /// Each statement's SQL, with how often it ran and its time in all.
@@ -53,7 +52,7 @@ fn cpu() -> Duration {
 fn timed(db: &Connection, name: &str, read: impl Fn(&Connection)) {
     let (mut best, mut best_cpu) = (Duration::MAX, Duration::MAX);
     for _ in 0..5 {
-        let (started, on_cpu) = (Instant::now(), cpu());
+        let (started, on_cpu) = (priory_runtime::clock::stopwatch(), cpu());
         read(db);
         best = best.min(started.elapsed());
         best_cpu = best_cpu.min(cpu() - on_cpu);
@@ -82,7 +81,7 @@ fn desk_costs() {
     let path = std::env::var("DESK_DB").expect("DESK_DB names the state file");
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let home = std::path::PathBuf::from(std::env::var("DESK_HOME").expect("DESK_HOME is set"));
-    let now = priory_intake::intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = priory_intake::intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     for (number, branch) in DESK.split("UNION ALL").enumerate() {
         let head: String = branch
             .split_whitespace()
@@ -93,7 +92,7 @@ fn desk_costs() {
         let mut best = Duration::MAX;
         let mut rows = 0i64;
         for _ in 0..3 {
-            let started = Instant::now();
+            let started = priory_runtime::clock::stopwatch();
             // The queue's branch reads a CTE of `desk_items`, so alone it counts -1.
             rows = db.query_row(&count, [], |row| row.get(0)).unwrap_or(-1);
             best = best.min(started.elapsed());

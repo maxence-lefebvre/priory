@@ -124,7 +124,7 @@ fn diff(git_dir: &Path, head: &str) -> Command {
 }
 
 fn read(command: &mut Command, cap: usize) -> Result<Option<Vec<u8>>, DiffFailed> {
-    capped(command, Instant::now() + DIFF_TIME, cap).map_err(failed)
+    capped(command, crate::clock::stopwatch() + DIFF_TIME, cap).map_err(failed)
 }
 
 /// The full sha of the commit `name` names in `git_dir`, or `None` when it names none.
@@ -154,7 +154,7 @@ pub fn ref_targets(
                 "--end-of-options",
             ])
             .args(refs),
-        Instant::now() + time,
+        crate::clock::stopwatch() + time,
         1 << 20,
     )
     .map_err(failed)?
@@ -179,7 +179,7 @@ pub fn merge_base(git_dir: &Path, base: &str, head: &str) -> Result<Option<Strin
         reading(git_dir, None)
             .args(["merge-base", "--end-of-options"])
             .args([base, head]),
-        Instant::now() + DIFF_TIME,
+        crate::clock::stopwatch() + DIFF_TIME,
         256,
     );
     match found {
@@ -365,7 +365,10 @@ pub fn drop_partial_packs(mirror: &Path) {
 }
 
 fn until(command: &mut Command, deadline: Instant) -> Result<String, String> {
-    within(command, deadline.saturating_duration_since(Instant::now()))
+    within(
+        command,
+        deadline.saturating_duration_since(crate::clock::stopwatch()),
+    )
 }
 
 /// What GitHub's `url` names: the commit each ref of `refs` points to, none for a ref it lacks,
@@ -422,7 +425,7 @@ pub fn pin_commits(
         return fed_raw_within(
             &mut command,
             Some(updates.into_bytes()),
-            deadline.saturating_duration_since(Instant::now()),
+            deadline.saturating_duration_since(crate::clock::stopwatch()),
         )
         .map(drop);
     }
@@ -460,7 +463,7 @@ pub fn tidy_mirror(
         fed_raw_within(
             &mut command,
             Some(dropped.into_bytes()),
-            deadline.saturating_duration_since(Instant::now()),
+            deadline.saturating_duration_since(crate::clock::stopwatch()),
         )?;
     }
     until(fetching(mirror).args(["gc", "--auto", "--quiet"]), deadline).map(drop)

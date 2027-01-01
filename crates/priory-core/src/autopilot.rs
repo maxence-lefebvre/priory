@@ -131,7 +131,12 @@ fn changed(
     message: &Message,
     queued: bool,
 ) -> rusqlite::Result<()> {
-    apply(tx, &message.id.to_string(), setting, Timestamp::now())?;
+    apply(
+        tx,
+        &message.id.to_string(),
+        setting,
+        priory_runtime::clock::wall(),
+    )?;
     if setting.is_none() {
         offed(tx, message.time)?;
     }
@@ -166,7 +171,7 @@ fn offed(tx: &Transaction, time: Timestamp) -> rusqlite::Result<()> {
     tx.execute(
         "UPDATE autopilot_times SET off = ?1",
         [time
-            .min(Timestamp::now())
+            .min(priory_runtime::clock::wall())
             .max(last.unwrap_or(Timestamp::MIN))
             .to_string()],
     )?;
@@ -381,7 +386,7 @@ pub(crate) fn handle(
     if message.kind != AUTOPILOT_SET {
         return Ok(None);
     }
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let id = message.id.to_string();
     let unread: Option<String> =
         tx.query_row("SELECT unread FROM autopilot_state", [], |row| row.get(0))?;
@@ -1289,7 +1294,7 @@ mod tests {
     fn an_on_made_before_an_off_and_set_after_it_is_refused_and_changes_nothing() {
         let mut db = crate::state::open_at(Path::new(":memory:")).unwrap();
         let setting = Setting {
-            until: Timestamp::now() + SignedDuration::from_hours(1),
+            until: priory_runtime::clock::wall() + SignedDuration::from_hours(1),
             level: Confidence::High,
             lanes: Vec::new(),
         };

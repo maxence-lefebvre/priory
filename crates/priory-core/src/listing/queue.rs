@@ -255,7 +255,7 @@ mod tests {
                 None,
                 &BTreeMap::new(),
                 None,
-                Timestamp::now(),
+                priory_runtime::clock::wall(),
             )
             .unwrap()["running"][0]
                 .clone()
@@ -272,7 +272,7 @@ mod tests {
     /// runs, and post its live run 4; `desk` was last alive `alive` seconds ago.
     fn viewing_a_desk_run(alive: i64) -> Connection {
         let db = state::memory();
-        let now = Timestamp::now().as_second();
+        let now = priory_runtime::clock::wall().as_second();
         db.execute_batch(&format!(
             "INSERT INTO runner (id, name) VALUES (1, 'viewer');
              INSERT INTO view_only (id) VALUES (1);
@@ -302,7 +302,7 @@ mod tests {
             None,
             &BTreeMap::new(),
             Some(&runners),
-            Timestamp::now(),
+            priory_runtime::clock::wall(),
         )
         .unwrap()
     }

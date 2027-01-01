@@ -99,7 +99,7 @@ pub(crate) fn close(db: &Connection, gate: i64, state: &str) -> rusqlite::Result
         "actor": null,
         "github_id": null,
         "reread": true,
-        "time": jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        "time": priory_runtime::clock::wall().strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "baseline": false,
         "triggers": [],
     });

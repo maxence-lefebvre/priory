@@ -240,7 +240,14 @@ mod tests {
     /// `runners` say, on a fresh start.
     fn posted(db: &mut Connection, me: &str, runners: &[&str]) -> Vec<String> {
         let mut posted = crate::watches::Posted::default();
-        crate::watches::post(db, me, &names(runners), jiff::Timestamp::now(), &mut posted).unwrap();
+        crate::watches::post(
+            db,
+            me,
+            &names(runners),
+            priory_runtime::clock::wall(),
+            &mut posted,
+        )
+        .unwrap();
         let message: String = db
             .query_row(
                 "SELECT message FROM sends ORDER BY id DESC LIMIT 1",

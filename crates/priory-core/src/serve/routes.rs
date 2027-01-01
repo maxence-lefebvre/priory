@@ -595,7 +595,7 @@ fn read_by(
     report: serde_json::Value,
 ) -> rusqlite::Result<serde_json::Value> {
     let takes = |id: &str| served.messages.get(id).map(Option::is_some);
-    let now = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let abbot = |id: &str| served.abbots.state(db, id, now);
     sections::readers::attach(db, report, &takes, &abbot)
 }

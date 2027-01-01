@@ -12,7 +12,7 @@ macro_rules! pass {
             Ok(value) => value,
             Err(error) => {
                 let error: Error = error.into();
-                if !$locked.met(&error, Instant::now()) {
+                if !$locked.met(&error, priory_runtime::clock::instant()) {
                     return Err(error);
                 }
                 $locked.end_pass();
@@ -25,7 +25,7 @@ macro_rules! pass {
             Ok(value) => value,
             Err(error) => {
                 let error: Error = error.into();
-                if !$locked.met(&error, Instant::now()) {
+                if !$locked.met(&error, priory_runtime::clock::instant()) {
                     return Err(error);
                 }
                 $locked.end_pass();
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn a_lock_ends_the_pass_until_it_lasts_two_minutes_and_any_other_error_ends_the_daemon() {
         let mut locked = Locked::new(Path::new("/nonexistent"));
-        let start = Instant::now();
+        let start = priory_runtime::clock::stopwatch();
         let at = |seconds: u64| start + Duration::from_secs(seconds);
 
         let retried = [0, 5, 60, 119].map(|seconds| locked.met(&busy(), at(seconds)));

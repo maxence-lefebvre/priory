@@ -257,7 +257,7 @@ pub(crate) fn tick(
             )),
             _ => match ended(&task_state, worktree.as_deref()) {
                 Some(why) => Some(format!("task {} {why}", live.task)),
-                None => idle(live.proxy.last(), Instant::now()),
+                None => idle(live.proxy.last(), priory_runtime::clock::stopwatch()),
             },
         };
         if let Some(why) = why {
@@ -438,7 +438,7 @@ fn start(factory: &Factory, home: &Path, scope: &[String], wanted: Wanted) -> Re
         files: [own_home, log],
         port,
         answered: false,
-        started: Instant::now(),
+        started: priory_runtime::clock::stopwatch(),
     })
 }
 
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn a_preview_lives_until_15_minutes_pass_without_a_request() {
-        let last = Instant::now();
+        let last = priory_runtime::clock::stopwatch();
         assert_eq!(idle(last, last + IDLE - Duration::from_secs(1)), None);
         assert!(idle(last, last + IDLE).is_some());
     }

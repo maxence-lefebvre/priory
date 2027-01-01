@@ -14,12 +14,12 @@ use priory_intake::intake::{
 use priory_intake::log::{Log, unreachable};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use uuid::Uuid;
 
 /// A message of `kind` whose id derives from `name`, so a runner that sends it again adds nothing.
 pub(crate) fn stamped(kind: &str, data: serde_json::Value, name: &str) -> Message {
-    let time = intake::now().unwrap_or_else(|_| Timestamp::now());
+    let time = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     Message::new(kind, data)
         .id(Uuid::new_v5(&IDS, name.as_bytes()))
         .time(time)
@@ -206,7 +206,7 @@ pub(crate) fn tick(
     post(&tx, me, now)?;
     // A picture's parts come last, a few at a time, so the messages above never wait behind them.
     // The wall clock, not `now`: a pinned `PRIORY_NOW` would hold every send to its first second.
-    super::pictures::pace(&tx, me, Timestamp::now())?;
+    super::pictures::pace(&tx, me, priory_runtime::clock::wall())?;
     tx.commit()?;
     *said = Some(minute);
     Ok(())
@@ -278,7 +278,7 @@ pub(crate) fn cleared(db: &mut Connection, me: &str, task: i64) -> rusqlite::Res
     crate::state::set_reason(&tx, task, CLAIMING)?;
     if published.as_deref() != Some("kept") {
         let held = json!({ "key": key, "runner": me, "hold": "kept", "generation": generation });
-        let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+        let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
         send(&tx, &Message::new(HELD, held).subject(&key).time(now))?;
         tx.execute(
             "UPDATE claims SET published = 'kept', published_generation = ?2 WHERE key = ?1",
@@ -356,7 +356,7 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         .into_iter()
         .map(|(id, text)| Ok((id, serde_json::from_str::<Message>(&text)?, text.len())))
         .collect::<Result<Vec<_>, Error>>()?;
-    let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let newest = |kind: &str| {
         queued
             .iter()
@@ -391,7 +391,7 @@ pub(crate) fn flush(db: &Connection, log: &dyn Log) -> Result<(), Error> {
         })
         .partition(|(_, message, _)| message.kind == intake::PICTURE_SENT);
     let queued: Vec<_> = queued.into_iter().chain(parts).collect();
-    let started = Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     let mut rest = queued.as_slice();
     while !rest.is_empty() {
         // At least one batch a pass, so a slow log still moves the queue.

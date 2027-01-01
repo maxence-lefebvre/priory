@@ -27,7 +27,7 @@ fn noting() -> MutexGuard<'static, ()> {
 /// Records `what` for the desk before it logs it, so a reader of the log line finds the desk updated.
 fn note(home: &Path, what: String) {
     let file = home.join("tick.json");
-    let at = jiff::Timestamp::now();
+    let at = priory_runtime::clock::wall();
     let json = serde_json::to_vec(&Noted {
         at,
         what: what.clone(),
@@ -45,7 +45,7 @@ fn note(home: &Path, what: String) {
 /// is reported once while it runs.
 pub(crate) fn watch(home: &Path) {
     let home = home.to_path_buf();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let mut told: Option<Instant> = None;
         loop {
             std::thread::sleep(Duration::from_secs(1));
@@ -75,7 +75,7 @@ pub(crate) fn ended(home: &Path) {
 pub(crate) fn banner(home: &Path) -> Option<String> {
     let noted: Noted = serde_json::from_slice(&std::fs::read(home.join("tick.json")).ok()?).ok()?;
     let day = jiff::SignedDuration::from_hours(24);
-    (noted.at + day > jiff::Timestamp::now()).then(|| {
+    (noted.at + day > priory_runtime::clock::wall()).then(|| {
         let at = noted.at.round(jiff::Unit::Second).unwrap_or(noted.at);
         format!("{} at {at}", noted.what)
     })
@@ -101,7 +101,7 @@ mod tests {
             "{shown}"
         );
 
-        let old = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(25);
+        let old = priory_runtime::clock::wall() - jiff::SignedDuration::from_hours(25);
         let json = format!(r#"{{"at":"{old}","what":"old"}}"#);
         std::fs::write(home.join("tick.json"), json).unwrap();
         assert_eq!(banner(&home), None);

@@ -100,7 +100,7 @@ pub(crate) fn queue(
     {
         data["covers"] = json!(covers);
     }
-    let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let time = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let kind = if entry { JOURNAL_APPENDED } else { JOURNAL_PUT };
     let message = Message::new(kind, data).subject(journal.clone()).time(time);
     let id = message.id.to_string();
@@ -141,7 +141,7 @@ pub(crate) fn count(tx: &Transaction, caller: &Caller, entry: &str) -> rusqlite:
     let data = json!({
         "trigger": caller.trigger, "journal": caller.journal, "task": caller.key, "entry": entry,
     });
-    let time = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let time = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let message = Message::new(JOURNAL_COUNTED, data)
         .subject(caller.journal.clone())
         .time(time);

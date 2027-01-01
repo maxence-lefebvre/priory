@@ -410,7 +410,7 @@ fn a_clock_ahead_counts_as_now_and_cannot_freeze_the_line() {
         )
         .unwrap();
     assert!(
-        looked.parse::<jiff::Timestamp>().unwrap() <= jiff::Timestamp::now(),
+        looked.parse::<jiff::Timestamp>().unwrap() <= priory_runtime::clock::wall(),
         "{looked}"
     );
 }

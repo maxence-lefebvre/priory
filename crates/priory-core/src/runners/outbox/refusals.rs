@@ -1,7 +1,6 @@
 use crate::runners::tests::{Pair, Published};
 use crate::runners::{flush, tick};
 use herdr_bus::Message;
-use jiff::Timestamp;
 use priory_intake::intake::TASK_HELD as HELD;
 use serde_json::{Value, json};
 
@@ -52,7 +51,7 @@ fn pass(pair: &mut Pair, said: &mut Option<i64>) -> Vec<Value> {
         &mut pair.dbs[1],
         "b",
         &pair.factories[1],
-        Timestamp::now(),
+        priory_runtime::clock::wall(),
         said,
     )
     .unwrap();

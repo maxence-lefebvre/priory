@@ -82,9 +82,9 @@ pub(super) fn read_states(
     }
     let stale = if reads
         .swept
-        .is_none_or(|at| at.elapsed() >= crate::rereads::EVERY)
+        .is_none_or(|at| priory_runtime::clock::since(at) >= crate::rereads::EVERY)
     {
-        reads.swept = Some(Instant::now());
+        reads.swept = Some(priory_runtime::clock::instant());
         let read = readable.iter().filter_map(|(reader, id, kind, _, age)| {
             let pull = ["pull_request", "checks", "review"].contains(&kind.as_str());
             let read_at = *reads.read_at.get(id)?;
@@ -102,22 +102,26 @@ pub(super) fn read_states(
     for (reader, id, kind, resource, age) in readable {
         let due = match reads.started.get(&(reader, id)) {
             None => reader != Reader::Gate || stale.contains(&id),
-            Some(at) if reader == Reader::Hold => at.elapsed() >= HOLD_READ_EVERY,
+            Some(at) if reader == Reader::Hold => {
+                priory_runtime::clock::since(*at) >= HOLD_READ_EVERY
+            }
             Some(at) => {
-                (reads.failed.contains(&id) && at.elapsed() >= WAIT_READ_AGAIN)
+                (reads.failed.contains(&id) && priory_runtime::clock::since(*at) >= WAIT_READ_AGAIN)
                     || stale.contains(&id)
             }
         };
         if !due {
             continue;
         }
-        reads.started.insert((reader, id), Instant::now());
+        reads
+            .started
+            .insert((reader, id), priory_runtime::clock::instant());
         reads.running.insert((reader, id));
         if reader != Reader::Hold {
             reads.failed.remove(&id);
             reads.read_at.insert(id, age);
         }
-        reads.done.push(std::thread::spawn(move || {
+        reads.done.push(priory_runtime::clock::spawn(move || {
             (reader, id, current_state(&kind, &resource))
         }));
     }
@@ -167,7 +171,7 @@ pub(super) fn read_heads(
             continue;
         }
         let runs = crate::head_reads::lists_runs(db, &read.0, &read.1)?;
-        reads.heads.push(std::thread::spawn(move || {
+        reads.heads.push(priory_runtime::clock::spawn(move || {
             let head = pull_request_head(&read.0, runs.then_some(&read.1));
             (read, head)
         }));
@@ -393,7 +397,8 @@ fn take_line(
         )),
         Ok(Input::Usage(line)) => {
             let home = runtime::home();
-            let kept = crate::plan_usage::readings::sent(db, &home, &line, jiff::Timestamp::now())?;
+            let kept =
+                crate::plan_usage::readings::sent(db, &home, &line, priory_runtime::clock::wall())?;
             Ok((replied(kept.map(|()| String::new())), None))
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),

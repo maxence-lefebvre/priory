@@ -231,7 +231,7 @@ mod tests {
     use crate::push::sending::Sending;
     use crate::push::subscriptions::{Kind, targets};
     use crate::push::testing::{Service, listed, queued, read, settle, setup};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// An open stall that began 6 minutes ago, for task 1.
     fn stall_6_minutes_old(db: &Connection) {
@@ -254,13 +254,31 @@ mod tests {
         stall_6_minutes_old(&db);
         let service = Service::new(&["201", "201"]);
         let mut sending = Sending::default();
-        settle(&db, &home, &mut sending, Instant::now(), &service);
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            priory_runtime::clock::stopwatch(),
+            &service,
+        );
         assert_eq!((*service.posts.borrow(), queued(&db)), (0, vec![]));
 
-        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
-        settle(&db, &home, &mut sending, Instant::now(), &service);
-        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
-        settle(&db, &home, &mut sending, Instant::now(), &service);
+        crate::stall::alarm(&db, priory_runtime::clock::wall()).unwrap();
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            priory_runtime::clock::stopwatch(),
+            &service,
+        );
+        crate::stall::alarm(&db, priory_runtime::clock::wall()).unwrap();
+        settle(
+            &db,
+            &home,
+            &mut sending,
+            priory_runtime::clock::stopwatch(),
+            &service,
+        );
         assert_eq!((*service.posts.borrow(), queued(&db)), (1, vec![]));
         priory_runtime::runtime::remove_sealed(&home);
     }
@@ -274,7 +292,7 @@ mod tests {
             None,
             "the row queued at its start"
         );
-        crate::stall::alarm(&db, jiff::Timestamp::now()).unwrap();
+        crate::stall::alarm(&db, priory_runtime::clock::wall()).unwrap();
         let notice: serde_json::Value = read(&db, 2);
         assert_eq!(
             (&notice["title"], &notice["url"]),
@@ -459,7 +477,7 @@ mod tests {
             read(&db, 1)["title"],
             "Mutation cleanup, 25 Dec 02:00 blocked"
         );
-        let now = jiff::Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let alarm = crate::listing::alarm(&db, "blocked", &serde_json::json!(1), now).unwrap();
         assert_eq!(
             alarm,

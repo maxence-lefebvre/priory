@@ -130,7 +130,7 @@ fn a_call_through_a_restart_has_its_whole_wait_after_a_late_connect() {
     fs::write(stopping_path(&path), "").unwrap();
     let daemon = {
         let path = path.clone();
-        std::thread::spawn(move || {
+        crate::clock::spawn(move || {
             std::thread::sleep(Duration::from_millis(1500));
             // Bound beside, then renamed over, as `listen` does, so every connect finds the file.
             let bound = path.with_extension("new");
@@ -156,7 +156,7 @@ fn a_call_through_a_restart_has_its_whole_wait_after_a_late_connect() {
 #[test]
 fn a_call_without_a_retry_fails_at_once_on_a_refusing_socket() {
     let path = refusing("refused");
-    let started = Instant::now();
+    let started = crate::clock::stopwatch();
 
     let reply = call_at(
         &path,

@@ -276,7 +276,7 @@ pub(crate) fn tick(
         let Some(request) = crate::runners::stored(db, &id)? else {
             continue;
         };
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let prepared = prepare(db, factory, &request, deciding.calls.len())?;
         let (decision, question, calibrated) = match prepared {
             Ok(prepared) => prepared,
@@ -301,7 +301,7 @@ pub(crate) fn tick(
             .iter()
             .map(|band| band.to_string())
             .collect();
-        let done = std::thread::spawn(move || {
+        let done = priory_runtime::clock::spawn(move || {
             let stdout = super::run(command, Some(&key_env), &question, timeout)?;
             let bands: Vec<&str> = bands.iter().map(String::as_str).collect();
             answers(&stdout, &bands)

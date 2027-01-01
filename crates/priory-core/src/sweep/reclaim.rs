@@ -58,7 +58,7 @@ impl Delete {
         Delete {
             output,
             thread,
-            started: Instant::now(),
+            started: priory_runtime::clock::stopwatch(),
             overdue: false,
         }
     }
@@ -167,7 +167,11 @@ impl Reclaim {
             return Ok(());
         }
         // Only this thread starts runs, so none starts between these checks and the move.
-        let name = format!("{}-{}", output.task, jiff::Timestamp::now().as_nanosecond());
+        let name = format!(
+            "{}-{}",
+            output.task,
+            priory_runtime::clock::wall().as_nanosecond()
+        );
         let aside = match reclaim_folder(home) {
             Ok(folder) => folder.join(name),
             Err(reason) => {
@@ -230,7 +234,7 @@ pub(super) fn delete(
     from: Option<PathBuf>,
 ) -> JoinHandle<Vec<(PathBuf, String)>> {
     let home = home.to_path_buf();
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let mut stuck = Vec::new();
         for path in paths {
             let deleted = reclaim_folder(&home).and_then(|_| {
@@ -329,7 +333,7 @@ mod tests {
         // The first delete runs until `go`, whatever its folder's size.
         let first = home.reclaim.delete.take().expect("a delete runs");
         let (go, wait) = std::sync::mpsc::channel::<()>();
-        let thread = std::thread::spawn(move || {
+        let thread = priory_runtime::clock::spawn(move || {
             wait.recv().unwrap();
             first.thread.join().unwrap()
         });

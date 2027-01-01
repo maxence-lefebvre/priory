@@ -152,7 +152,7 @@ pub fn serve(factory: &Factory, listen: SocketAddr) -> Result<(), String> {
         calls: Mutex::new(Window::default()),
         handed: Mutex::new(Window::default()),
         refusals: Mutex::new(Window::default()),
-        synced: Mutex::new(Instant::now()),
+        synced: Mutex::new(priory_runtime::clock::stopwatch()),
         waiting: Mutex::new(HashMap::new()),
     });
     gate.sync(&*log, &db)?;
@@ -317,7 +317,7 @@ impl Window {
     /// Counts one for `key`, and returns its count this minute.
     fn count(&mut self, key: &str) -> u32 {
         if self.start.is_none_or(|start| start.elapsed() >= MINUTE) {
-            self.start = Some(Instant::now());
+            self.start = Some(priory_runtime::clock::stopwatch());
             self.counts.clear();
         }
         let count = self.counts.entry(key.to_owned()).or_default();
@@ -392,7 +392,7 @@ impl Gate {
     /// so a log that never empties while calls flow does not make it stale.
     fn sync(&self, log: &dyn Log, db: &Connection) -> Result<(), String> {
         loop {
-            let began = Instant::now();
+            let began = priory_runtime::clock::stopwatch();
             let newest = log
                 .messages(OUTPUT, None, 1)
                 .map_err(|error| error.to_string())?
@@ -661,7 +661,7 @@ impl Gate {
     /// The reply to `call` once the log holds it, or none within `REPLY`.
     #[allow(clippy::type_complexity)]
     fn reply(&self, db: &Connection, call: &str) -> Result<Option<Result<String, String>>, String> {
-        let deadline = Instant::now() + REPLY;
+        let deadline = priory_runtime::clock::stopwatch() + REPLY;
         loop {
             let found = db
                 .query_row(
@@ -674,7 +674,7 @@ impl Gate {
             if let Some((text, error)) = found {
                 return Ok(Some(if error { Err(text) } else { Ok(text) }));
             }
-            if Instant::now() >= deadline {
+            if priory_runtime::clock::stopwatch() >= deadline {
                 return Ok(None);
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -1078,7 +1078,7 @@ mod tests {
             calls: Mutex::new(Window::default()),
             handed: Mutex::new(Window::default()),
             refusals: Mutex::new(Window::default()),
-            synced: Mutex::new(Instant::now()),
+            synced: Mutex::new(priory_runtime::clock::stopwatch()),
             waiting: Mutex::new(HashMap::new()),
         }
     }
@@ -1175,7 +1175,7 @@ mod tests {
             let log: Box<dyn Log> = Box::new(Down);
             Ok((Connection::open_in_memory().unwrap(), log))
         });
-        let request = Request::get(PATH, Instant::now());
+        let request = Request::get(PATH, priory_runtime::clock::stopwatch());
         let refused = worker(&request);
         assert_eq!(refused.status, 503);
         let body = String::from_utf8_lossy(&refused.body).into_owned();
@@ -1226,7 +1226,7 @@ mod tests {
             Ok(vec![Stored {
                 seq: Seq(head),
                 output: OUTPUT.to_owned(),
-                published: herdr_bus::Timestamp::now(),
+                published: priory_runtime::clock::wall(),
                 message: Message::new(CALLED, json!({})),
                 request: None,
             }])
@@ -1237,7 +1237,7 @@ mod tests {
                 return Ok(Vec::new());
             }
             let db = Connection::open_in_memory().unwrap();
-            let request = Request::get(PATH, Instant::now());
+            let request = Request::get(PATH, priory_runtime::clock::stopwatch());
             let status = self.gate.handle(&db, self, &request).status;
             self.answered.lock().unwrap().push(status);
             *self.head.lock().unwrap() = seq + 1;
@@ -1260,7 +1260,8 @@ mod tests {
     fn a_gateway_that_reads_a_log_that_never_empties_to_its_newest_message_is_not_stale() {
         let db = open(Path::new(":memory:")).unwrap();
         let gate = gate();
-        *gate.synced.lock().unwrap() = Instant::now() - STALE - Duration::from_secs(1);
+        *gate.synced.lock().unwrap() =
+            priory_runtime::clock::stopwatch() - STALE - Duration::from_secs(1);
         let log = Busy {
             gate: &gate,
             head: Mutex::new(1),
@@ -1276,11 +1277,12 @@ mod tests {
     fn a_gateway_that_cannot_read_the_log_for_over_10s_answers_503() {
         let db = Connection::open_in_memory().unwrap();
         let gate = gate();
-        let request = Request::get(PATH, Instant::now());
+        let request = Request::get(PATH, priory_runtime::clock::stopwatch());
         assert!(gate.sync(&Down, &db).is_err());
         assert_eq!(gate.handle(&db, &Down, &request).status, 405);
 
-        *gate.synced.lock().unwrap() = Instant::now() - STALE - Duration::from_secs(1);
+        *gate.synced.lock().unwrap() =
+            priory_runtime::clock::stopwatch() - STALE - Duration::from_secs(1);
         assert!(gate.sync(&Down, &db).is_err());
         assert_eq!(gate.handle(&db, &Down, &request).status, 503);
     }

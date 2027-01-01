@@ -117,7 +117,7 @@ fn a_long_prompt_is_scanned_only_where_it_crosses_and_a_secret_at_the_cut_is_sti
         .map(|n| json!({ "id": n, "text": "word ".repeat(250 * 1024 / 5) }))
         .collect();
     let mut prompts = Value::Array(long);
-    let started = std::time::Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     withhold(&mut prompts, &[]);
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(2), "{took:?}");
@@ -145,7 +145,7 @@ fn a_detail_of_the_wrong_shape_or_an_unreadable_read_is_not_kept_and_blocks_noth
     let tx = db.transaction().unwrap();
     sharing(&tx);
     let read = |tx: &Transaction| {
-        kept(tx, true, "a", "cli:7", Timestamp::now())
+        kept(tx, true, "a", "cli:7", priory_runtime::clock::wall())
             .unwrap()
             .detail
     };
@@ -206,7 +206,7 @@ fn a_detail_of_the_wrong_shape_or_an_unreadable_read_is_not_kept_and_blocks_noth
 fn a_runner_that_turned_its_key_off_leaves_no_detail_in_view() {
     let mut db = crate::state::memory();
     let tx = db.transaction().unwrap();
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let prompt = json!({ "prompts": [{ "id": 1, "state": "queued", "text": "an old plan" }] });
     received(
         &tx,
@@ -280,7 +280,7 @@ fn a_detail_sent_to_another_machine_is_not_kept_and_an_older_one_never_replaces_
     received(&tx, &newer, Some("b"), CONSUMER, &factory()).unwrap();
     let older = sent("2026-12-28T10:01:00Z", json!({ "prompts": [{ "id": 1 }] }));
     received(&tx, &older, Some("b"), CONSUMER, &factory()).unwrap();
-    let kept = kept(&tx, true, "a", "cli:7", Timestamp::now()).unwrap();
+    let kept = kept(&tx, true, "a", "cli:7", priory_runtime::clock::wall()).unwrap();
     assert_eq!(kept.detail["prompts"][0]["id"], 2, "{:?}", kept.detail);
     assert_eq!(kept.detail["read"], "2026-12-28T10:02:00Z");
 }
@@ -288,7 +288,7 @@ fn a_detail_sent_to_another_machine_is_not_kept_and_an_older_one_never_replaces_
 #[test]
 fn a_page_wants_nothing_from_a_runner_without_the_feature_or_quiet_past_3_minutes() {
     let db = crate::state::memory();
-    let now = Timestamp::now();
+    let now = priory_runtime::clock::wall();
     let state = |db: &Connection| {
         let kept = kept(db, true, "a", "cli:7", now).unwrap();
         (kept.state, kept.due)

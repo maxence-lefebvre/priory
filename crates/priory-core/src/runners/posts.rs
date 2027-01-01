@@ -3,7 +3,6 @@
 
 use super::{me, request_title, send, stamped};
 use herdr_bus::Message;
-use jiff::Timestamp;
 use priory_intake::intake::{self, PR_MERGED, RUN_POSTED};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
@@ -221,7 +220,7 @@ pub(crate) fn remote_runs(
     let Some(me) = me(db)? else {
         return Ok(Vec::new());
     };
-    let now = intake::now().unwrap_or_else(|_| Timestamp::now());
+    let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let mut gone_by = BTreeMap::new();
     let mut runs = Vec::new();
     let mut statement = db.prepare(

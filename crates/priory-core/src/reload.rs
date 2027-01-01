@@ -95,7 +95,7 @@ impl Watch {
             writing,
             seen,
             pending: None,
-            polled: Instant::now(),
+            polled: priory_runtime::clock::instant(),
             head,
             committed: false,
         }
@@ -105,10 +105,10 @@ impl Watch {
     /// a file an editor is still writing does not load half written. A refused edit is reported
     /// once, and again only after the next edit.
     pub fn poll(&mut self) -> Polled {
-        if self.polled.elapsed() < EVERY {
+        if priory_runtime::clock::since(self.polled) < EVERY {
             return Polled::Same;
         }
-        self.polled = Instant::now();
+        self.polled = priory_runtime::clock::instant();
         if let Some((path, seen)) = &mut self.head {
             let now = modified(path);
             if now != *seen {
@@ -480,7 +480,7 @@ mod tests {
         let mut watch = Watch::new(&factory(dir.path()));
         std::fs::write(&file, "name = \"b\"\n").unwrap();
         std::fs::write(&file, "name = \"a\"\n").unwrap();
-        let later = std::time::SystemTime::now() + Duration::from_secs(5);
+        let later = priory_runtime::clock::system() + Duration::from_secs(5);
         std::fs::File::options()
             .write(true)
             .open(&file)

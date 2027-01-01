@@ -5,7 +5,7 @@ pub(super) fn phased<T>(
     phase: &'static str,
     step: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    let started = std::time::Instant::now();
+    let started = crate::clock::stopwatch();
     let done = step();
     let outcome = match &done {
         Ok(_) => "ok",

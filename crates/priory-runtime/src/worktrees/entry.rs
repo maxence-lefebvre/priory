@@ -9,7 +9,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 /// Moves what took a worktree's place `path` to the trash, or beside it on another filesystem.
 /// Returns where.
@@ -17,7 +17,7 @@ pub(super) fn clear(home: &Path, path: &Path) -> Result<String, String> {
     let Err(error) = move_aside(home, path) else {
         return Ok("the trash folder".to_owned());
     };
-    let stamp = SystemTime::now()
+    let stamp = crate::clock::system()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -531,7 +531,7 @@ mod tests {
         let fetch = lock.lock().unwrap();
         let dir = home.0.clone();
         let (sent, started) = std::sync::mpsc::channel();
-        let start = std::thread::spawn(move || {
+        let start = crate::clock::spawn(move || {
             let kept = crate::runtime::worktree(&dir, "o/n", "1", None, false, false);
             sent.send(kept.map(|(_, _, added)| added)).unwrap();
         });

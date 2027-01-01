@@ -393,10 +393,10 @@ impl Drop for Reader {
 
 fn reader(wait: Duration) -> Result<Reader, Missing> {
     let (running, freed) = &READING;
-    let deadline = Instant::now() + wait;
+    let deadline = priory_runtime::clock::stopwatch() + wait;
     let mut count = running.lock().unwrap_or_else(PoisonError::into_inner);
     while *count >= READERS {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(priory_runtime::clock::stopwatch());
         if left.is_zero() {
             return Err(Missing {
                 state: "busy",
@@ -473,7 +473,7 @@ fn kept<T: Clone>(
     }
     let failure: Option<(Instant, Missing)> = lock(&FAILURES).get(&key);
     if let Some((at, why)) = failure
-        && at.elapsed() < FAILED_FOR
+        && priory_runtime::clock::since(at) < FAILED_FOR
     {
         return Err(why);
     }
@@ -488,7 +488,7 @@ fn kept<T: Clone>(
             if why.state == "failed" {
                 let mut failures = lock(&FAILURES);
                 failures.entries.retain(|(kept, ..)| *kept != key);
-                failures.put(key, (Instant::now(), why.clone()), 256);
+                failures.put(key, (priory_runtime::clock::instant(), why.clone()), 256);
             }
             Err(why)
         }
@@ -640,7 +640,7 @@ fn github(at: &At) -> Value {
 
 /// Where the diff comes from, and when GitHub was read for it.
 fn source(at: &At) -> (Value, Value) {
-    let now = jiff::Timestamp::now().as_second();
+    let now = priory_runtime::clock::wall().as_second();
     let when = jiff::Timestamp::from_second(at.pinned.at).map(|at| at.to_string());
     let fetched = json!({
         "at": when.ok(),

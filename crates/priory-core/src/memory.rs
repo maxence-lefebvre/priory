@@ -451,7 +451,7 @@ fn started_by_ps(pids: &BTreeSet<u32>, run: RunPs) -> Starts {
     if pids.is_empty() {
         return Starts::new();
     }
-    let until = Instant::now() + TOOL;
+    let until = priory_runtime::clock::stopwatch() + TOOL;
     let list: Vec<String> = pids.iter().map(u32::to_string).collect();
     let mut ps = tool("ps", &["-o", "pid=,stat=,lstart=", "-p", &list.join(",")]);
     // UTC keeps the text the same across a time zone change.
@@ -462,7 +462,10 @@ fn started_by_ps(pids: &BTreeSet<u32>, run: RunPs) -> Starts {
     };
     let mut tried = 1;
     loop {
-        let starts = match run(&mut ps, until.saturating_duration_since(Instant::now())) {
+        let starts = match run(
+            &mut ps,
+            until.saturating_duration_since(priory_runtime::clock::stopwatch()),
+        ) {
             Ok(Some(output)) => {
                 let starts = started_of_output(pids, &output);
                 // `ps` would print the same rows again.

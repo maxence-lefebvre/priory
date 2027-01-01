@@ -63,7 +63,7 @@ pub(crate) fn as_one<T>(work: impl FnOnce() -> T) -> T {
 
 /// As `as_one`, with `limit` to share.
 pub(crate) fn as_one_within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
-    let before = ENDS.replace(Some(Instant::now() + limit));
+    let before = ENDS.replace(Some(crate::clock::stopwatch() + limit));
     let done = work();
     ENDS.set(before);
     done
@@ -141,10 +141,10 @@ pub(crate) fn spawned_within(
     let group = child.id();
     let stdin = child.stdin.take();
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
+    crate::clock::spawn(move || {
         // Its output is read while it takes its input: a command that fills the output pipe first
         // would wait for its reader, and the writer for it.
-        let writer = std::thread::spawn(move || match (stdin, input) {
+        let writer = crate::clock::spawn(move || match (stdin, input) {
             (Some(mut stdin), Some(input)) => stdin.write_all(&input),
             _ => Ok(()),
         });

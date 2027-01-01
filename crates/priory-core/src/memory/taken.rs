@@ -25,13 +25,13 @@ impl<'a> Taken<'a> {
             seen: BTreeSet::new(),
             trees: BTreeMap::new(),
             runs: BTreeMap::new(),
-            since: Instant::now(),
+            since: priory_runtime::clock::instant(),
         }
     }
 
     /// Forgets what this pass read once it is `FRESH` old, so the next line reads again.
     fn renew(&mut self) {
-        if self.since.elapsed() >= FRESH {
+        if priory_runtime::clock::since(self.since) >= FRESH {
             self.forget();
         }
     }

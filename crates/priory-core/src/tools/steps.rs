@@ -694,7 +694,7 @@ fn a_prompt_ahead_of_23_queued_ones_on_268000_inbox_rows() {
         }
         tx.commit().unwrap();
         let tx = db.transaction().unwrap();
-        let began = std::time::Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let id = queue_first(&tx, 1, "answered").unwrap();
         tx.commit().unwrap();
         let took = began.elapsed();

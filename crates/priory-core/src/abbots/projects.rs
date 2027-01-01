@@ -287,7 +287,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let ledger = Ledger::read(&db, &Plan::of(&factory), Timestamp::now()).unwrap();
+        let ledger = Ledger::read(&db, &Plan::of(&factory), priory_runtime::clock::wall()).unwrap();
 
         assert_eq!(
             ledger

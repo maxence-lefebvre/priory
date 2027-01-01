@@ -1,0 +1,8 @@
+# The daemon reads the time through `priory_runtime::clock`, which a test sets per thread.
+disallowed-methods = [
+  { path = "jiff::Timestamp::now", reason = "read `clock::wall` or `clock::now`" },
+  { path = "jiff::Zoned::now", reason = "read `clock::zoned`" },
+  { path = "std::time::SystemTime::now", reason = "read `clock::system`" },
+  { path = "std::time::Instant::now", reason = "read `clock::instant` for work that is due, or `clock::stopwatch` for a real wait" },
+  { path = "std::thread::spawn", reason = "start it with `clock::spawn`, so it reads this thread's time" },
+]

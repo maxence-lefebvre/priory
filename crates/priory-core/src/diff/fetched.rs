@@ -244,14 +244,14 @@ fn awaited(
     wait: Duration,
     run: fn(&Wanted, Duration) -> Outcome,
 ) -> (Record, Option<Running>) {
-    let deadline = Instant::now() + wait;
+    let deadline = priory_runtime::clock::stopwatch() + wait;
     let (lock, done) = &FETCHES;
     let key = (wanted.mirror.clone(), wanted.pin);
     let mut fetches = lock.lock().unwrap_or_else(PoisonError::into_inner);
     loop {
         let running = fetches.running.contains_key(&wanted.mirror);
         let record = read(wanted);
-        let now = Instant::now();
+        let now = priory_runtime::clock::instant();
         let slow = fetches.slow.get(&key).copied();
         let waits = slow.is_some_and(|slow| slow.again > now);
         let tried = fetches.tried.get(&key);
@@ -263,12 +263,12 @@ fn awaited(
             };
             fetches.tried.insert(key.clone(), tried);
             let (limit, first) = limit(&wanted.mirror, slow.as_ref());
-            let since = jiff::Timestamp::now();
+            let since = priory_runtime::clock::wall();
             let started = Running { since, first };
             fetches.running.insert(wanted.mirror.clone(), started);
             let wanted = wanted.clone();
             let known = hint.map(str::to_owned);
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 let (mut record, timed_out) = run(&wanted, limit);
                 if let Some(pinned) = record.pinned.as_mut().filter(|_| record.problem.is_none()) {
                     pinned.known = known;
@@ -278,9 +278,9 @@ fn awaited(
                     Some(limit) => {
                         let key = (wanted.mirror.clone(), wanted.pin);
                         let last = fetches.slow.get(&key);
-                        let next = slowed(last, limit, Instant::now());
+                        let next = slowed(last, limit, priory_runtime::clock::instant());
                         if let Some(problem) = &mut record.problem {
-                            let at = jiff::Timestamp::now() + next.wait;
+                            let at = priory_runtime::clock::wall() + next.wait;
                             problem.reason += &format!(": the next try starts at {at:.0}");
                         }
                         fetches.slow.insert(key, next);
@@ -294,7 +294,7 @@ fn awaited(
         } else if !running {
             break;
         }
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(priory_runtime::clock::stopwatch());
         if left.is_zero() {
             break;
         }
@@ -345,7 +345,7 @@ pub(super) fn write(wanted: &Wanted, record: &Record) {
 /// it, and a fetch that ran past `limit` says so. A mirror git names as broken is deleted and
 /// fetched again within a first fetch's limit, at most once in `REBUILD_EVERY`.
 fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
-    let mut deadline = Instant::now() + limit;
+    let mut deadline = priory_runtime::clock::stopwatch() + limit;
     let _locked = match lock_file(&wanted.mirror, deadline) {
         Ok(locked) => locked,
         Err(problem) => return (recorded(wanted, Err(problem)), None),
@@ -357,7 +357,7 @@ fn fetch(wanted: &Wanted, limit: Duration) -> Outcome {
     if matches!(&pinned, Err(unpinned) if unpinned.damaged) {
         match rebuild(&wanted.mirror) {
             Ok(()) => {
-                deadline = Instant::now() + FIRST_FETCH_TIME;
+                deadline = priory_runtime::clock::stopwatch() + FIRST_FETCH_TIME;
                 pinned = pin(wanted, deadline, FIRST_FETCH_TIME);
             }
             Err(reason) => pinned = Err(failed(reason).into()),
@@ -392,7 +392,7 @@ fn recorded(wanted: &Wanted, pinned: Result<Pinned, Problem>) -> Record {
 /// the last rebuild is kept beside the mirror, so a restart keeps it and a rebuild never deletes it.
 fn rebuild(mirror: &Path) -> Result<(), String> {
     let stamp = mirror.with_extension("rebuilt");
-    let now = jiff::Timestamp::now().as_second();
+    let now = priory_runtime::clock::wall().as_second();
     let last: Option<i64> = fs::read_to_string(&stamp)
         .ok()
         .and_then(|text| text.trim().parse().ok());
@@ -426,7 +426,7 @@ fn lock_file(mirror: &Path, deadline: Instant) -> Result<fs::File, Problem> {
         match file.try_lock() {
             Ok(()) => return Ok(file),
             Err(fs::TryLockError::Error(error)) => return Err(unlocked(error)),
-            Err(fs::TryLockError::WouldBlock) if Instant::now() >= deadline => {
+            Err(fs::TryLockError::WouldBlock) if priory_runtime::clock::stopwatch() >= deadline => {
                 return Err(failed(
                     "another Priory process still fetches this repository".to_owned(),
                 ));
@@ -552,7 +552,7 @@ fn pin(wanted: &Wanted, deadline: Instant, limit: Duration) -> Result<Pinned, Un
         Err(detail) => return Err(unreached(detail)),
     }
     Ok(Pinned {
-        at: jiff::Timestamp::now().as_second(),
+        at: priory_runtime::clock::wall().as_second(),
         onto,
         tip,
         head,
@@ -573,7 +573,10 @@ fn pull_of(names: &Names) -> Option<u64> {
 /// Drops the commits and records of the repository's tasks and pull requests the mirror no longer
 /// keeps: a task's while `keep` names it, and a pull request's while `pulls::kept` does.
 fn tidy(wanted: &Wanted, deadline: Instant) -> Result<(), String> {
-    let pulls = super::pulls::kept(&wanted.mirror.join("priory"), std::time::SystemTime::now());
+    let pulls = super::pulls::kept(
+        &wanted.mirror.join("priory"),
+        priory_runtime::clock::system(),
+    );
     let kept = |pin: Pin| {
         pin == wanted.pin
             || match pin {
@@ -655,7 +658,7 @@ mod tests {
 
     #[test]
     fn a_read_fetches_again_after_30_s_or_once_for_each_new_head_the_intake_names() {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let main = pull("main", false);
         let at_a = pinned("main", "a");
         let tried = |ago, hint| tried(now, ago, hint, "main");
@@ -677,7 +680,7 @@ mod tests {
 
     #[test]
     fn a_read_fetches_once_for_a_new_base_and_again_when_its_record_is_gone() {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let at_main = pinned("main", "a");
         let release = pull("release", false);
 
@@ -708,7 +711,7 @@ mod tests {
 
     #[test]
     fn a_merged_pull_requests_pinned_pair_is_never_fetched_again() {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let merged = pull("main", true);
 
         assert!(!due(None, &merged, Some("b"), &pinned("main", "a"), now));
@@ -723,7 +726,7 @@ mod tests {
         let held = fs::File::create(mirror.with_extension("lock")).unwrap();
         held.lock().unwrap();
 
-        let started = Instant::now();
+        let started = priory_runtime::clock::stopwatch();
         let waited = lock_file(&mirror, started + Duration::from_millis(200));
 
         let reason = "another Priory process still fetches this repository";
@@ -732,7 +735,7 @@ mod tests {
             Some(reason.to_owned())
         );
         drop(held);
-        assert!(lock_file(&mirror, Instant::now()).is_ok());
+        assert!(lock_file(&mirror, priory_runtime::clock::stopwatch()).is_ok());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -782,7 +785,7 @@ mod tests {
 
     #[test]
     fn each_fetch_past_its_limit_waits_and_may_take_twice_as_long_up_to_a_cap() {
-        let now = Instant::now();
+        let now = priory_runtime::clock::stopwatch();
         let mut slow = slowed(None, FETCH_TIME, now);
         assert_eq!((slow.wait, slow.limit), (FRESH_FOR, 2 * FETCH_TIME));
         assert_eq!(slow.again, now + FRESH_FOR);
@@ -835,7 +838,9 @@ mod tests {
         let reads: Vec<_> = (1..=4)
             .map(|task| {
                 let wanted = wanted(&dir, task % 2);
-                std::thread::spawn(move || awaited(&wanted, None, Duration::from_secs(5), slow))
+                priory_runtime::clock::spawn(move || {
+                    awaited(&wanted, None, Duration::from_secs(5), slow)
+                })
             })
             .collect();
         for read in reads {
@@ -856,7 +861,7 @@ mod tests {
     #[test]
     fn a_read_that_stops_waiting_names_the_first_fetch_that_runs_and_since_when() {
         let dir = scratch("running");
-        let before = jiff::Timestamp::now();
+        let before = priory_runtime::clock::wall();
 
         let (record, running) = awaited(&wanted(&dir, 1), None, Duration::from_millis(20), stalled);
 
@@ -886,7 +891,7 @@ mod tests {
         let opens: Vec<_> = (0..20)
             .map(|_| {
                 let wanted = one.clone();
-                std::thread::spawn(move || {
+                priory_runtime::clock::spawn(move || {
                     awaited(&wanted, Some("h"), Duration::from_secs(5), counted)
                 })
             })
@@ -951,7 +956,7 @@ mod tests {
         let (mirror, commit) = mirror_with_a_commit(&dir);
         let records = mirror.join("priory");
         fs::create_dir_all(&records).unwrap();
-        let now = std::time::SystemTime::now();
+        let now = priory_runtime::clock::system();
         for (number, ago) in [(1, 60), (2, 25 * 60 * 60)] {
             git(
                 &mirror,
@@ -973,7 +978,11 @@ mod tests {
         let mut task = wanted(&dir, 9);
         task.keep = BTreeSet::from([9]);
 
-        tidy(&task, Instant::now() + Duration::from_secs(30)).unwrap();
+        tidy(
+            &task,
+            priory_runtime::clock::stopwatch() + Duration::from_secs(30),
+        )
+        .unwrap();
 
         let refs = pinned_refs(&mirror);
         assert_eq!(refs, "refs/priory/pulls/1/head\nrefs/priory/tasks/9/head\n");
@@ -997,7 +1006,11 @@ mod tests {
         read.names = pull("main", false);
         read.keep = BTreeSet::from([12]);
 
-        tidy(&read, Instant::now() + Duration::from_secs(30)).unwrap();
+        tidy(
+            &read,
+            priory_runtime::clock::stopwatch() + Duration::from_secs(30),
+        )
+        .unwrap();
 
         let refs = pinned_refs(&mirror);
         assert_eq!(
@@ -1018,7 +1031,7 @@ mod tests {
             &pull("main", false),
             Some("b"),
             &at_a,
-            Instant::now()
+            priory_runtime::clock::stopwatch()
         ));
         let at_b = pinned("main", "b");
         assert!(settled(true, at_b.pinned.as_ref(), Some("b"), Some("t")));
@@ -1027,7 +1040,7 @@ mod tests {
             &pull("main", true),
             Some("b"),
             &at_b,
-            Instant::now()
+            priory_runtime::clock::stopwatch()
         ));
         assert!(!settled(false, at_b.pinned.as_ref(), Some("b"), Some("t")));
     }
@@ -1071,7 +1084,7 @@ mod tests {
         };
 
         let limit = Duration::from_secs(30);
-        let Ok(pinned) = pin(&wanted, Instant::now() + limit, limit) else {
+        let Ok(pinned) = pin(&wanted, priory_runtime::clock::stopwatch() + limit, limit) else {
             panic!("the branch's tip pins");
         };
 

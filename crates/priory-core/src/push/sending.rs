@@ -76,7 +76,13 @@ type Post<'a> = dyn Fn(&str, &Path, &Path) -> std::io::Result<Child> + 'a;
 /// `push_sent` before its `curl` starts, so a daemon stopped mid-send never sends that row to that
 /// subscription again; a row leaves the queue once every subscription got it or gave up.
 pub(crate) fn tick(db: &Connection, home: &Path, sending: &mut Sending) -> rusqlite::Result<()> {
-    send(db, home, sending, Instant::now(), &runtime::post_push)
+    send(
+        db,
+        home,
+        sending,
+        priory_runtime::clock::instant(),
+        &runtime::post_push,
+    )
 }
 
 pub(super) fn send(
@@ -364,7 +370,7 @@ mod tests {
         let (home, db) = setup("retry", 2);
         let service = Service::new(&["503", "201", "201"]);
         let mut sending = Sending::default();
-        let start = Instant::now();
+        let start = priory_runtime::clock::stopwatch();
 
         // Row 1 fails, and row 2 goes out while row 1 waits for its retry.
         settle(&db, &home, &mut sending, start, &service);
@@ -402,7 +408,7 @@ mod tests {
         let (home, db) = setup("give-up", 1);
         let service = Service::new(&["500", "429", "500", "503", "502", "500"]);
         let mut sending = Sending::default();
-        let mut now = Instant::now();
+        let mut now = priory_runtime::clock::stopwatch();
         for _ in 0..10 {
             settle(&db, &home, &mut sending, now, &service);
             now += Duration::from_secs(3600);
@@ -430,7 +436,7 @@ mod tests {
         let (home, db) = setup("narrowed", 1);
         let service = Service::new(&["503"]);
         let mut sending = Sending::default();
-        let start = Instant::now();
+        let start = priory_runtime::clock::stopwatch();
         settle(&db, &home, &mut sending, start, &service);
         assert_eq!((*service.posts.borrow(), queued(&db)), (1, vec![1]));
 
@@ -457,7 +463,7 @@ mod tests {
         let (home, db) = setup("closed", 1);
         let service = Service::new(&["503"]);
         let mut sending = Sending::default();
-        let start = Instant::now();
+        let start = priory_runtime::clock::stopwatch();
         settle(&db, &home, &mut sending, start, &service);
         db.execute("UPDATE tasks SET state = 'running' WHERE id = 1", [])
             .unwrap();
@@ -490,7 +496,7 @@ mod tests {
             let posts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let counted = posts.clone();
             let mut codes: Vec<&'static str> = codes.iter().rev().copied().collect();
-            std::thread::spawn(move || {
+            priory_runtime::clock::spawn(move || {
                 let mut held = Vec::new();
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { continue };
@@ -569,8 +575,15 @@ mod tests {
         let endpoint = Endpoint::new(&["hang"]);
         let mut sending = Sending::default();
         let post = |url: &str, headers: &Path, body: &Path| endpoint.post(url, headers, body);
-        send(&db, &home, &mut sending, Instant::now(), &post).unwrap();
-        let waited = Instant::now();
+        send(
+            &db,
+            &home,
+            &mut sending,
+            priory_runtime::clock::stopwatch(),
+            &post,
+        )
+        .unwrap();
+        let waited = priory_runtime::clock::stopwatch();
         while endpoint.posts() == 0 {
             assert!(
                 waited.elapsed() < Duration::from_secs(20),
@@ -581,7 +594,7 @@ mod tests {
         stop(sending);
 
         let mut sending = Sending::default();
-        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        endpoint.settle(&db, &home, &mut sending, priory_runtime::clock::stopwatch());
         assert_eq!(endpoint.posts(), 1);
         assert!(queued(&db).is_empty());
         priory_runtime::runtime::remove_sealed(&home);
@@ -592,12 +605,12 @@ mod tests {
         let (home, db) = setup("restart-retry", 1);
         let endpoint = Endpoint::new(&["503", "201"]);
         let mut sending = Sending::default();
-        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        endpoint.settle(&db, &home, &mut sending, priory_runtime::clock::stopwatch());
         assert_eq!((endpoint.posts(), queued(&db)), (1, vec![1]));
         stop(sending);
 
         let mut sending = Sending::default();
-        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        endpoint.settle(&db, &home, &mut sending, priory_runtime::clock::stopwatch());
         assert_eq!(endpoint.posts(), 2);
         assert!(queued(&db).is_empty());
         priory_runtime::runtime::remove_sealed(&home);
@@ -611,13 +624,13 @@ mod tests {
         refused.url = format!("http://{}/push", closed.local_addr().unwrap());
         drop(closed);
         let mut sending = Sending::default();
-        refused.settle(&db, &home, &mut sending, Instant::now());
+        refused.settle(&db, &home, &mut sending, priory_runtime::clock::stopwatch());
         assert_eq!(queued(&db), vec![1]);
         stop(sending);
 
         let endpoint = Endpoint::new(&["201"]);
         let mut sending = Sending::default();
-        endpoint.settle(&db, &home, &mut sending, Instant::now());
+        endpoint.settle(&db, &home, &mut sending, priory_runtime::clock::stopwatch());
         assert_eq!(endpoint.posts(), 1);
         assert!(queued(&db).is_empty());
         priory_runtime::runtime::remove_sealed(&home);
@@ -633,7 +646,7 @@ mod tests {
             &db,
             &home,
             &mut Sending::default(),
-            Instant::now(),
+            priory_runtime::clock::stopwatch(),
             &service,
         );
 

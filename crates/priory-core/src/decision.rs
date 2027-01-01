@@ -11,7 +11,6 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::process::Command;
-use std::time::Instant;
 
 pub mod asks;
 pub mod intake;
@@ -513,7 +512,7 @@ pub(crate) fn triage(
         return Ok(());
     };
     let mut record = json!({ "point": TRIAGE, "item": item, "acted": false, "called": false });
-    let started = Instant::now();
+    let started = priory_runtime::clock::stopwatch();
     let answered = asked(db, factory, decision, message, task)?;
     record["millis"] = json!(started.elapsed().as_millis() as u64);
     record["called"] = json!(matches!(&answered, Ok(_) | Err(Asked::Failed(_))));

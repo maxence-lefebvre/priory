@@ -313,7 +313,7 @@ pub(super) fn put_off(repo: &str) -> String {
     let wait = slow.get(repo).map_or(Duration::from_secs(60), |(_, wait)| {
         (*wait * 2).min(Duration::from_secs(600))
     });
-    slow.insert(repo.to_owned(), (Instant::now() + wait, wait));
+    slow.insert(repo.to_owned(), (crate::clock::instant() + wait, wait));
     fetch_reason(repo)
 }
 
@@ -337,7 +337,7 @@ fn sweep_removes(repo: &str) -> String {
 pub fn fetch_waits(home: &Path, repo: &str, name: &str) -> Option<String> {
     let waits = slow()
         .get(repo)
-        .is_some_and(|(again, _)| *again > Instant::now());
+        .is_some_and(|(again, _)| *again > crate::clock::instant());
     let clone = home.join("repos").join(repo);
     let path = home.join("worktrees").join(repo).join(name);
     if crate::worktrees::removes_at(&path) {

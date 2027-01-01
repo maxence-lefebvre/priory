@@ -131,14 +131,14 @@ impl Pasted {
                 Stage::Unpressed(failure, pressed)
             }
         };
-        self.at = Instant::now();
+        self.at = priory_runtime::clock::instant();
     }
 
     /// Moves to `stage` with no failure pending.
     fn moved(&mut self, stage: Stage) {
         self.stage = stage;
         self.failing = None;
-        self.at = Instant::now();
+        self.at = priory_runtime::clock::instant();
     }
 
     /// Notes a failure, logged when it starts a run of failures or gives another reason.
@@ -153,16 +153,16 @@ impl Pasted {
         let since = self
             .failing
             .take()
-            .map_or_else(Instant::now, |failing| failing.since);
+            .map_or_else(priory_runtime::clock::instant, |failing| failing.since);
         self.failing = Some(Failing { since, why });
-        self.at = Instant::now();
+        self.at = priory_runtime::clock::instant();
     }
 
     /// Starts its run of failures over, keeping its stage: a tick whose tmux gave no answer pressed
     /// nothing, so that tick's wait is not a failure.
     fn paused(&mut self) {
         if let Some(failing) = &mut self.failing {
-            failing.since = Instant::now();
+            failing.since = priory_runtime::clock::instant();
         }
     }
 
@@ -170,7 +170,7 @@ impl Pasted {
     fn given_up(&self) -> Option<String> {
         self.failing
             .as_ref()
-            .filter(|failing| failing.since.elapsed() >= FAILING)
+            .filter(|failing| priory_runtime::clock::since(failing.since) >= FAILING)
             .map(|failing| format!("its Enter kept failing for a minute: {}", failing.why))
     }
 }
@@ -190,7 +190,7 @@ impl Entering {
             text,
             compact,
             stage: Stage::Pasted,
-            at: Instant::now(),
+            at: priory_runtime::clock::instant(),
             failing: None,
         });
     }
@@ -199,7 +199,11 @@ impl Entering {
     pub(crate) fn due(&self) -> Option<Duration> {
         self.pasted
             .iter()
-            .map(|pasted| pasted.wait().saturating_sub(pasted.at.elapsed()))
+            .map(|pasted| {
+                pasted
+                    .wait()
+                    .saturating_sub(priory_runtime::clock::since(pasted.at))
+            })
             .min()
     }
 
@@ -224,7 +228,7 @@ impl Entering {
                 uncertain(db, &pasted, &silent())?;
                 continue;
             }
-            if pasted.at.elapsed() < pasted.wait() {
+            if priory_runtime::clock::since(pasted.at) < pasted.wait() {
                 kept.push(pasted);
                 continue;
             }
@@ -449,7 +453,7 @@ mod tests {
     /// Lets the next tick find every entry due.
     fn due(entering: &mut Entering) {
         for pasted in &mut entering.pasted {
-            pasted.at = Instant::now() - UNCONFIRMED;
+            pasted.at = priory_runtime::clock::stopwatch() - UNCONFIRMED;
         }
     }
 
@@ -615,7 +619,7 @@ mod tests {
 
         for pasted in &mut entering.pasted {
             if let Some(failing) = &mut pasted.failing {
-                failing.since = Instant::now() - FAILING;
+                failing.since = priory_runtime::clock::stopwatch() - FAILING;
             }
         }
         due(&mut entering);
@@ -628,7 +632,7 @@ mod tests {
     /// Moves every entry `by` into the past, its failure clock included.
     fn age(entering: &mut Entering, by: Duration) {
         for pasted in &mut entering.pasted {
-            pasted.at = Instant::now() - by;
+            pasted.at = priory_runtime::clock::stopwatch() - by;
             if let Some(failing) = &mut pasted.failing {
                 failing.since -= by;
             }

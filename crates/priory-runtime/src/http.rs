@@ -293,7 +293,7 @@ fn answer<W: Fn(&Request) -> Reply>(
     gate: &Gate,
     lanes: &Lanes<W>,
 ) -> io::Result<()> {
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = crate::clock::stopwatch() + TIMEOUT;
     // Read before the request: a client that resets the connection after its request leaves no
     // peer to read, so a check of who sent it would have nothing to look at.
     let peer = stream.peer_addr().ok().zip(stream.local_addr().ok());
@@ -321,7 +321,9 @@ fn answer<W: Fn(&Request) -> Reply>(
                 loop {
                     match jobs.try_send(job) {
                         Ok(()) => break,
-                        Err(mpsc::TrySendError::Full(back)) if Instant::now() < deadline => {
+                        Err(mpsc::TrySendError::Full(back))
+                            if crate::clock::stopwatch() < deadline =>
+                        {
                             job = back;
                             std::thread::sleep(Duration::from_millis(5));
                         }
@@ -385,7 +387,7 @@ fn answer<W: Fn(&Request) -> Reply>(
         reply.status, reply.kind, reply.headers
     );
     // One deadline for the whole reply: a write timeout alone bounds each write, not the reply.
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = crate::clock::stopwatch() + TIMEOUT;
     write_by(&mut stream, head.as_bytes(), deadline)?;
     write_by(&mut stream, &reply.body, deadline)?;
     stream.shutdown(Shutdown::Write)?;
@@ -398,7 +400,7 @@ fn answer<W: Fn(&Request) -> Reply>(
 /// Writes all of `bytes` before `deadline`, or errs.
 fn write_by(stream: &mut TcpStream, mut bytes: &[u8], deadline: Instant) -> io::Result<()> {
     while !bytes.is_empty() {
-        let left = deadline.saturating_duration_since(Instant::now());
+        let left = deadline.saturating_duration_since(crate::clock::stopwatch());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -416,7 +418,7 @@ fn write_by(stream: &mut TcpStream, mut bytes: &[u8], deadline: Instant) -> io::
 fn read_head(stream: &mut TcpStream, deadline: Instant) -> Result<(Vec<u8>, usize), Reply> {
     let mut head = vec![0; HEAD];
     let mut len = 0;
-    let first = deadline.min(Instant::now() + FIRST_BYTE);
+    let first = deadline.min(crate::clock::stopwatch() + FIRST_BYTE);
     loop {
         let by = if len == 0 { first } else { deadline };
         len += read_some(stream, &mut head[len..], by, "head")?;
@@ -443,7 +445,7 @@ fn read_some(
     part: &str,
 ) -> Result<usize, Reply> {
     let late = || Reply::error(408, &format!("the request {part} took too long"));
-    let left = deadline.saturating_duration_since(Instant::now());
+    let left = deadline.saturating_duration_since(crate::clock::stopwatch());
     if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
         return Err(late());
     }
@@ -537,7 +539,7 @@ fn respond(
         path,
         headers: parsed.headers,
         body: &[],
-        arrived: Instant::now(),
+        arrived: crate::clock::stopwatch(),
         peer,
     };
     let bare = path.split_once('?').map_or(path, |(path, _)| path);
@@ -709,7 +711,7 @@ mod tests {
         )
         .unwrap();
         let slow: Vec<_> = (0..8)
-            .map(|_| std::thread::spawn(move || status(address, "/diff")))
+            .map(|_| crate::clock::spawn(move || status(address, "/diff")))
             .collect();
         std::thread::sleep(Duration::from_millis(300));
 
@@ -760,7 +762,7 @@ mod tests {
         let slow: Vec<_> = ["/slow-listing", "/slow", "/slow-diff"]
             .into_iter()
             .flat_map(|path| std::iter::repeat_n(path, 8))
-            .map(|path| std::thread::spawn(move || status(address, path)))
+            .map(|path| crate::clock::spawn(move || status(address, path)))
             .collect();
         std::thread::sleep(Duration::from_millis(300));
 

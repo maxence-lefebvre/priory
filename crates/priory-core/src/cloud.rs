@@ -247,7 +247,7 @@ pub(crate) fn slow(task: i64, reason: &str) -> Result<(), String> {
         ));
     }
     let wait = Duration::from_secs(BACKOFF.unsigned_abs()) * (1 << (tries - 1));
-    slow.insert(task, (Instant::now() + wait, tries));
+    slow.insert(task, (priory_runtime::clock::instant() + wait, tries));
     Ok(())
 }
 
@@ -282,7 +282,7 @@ pub(crate) fn waits(
     }
     let slow = SLOW.lock().expect("no insert panics").get(&task).copied();
     if let Some((again, tries)) = slow
-        && again > Instant::now()
+        && again > priory_runtime::clock::instant()
     {
         return Ok(Some(format!(
             "waits to check its worktree again: git was too slow {tries} of {SLOW_TRIES} times"
@@ -487,7 +487,7 @@ pub(crate) fn dispatch(
     let (sender, receiver) = channel();
     *STARTING.lock().expect("no start panics") = Some((run, receiver));
     let patience = Cell::new(runtime::command_timeout());
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let started = screen().map_err(NotStarted::Denied).and_then(|()| {
             cloud::start(&start, || {
                 patient(&patience, || unheld(&HELD, || still_live(run)))
@@ -507,7 +507,7 @@ fn patient(
     live: impl Fn() -> Result<bool, String>,
 ) -> Result<bool, String> {
     loop {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let said = live();
         if said.is_ok() {
             return said;
@@ -976,7 +976,9 @@ fn follow(
     }
     let late = run.age >= 0 && run.age as u64 >= timeout.as_secs();
     // The grace counts from the first late poll, so a runner that slept past the deadline has it whole.
-    let graced = watch.late.is_some_and(|since| since.elapsed() < timeout);
+    let graced = watch
+        .late
+        .is_some_and(|since| priory_runtime::clock::since(since) < timeout);
     if late && (watch.absent || (watch.trouble.is_some() && watch.late.is_some() && !graced)) {
         let seconds = timeout.as_secs();
         let mut summary = match (&watch.trouble, &run.wip) {
@@ -1023,11 +1025,17 @@ fn follow(
     let confirms = (watch.seen.is_some() || reported.is_some()) && watch.trouble.is_none();
     let every = if late || confirms { SOON } else { POLL };
     let first_late = late && watch.late.is_none();
-    if first_late || watch.polled.is_none_or(|polled| polled.elapsed() >= every) {
+    if first_late
+        || watch
+            .polled
+            .is_none_or(|polled| priory_runtime::clock::since(polled) >= every)
+    {
         if late {
-            watch.late.get_or_insert_with(Instant::now);
+            watch
+                .late
+                .get_or_insert_with(priory_runtime::clock::instant);
         }
-        watch.polled = Some(Instant::now());
+        watch.polled = Some(priory_runtime::clock::instant());
         watch.reported = reported.is_some();
         let (sender, receiver) = channel();
         watch.polling = Some(receiver);
@@ -1046,7 +1054,7 @@ fn follow(
             },
         };
         let poll = Poll::begin();
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let _poll = poll;
             let looked = look(&worktree, &target, &branch, &head, seen, hash, || {
                 unheld(&HELD, || still_live(id))
@@ -1442,7 +1450,7 @@ pub(crate) fn send(
         .collect::<rusqlite::Result<_>>()?;
     let (sender, receiver) = channel();
     let (to, env) = (session.clone(), env.clone());
-    std::thread::spawn(move || {
+    priory_runtime::clock::spawn(move || {
         let _ = sender.send(cloud::wake(&to, &text, &env));
     });
     sends.push((rows, session, receiver));
@@ -1608,7 +1616,7 @@ fn sweep(db: &mut Connection) -> Result<(), Error> {
                 let wait = RETRY
                     .saturating_mul(1 << (failed - 1).min(6))
                     .min(RETRY_MOST);
-                retries.insert(task, (failed, Instant::now() + wait));
+                retries.insert(task, (failed, priory_runtime::clock::instant() + wait));
                 eprintln!(
                     "priory daemon: task {task}: sweep of its cloud branches: {error}; retry in {}s",
                     wait.as_secs()
@@ -1631,7 +1639,7 @@ fn sweep(db: &mut Connection) -> Result<(), Error> {
             .lock()
             .expect("no retry panics")
             .get(task)
-            .is_some_and(|(_, next)| Instant::now() < *next)
+            .is_some_and(|(_, next)| priory_runtime::clock::instant() < *next)
     };
     for (task, run, worktree, base) in due.into_iter().filter(|due| !waiting(&due.0)) {
         // A merged or closed pull request's branch may be gone from origin, so its sweep would
@@ -1661,7 +1669,7 @@ fn sweep(db: &mut Connection) -> Result<(), Error> {
         names.sort_unstable();
         names.dedup();
         let (sender, receiver) = channel();
-        std::thread::spawn(move || {
+        priory_runtime::clock::spawn(move || {
             let _ = sender.send(cloud::sweep(Path::new(&worktree), &names, &base));
         });
         *SWEEPING.lock().expect("no sweep panics") = Some((task, run, receiver));
@@ -1832,7 +1840,7 @@ mod tests {
     fn a_poll_counts_until_its_thread_exits_by_a_panic_too() {
         let poll = Poll::begin();
         assert!(polling());
-        let thread = std::thread::spawn(move || {
+        let thread = priory_runtime::clock::spawn(move || {
             let _poll = poll;
             panic!("the poll fails");
         });
@@ -1910,7 +1918,7 @@ mod tests {
             })
         };
 
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         assert_eq!(check(), Err("database is locked".to_owned()));
         assert!(began.elapsed() >= Duration::from_millis(1500));
         let first = reads.replace(0);
@@ -1925,7 +1933,7 @@ mod tests {
     fn slow_checks_wait_twice_as_long_each_time_then_need_a_person() {
         let wait = || {
             let (again, tries) = SLOW.lock().unwrap()[&9];
-            let left = again.saturating_duration_since(Instant::now());
+            let left = again.saturating_duration_since(priory_runtime::clock::stopwatch());
             (tries, left.as_secs_f64().round())
         };
         for (tries, seconds) in [(1, 60.0), (2, 120.0), (3, 240.0), (4, 480.0)] {

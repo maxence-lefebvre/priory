@@ -488,7 +488,7 @@ mod tests {
     #[test]
     fn two_hosts_polling_one_source_keep_their_own_health_and_the_banner_names_the_failing_one() {
         let mut db = crate::state::memory();
-        let now = Timestamp::now();
+        let now = priory_runtime::clock::wall();
         let at = |seconds: i64| {
             (now - jiff::SignedDuration::from_secs(seconds))
                 .strftime("%Y-%m-%dT%H:%M:%SZ")
