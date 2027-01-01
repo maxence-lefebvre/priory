@@ -30,6 +30,9 @@ fn a_cut_phase_runs_again_and_a_commit_cut_too_often_is_a_timeout() {
         &[("tests/b.rs", Some(&slow("b_is_two")))],
         "Test two again",
     );
+    // Both commits built once, so no timed phase below waits on a compile to start.
+    settled(miner(&repo).mine(&first)).unwrap();
+    let _ = settled(miner(&repo).mine(&second));
     fs::write(&flag, "").unwrap();
     let short = |tries: u32, late: u64| Miner {
         began: crate::clock::stopwatch() - Duration::from_secs(late),
