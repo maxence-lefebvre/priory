@@ -30,8 +30,40 @@ pub(super) fn slow_walk(path: &Path) -> String {
     )
 }
 
-pub(super) fn holds_repository(folder: &Path) -> String {
+fn holds_repository(folder: &Path) -> String {
     format!("{} holds a git repository", folder.display())
+}
+
+/// A repository that keeps a worktree, with why it is no downloaded copy when a walk checked it.
+#[derive(Clone)]
+pub(super) struct Kept {
+    pub(super) folder: PathBuf,
+    why: Option<String>,
+}
+
+impl Kept {
+    fn plain(folder: &Path) -> Kept {
+        Kept {
+            folder: folder.to_path_buf(),
+            why: None,
+        }
+    }
+
+    /// The repository in `folder`, unless it is a downloaded copy.
+    fn unless_copy(folder: &Path) -> Option<Kept> {
+        let why = downloaded(folder).err()?;
+        Some(Kept {
+            folder: folder.to_path_buf(),
+            why: Some(why),
+        })
+    }
+
+    pub(super) fn refusal(&self) -> String {
+        match &self.why {
+            Some(why) => format!("{}: {why}", holds_repository(&self.folder)),
+            None => holds_repository(&self.folder),
+        }
+    }
 }
 
 /// Refuses a folder that holds a repository (see `repository_in`), or one it cannot walk by `deadline`.
@@ -42,7 +74,7 @@ pub(super) fn no_repository(
     copies: bool,
 ) -> Result<(), String> {
     match repository_in(path, root, deadline, copies)? {
-        Some(folder) => Err(holds_repository(&folder)),
+        Some(kept) => Err(kept.refusal()),
         None => Ok(()),
     }
 }
@@ -159,24 +191,26 @@ fn repository_in(
     root: Option<&Path>,
     deadline: Option<Instant>,
     copies: bool,
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Option<Kept>, String> {
     let mut failed = None;
     let mut folders = vec![path.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let scratch = scratch(root, &folder);
-        let mut copy = None;
         for (entry, is_folder) in entries(&folder, &mut failed) {
             if deadline.is_some_and(|deadline| crate::clock::stopwatch() >= deadline) {
                 return Err(slow_walk(path));
             }
             if entry.file_name() == ".git" {
-                if !*copy.get_or_insert_with(|| copies && downloaded(&folder).is_ok()) {
-                    return Ok(Some(folder.clone()));
+                if !copies {
+                    return Ok(Some(Kept::plain(&folder)));
+                }
+                if let Some(kept) = Kept::unless_copy(&folder) {
+                    return Ok(Some(kept));
                 }
                 continue;
             }
             if entry.file_name() == "HEAD" && bare(&folder) {
-                return Ok(Some(folder.clone()));
+                return Ok(Some(Kept::plain(&folder)));
             }
             if is_folder && Some(entry.path()) != scratch {
                 folders.push(entry.path());
@@ -237,10 +271,10 @@ pub(super) fn files(found: &Found) -> Result<Files, String> {
     })
 }
 
-/// The folder of a repository the branch of the worktree does not hold: one in an ignored file, as
+/// A repository the branch of the worktree does not hold: one in an ignored file, as
 /// `repository_in` finds it, or a `.git` in a folder of tracked files. A tracked folder laid out as a
 /// bare repository is on the branch. It walks every ignored file, so call it off the tick.
-fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>, String> {
+fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<Kept>, String> {
     let folders: HashSet<&Path> = files
         .tracked
         .iter()
@@ -250,7 +284,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
     for folder in folders {
         let folder = worktree.join(folder);
         if fs::symlink_metadata(folder.join(".git")).is_ok() {
-            return Ok(Some(folder));
+            return Ok(Some(Kept::plain(&folder)));
         }
     }
     let mut failed = None;
@@ -264,7 +298,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
             });
         match held {
             Ok(None) => {}
-            Ok(Some(folder)) => return Ok(Some(folder)),
+            Ok(Some(kept)) => return Ok(Some(kept)),
             Err(reason) => {
                 failed.get_or_insert(reason);
             }
@@ -273,7 +307,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
             .iter()
             .any(|name| path.file_name().is_some_and(|file| file == *name));
         if let Some(parent) = path.parent().filter(|parent| part && bare(parent)) {
-            return Ok(Some(parent.to_path_buf()));
+            return Ok(Some(Kept::plain(parent)));
         }
     }
     failed.map_or(Ok(None), Err)
@@ -281,7 +315,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
 
 /// As `unsaved_repository`, in every folder, so it also finds what appeared after `files` was read.
 /// A downloaded copy counts when no ignored file holds it.
-pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<PathBuf>, String> {
+pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<Kept>, String> {
     let ignored: HashSet<&Path> = files.ignored.iter().map(PathBuf::as_path).collect();
     let tracked: HashSet<&Path> = files
         .tracked
@@ -304,19 +338,21 @@ pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<PathB
             .any(|part| ignored.contains(part))
             .then(|| scratch(Some(root), &folder))
             .flatten();
-        let copy =
-            || at.ancestors().any(|part| ignored.contains(part)) && downloaded(&folder).is_ok();
+        let in_ignored = at.ancestors().any(|part| ignored.contains(part));
         for entry in fs::read_dir(&folder).map_err(unread)? {
             let entry = entry.map_err(unread)?;
             let name = entry.file_name();
             if name == ".git" {
-                if !copy() {
-                    return Ok(Some(folder));
+                if !in_ignored {
+                    return Ok(Some(Kept::plain(&folder)));
+                }
+                if let Some(kept) = Kept::unless_copy(&folder) {
+                    return Ok(Some(kept));
                 }
                 continue;
             }
             if name == "HEAD" && bare(&folder) && !on_branch() {
-                return Ok(Some(folder));
+                return Ok(Some(Kept::plain(&folder)));
             }
             if entry.file_type().map_err(unread)?.is_dir() && Some(entry.path()) != scratch {
                 folders.push(entry.path());
@@ -330,7 +366,7 @@ pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<PathB
 pub(super) struct Walk {
     /// The worktree's HEAD, index and the folders down to the repository, hashed.
     of: u64,
-    folder: PathBuf,
+    kept: Kept,
 }
 
 static WALKS: Mutex<Option<HashMap<PathBuf, Walk>>> = Mutex::new(None);
@@ -362,28 +398,38 @@ fn mark(worktree: &Path, folder: &Path) -> Result<u64, String> {
 
 /// The repository the last walk found, while what kept the worktree did not change. A clone that
 /// became a downloaded copy, such as by a push, calls for the walk again.
-pub(super) fn known(worktree: &Path) -> Option<PathBuf> {
+pub(super) fn known(worktree: &Path) -> Option<Kept> {
     let known = walks()
         .as_ref()
         .and_then(|walks| walks.get(worktree))
-        .map(|walk| (walk.of, walk.folder.clone()));
-    let (of, folder) = known?;
-    let copy = || fs::symlink_metadata(folder.join(".git")).is_ok() && downloaded(&folder).is_ok();
-    (repository(&folder) && mark(worktree, &folder) == Ok(of) && !copy()).then_some(folder)
+        .map(|walk| (walk.of, walk.kept.clone()));
+    let (of, kept) = known?;
+    let folder = &kept.folder;
+    if !repository(folder) || mark(worktree, folder) != Ok(of) {
+        return None;
+    }
+    if fs::symlink_metadata(folder.join(".git")).is_err() {
+        return Some(kept);
+    }
+    let why = downloaded(folder).err()?;
+    Some(Kept {
+        why: kept.why.as_ref().map(|_| why),
+        ..kept
+    })
 }
 
 /// What `unsaved_repository` says, kept for `known`.
-pub(super) fn walked(worktree: &Path, files: &Files) -> Result<Option<PathBuf>, String> {
+pub(super) fn walked(worktree: &Path, files: &Files) -> Result<Option<Kept>, String> {
     let found = unsaved_repository(worktree, files)?;
     let mut walk = None;
-    if let Some(folder) = &found {
+    if let Some(kept) = &found {
         // One that went since the walk would otherwise keep the worktree for good.
-        walk = mark(worktree, folder)
+        walk = mark(worktree, &kept.folder)
             .ok()
-            .filter(|_| repository(folder))
+            .filter(|_| repository(&kept.folder))
             .map(|of| Walk {
                 of,
-                folder: folder.clone(),
+                kept: kept.clone(),
             });
     }
     let mut walks = walks();
@@ -414,13 +460,14 @@ mod tests {
     #[test]
     fn a_removal_keeps_a_worktree_whose_ignored_files_hold_a_repository() {
         let (home, found) = Home::new("repository");
-        for made in [&["-q", "--bare", "target/o.git"][..], &["-q", "target/n"]] {
+        let bare = &["-q", "--bare", "target/o.git"][..];
+        for (made, why) in [(bare, ""), (&["-q", "target/n"], ": it has no remote")] {
             sh(&found.path, &[&["init"], made].concat());
             let folder = found.path.join(made[made.len() - 1]);
             let refused = retire(&home.0, &found).unwrap_err();
             assert_eq!(
                 refused,
-                format!("{} holds a git repository", folder.display())
+                format!("{} holds a git repository{why}", folder.display())
             );
             fs::remove_dir_all(folder).unwrap();
         }
@@ -511,7 +558,7 @@ mod tests {
         let tree = &found.path;
         sh(tree, &["init", "-q", "target/a/n"]);
         let refused = format!(
-            "{} holds a git repository",
+            "{} holds a git repository: it has no remote",
             tree.join("target/a/n").display()
         );
         let walk = || removable(&home.0, &found, false).unwrap_err();
@@ -557,7 +604,8 @@ mod tests {
         let target = found.path.join("target/sealed");
         sh(&found.path, &["init", "-q", "target/sealed/n"]);
         sealed(target.clone());
-        let refused = format!("{} holds a git repository", target.join("n").display());
+        let n = target.join("n");
+        let refused = format!("{} holds a git repository: it has no remote", n.display());
         assert_eq!(removable(&home.0, &found, false), Err(refused));
         fs::remove_dir_all(target.join("n")).unwrap();
 
@@ -615,7 +663,8 @@ mod tests {
         let refused = removable(&home.0, &found, false).unwrap_err();
 
         let n = hidden.join("target/n");
-        assert_eq!(refused, format!("{} holds a git repository", n.display()));
+        let held = format!("{} holds a git repository: it has no remote", n.display());
+        assert_eq!(refused, held);
     }
 
     #[test]
@@ -664,7 +713,7 @@ mod tests {
         for name in ["target/a", "target/z"] {
             sh(&found.path, &["init", "-q", name]);
             let at = found.path.join(name);
-            let reason = format!("{} holds a git repository", at.display());
+            let reason = format!("{} holds a git repository: it has no remote", at.display());
             assert_eq!(held(), Ok(Some(reason)));
             fs::remove_dir_all(at).unwrap();
         }

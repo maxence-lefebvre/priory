@@ -1,8 +1,7 @@
 //! Disposing of a worktree that was taken, and deleting its branch.
 
 use super::{
-    Found, Held, Mounts, Taken, discard, holds_repository, mountinfo, occupant, repository_left,
-    task_of, unmounted,
+    Found, Held, Mounts, Taken, discard, mountinfo, occupant, repository_left, task_of, unmounted,
 };
 #[cfg(test)]
 use super::{detach, removable_under, take_under};
@@ -61,7 +60,7 @@ pub(super) fn dispose_under(home: &Path, taken: &Taken, mounts: Mounts) -> Resul
     let aside = &taken.aside;
     let checked =
         unmounted(aside, mounts).and_then(|()| match repository_left(aside, &taken.files)? {
-            Some(folder) => Err(holds_repository(&folder)),
+            Some(kept) => Err(kept.refusal()),
             None => Ok(()),
         });
     let reason = match checked {
