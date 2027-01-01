@@ -5,6 +5,10 @@ sleep until an event. This page lists each tool with its arguments, and with its
 refusals where it has them. [Tools](../daemon/tools.md) explains how a run uses them: which tools end a turn, how a
 subscription carries events, and how the task moves on.
 
+An argument whose schema is an object or an array may also come as a JSON string of that type,
+such as `"any": "[{\"type\": \"time\", \"until\": \"1 hour\"}]"`. The server parses it before the
+tool reads it. A string that does not parse to that type reaches the tool as it is.
+
 ## `result(outcome, summary, evidence?, commit?, reason?, confidence?, rationale?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?, links?)`
 
 `result` stores the run's result and ends the step. Nothing can change or delete a stored result.
@@ -96,7 +100,7 @@ it sorts an item as `persons-call` and no ask of the task names the item's URL i
 so a later result need not name it. One refusal names every item without a class. A `result`
 cannot coexist with an open ask, so the agent asks, reads the answer in its next turn and then
 sends the result. That holds for an earlier run's open ask too: a run woken by a schedule tick or an
-event gets `run <id> already waits on ask <n>` until the person answers. The refusals read:
+event gets `run <id> already waits on ask <n>: end your turn; the answer or event arrives as your next prompt` until the person answers. The refusals read:
 
 ```text
 feedback item https://github.com/owner/name/pull/57#discussion_r803 has no class: feedback must be an object from each item's URL to trivial, nothing-to-do or persons-call

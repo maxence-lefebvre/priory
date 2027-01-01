@@ -128,6 +128,25 @@ fn later_check_the_parent_ends_done_while_its_check_waits_held_and_both_pages_na
 }
 
 #[test]
+fn later_check_takes_when_as_a_json_string() {
+    let mut setup = leaving("later-string");
+    let mut call = check_later("Compare errors", "1 hour");
+    call["arguments"]["when"] = json!(call["arguments"]["when"].to_string());
+    setup.calls(&[json!([call, result("passed")])]);
+    setup.publish(&requested(42));
+    setup.start();
+
+    setup.until("tasks", |rows| {
+        parent_is(rows, "done") && checks_of(rows, PARENT).iter().any(|row| row[4] == "held")
+    });
+    assert!(
+        replies(&setup).iter().all(|(_, failed)| !failed),
+        "{:?}",
+        replies(&setup)
+    );
+}
+
+#[test]
 fn later_check_a_restart_before_the_date_keeps_it_held() {
     let mut setup = left_and_done("later-restart");
     let held = |setup: &Setup| -> Vec<[String; 3]> {
