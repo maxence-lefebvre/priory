@@ -54,6 +54,18 @@ if [ "${1-}" = --version ]; then
   echo '2.1.330 (Claude Code)'
   exit 0
 fi
+# `claude auth status --json` appends CLAUDE_CONFIG_DIR, or unset, to auth-status.log. It answers as
+# Claude Code 2.1.358 does, with an email and organization: signed in when the config folder, or
+# HOME's .claude, holds signed-in; signed out, with exit 1, otherwise.
+if [ "${1-}" = auth ] && [ "${2-}" = status ]; then
+  echo "${CLAUDE_CONFIG_DIR-unset}" >> "$FAKE_DIR/auth-status.log"
+  if [ -e "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/signed-in" ]; then
+    echo '{"loggedIn": true, "authMethod": "claude.ai", "email": "person@example.com", "orgName": "Example Org", "subscriptionType": "max"}'
+    exit 0
+  fi
+  echo '{"loggedIn": false, "authMethod": "none"}'
+  exit 1
+fi
 # `claude --cloud DESCRIPTION` appends a placeholder for session n's prompt to cloud.log, ended by
 # ---, and to cloud-seen.log one line with its folder, its branch heads, how many files `git status`
 # lists and CCR_FORCE_BUNDLE. Then it prints what Claude Code 2.1.331 prints once it created a cloud
@@ -185,18 +197,22 @@ if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
   exit 1
 fi
 # A -p call with stream-json is the usage probe: it appends its args, ended by ---, to
-# usage-probe.log, exits 1 with FAKE_DIR/usage-probe-fail, and otherwise prints an init line, a
-# rate_limit_event whose rate_limit_info is FAKE_DIR/rate-limit-info when that file exists, and a result.
-# FAKE_DIR/handler-probe, a shell script, runs first.
+# usage-probe.log, and CLAUDE_CONFIG_DIR, or unset, to usage-probe-dirs.log. It exits 1 with
+# FAKE_DIR/usage-probe-fail, and otherwise prints an init line, a rate_limit_event whose
+# rate_limit_info is the config folder's rate-limit-info, else FAKE_DIR/rate-limit-info, when that
+# file exists, and a result. FAKE_DIR/handler-probe, a shell script, runs first.
 if [[ " $* " == *" -p "* && " $* " == *" stream-json "* ]]; then
   { printf '%s\n' "$@"; echo '---'; } >> "$FAKE_DIR/usage-probe.log"
+  echo "${CLAUDE_CONFIG_DIR-unset}" >> "$FAKE_DIR/usage-probe-dirs.log"
   [ -e "$FAKE_DIR/handler-probe" ] && sh "$FAKE_DIR/handler-probe"
   if [ -e "$FAKE_DIR/usage-probe-fail" ]; then
     echo 'Error: not logged in' >&2
     exit 1
   fi
   echo '{"type":"system","subtype":"init","tools":[]}'
-  [ -e "$FAKE_DIR/rate-limit-info" ] && jq -c '{type: "rate_limit_event", rate_limit_info: .}' "$FAKE_DIR/rate-limit-info"
+  info="$FAKE_DIR/rate-limit-info"
+  [ -n "${CLAUDE_CONFIG_DIR-}" ] && [ -e "$CLAUDE_CONFIG_DIR/rate-limit-info" ] && info="$CLAUDE_CONFIG_DIR/rate-limit-info"
+  [ -e "$info" ] && jq -c '{type: "rate_limit_event", rate_limit_info: .}' "$info"
   echo '{"type":"result","subtype":"success","is_error":false,"result":"hi"}'
   exit 0
 fi

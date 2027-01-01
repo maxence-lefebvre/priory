@@ -1,6 +1,7 @@
 //! Usage caps: new runs wait while the Claude plan's usage reading is at a cap's ceiling, or
 //! stale. See `docs/daemon/spend.md#usage-caps`.
 
+pub mod accounts;
 pub mod kept;
 pub mod meters;
 pub mod overrides;
@@ -435,11 +436,28 @@ pub fn statuses(
     now: Timestamp,
     zone: &TimeZone,
 ) -> Vec<Status> {
+    statuses_of(caps, home, &readings::account(), true, now, zone)
+}
+
+/// What no reading of an account other than the main one comes from.
+pub const OTHER: &str = "the probe has not read this account yet";
+
+/// `statuses` of the account whose readings are kept under `account`. Only the `main` account
+/// reads the snapshot file and a cap's `source`: they hold the person's own sessions, which run
+/// on it.
+pub fn statuses_of(
+    caps: &BTreeMap<PlanWindow, UsageCap>,
+    home: &Path,
+    account: &str,
+    main: bool,
+    now: Timestamp,
+    zone: &TimeZone,
+) -> Vec<Status> {
     if caps.is_empty() {
         return Vec::new();
     }
-    let snapshot = read();
-    let (stored, notes) = match readings::stored(home, &readings::account()) {
+    let snapshot = if main { read() } else { Err(OTHER.to_owned()) };
+    let (stored, notes) = match readings::stored(home, account) {
         Some((stored, notes)) => (Some(Ok(stored)), notes),
         None => (None, kept::Notes::new()),
     };
@@ -449,6 +467,7 @@ pub fn statuses(
             let own = cap
                 .source
                 .as_ref()
+                .filter(|_| main)
                 .map(|source| read_source(source, *window));
             let picked = pick(
                 *window,

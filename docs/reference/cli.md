@@ -44,6 +44,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory trigger`](#priory-trigger) | Polls a trigger once and requests one staged task |
 | [`priory pause`](#priory-pause) | Stops tasks from starting |
 | [`priory budget`](#priory-budget) | Shows or sets today's usage cap ceiling |
+| [`priory accounts`](#priory-accounts) | Lists this runner's Claude accounts and their readings |
 | [`priory unpause`](#priory-unpause) | Lets tasks start again |
 | [`priory autopilot`](#priory-autopilot) | Lets the daemon answer eligible asks for a while |
 | [`priory move`](#priory-move) | Moves a task to another band or place in the queue |
@@ -614,6 +615,8 @@ Prints one line per usage cap, or sets today's ceiling of one.
 
 Each line holds its reading, today's ceiling, whether new runs wait, and which source took the reading and when, such as `seven_day: 41% used of today's ceiling of 40%; new runs wait; read by a run at Thu 21:50`. It fails for a factory with no usage cap.
 
+When this runner's runner file names other `accounts`, it prints one block per account, `main` first, each headed by the account's name, and `--json` gives each cap's object an `account`, its name. Only `main`'s block holds or starts runs: the others show their readings.
+
 With no fresh reading, a cap with `stale = "start"` says why new runs start, such as `new runs start, since stale = "start" counts the last reading, 64%, which is below the ceiling`. It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`.
 
 It names each reading that waits for a probe, or their count and range when several wait, such as `9 numbers from 3% to 53% wait for a probe`, and a failing probe, such as `the probe fails since Thu 21:52: it gave no rate_limit_event (exit status: 1)`.
@@ -628,6 +631,22 @@ It works while the daemon is stopped, and the daemon reads it at its next admiss
 | `--window five_hour\|seven_day` | The cap whose ceiling budget set sets; seven_day when unset |
 
 See [`factory.toml`: \[caps.usage.&lt;window>\]](factory.md#capsusagewindow), [`serve` endpoints: Queue](serve.md#queue), [Desk: Pause](../daemon/desk.md#pause) and [Spend caps: Usage caps](../daemon/spend.md#usage-caps).
+
+### `priory accounts`
+
+- `priory accounts [DIR] [--json]`
+
+Prints one line per Claude account of this runner: `main`, the account the daemon runs with, then each account its runner file names under `accounts`.
+
+Each line holds the account's name, its config folder, whether it is signed in, and each window's newest reading with its time, such as `seven_day 41% at Thu 21:50`. Whether it is signed in comes from `loggedIn` of `claude auth status --json`, run with the account's `CLAUDE_CONFIG_DIR`. It keeps nothing else of that answer, and reads no credential file.
+
+An account signed in to the same account as an earlier one shows that one's readings, with a notice. With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set in its environment, every folder would read one account: it says so, and the daemon probes only `main`. No run uses an account other than `main` yet.
+
+| Flag | Meaning |
+| ---- | ------- |
+| `--json` | Prints {"accounts": [...], "notices": [...]}, each account with name, folder, account, same_as, signed_in, error and windows |
+
+See [Spend caps: Several accounts](../daemon/spend.md#several-accounts) and [Runners: Accounts](runners.md#accounts).
 
 ### `priory unpause`
 

@@ -1,5 +1,6 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use priory_core::plan_usage::accounts;
 use priory_core::plan_usage::overrides::{self, Override};
 use priory_core::plan_usage::{self, Status, Verdict};
 use priory_factory::factory;
@@ -55,15 +56,60 @@ pub(crate) fn budget(args: Vec<String>) -> ExitCode {
                 ),
             );
         }
-        let statuses = plan_usage::statuses(&caps, &home, now, &zone);
-        if json {
-            let all: Vec<_> = statuses.iter().map(Status::json).collect();
-            println!("{}", serde_json::Value::from(all));
+        let named = accounts::named(&factory);
+        if named.is_empty() {
+            let statuses = plan_usage::statuses(&caps, &home, now, &zone);
+            if json {
+                let all: Vec<_> = statuses.iter().map(Status::json).collect();
+                println!("{}", serde_json::Value::from(all));
+                return ExitCode::SUCCESS;
+            }
+            for status in &statuses {
+                let applies = caps[&status.window].applies(now);
+                println!("{}", line(status, applies, &shown));
+            }
             return ExitCode::SUCCESS;
         }
-        for status in &statuses {
-            let applies = caps[&status.window].applies(now);
-            println!("{}", line(status, applies, &shown));
+        let mut all = accounts::resolve(&named);
+        let token = accounts::token();
+        if token.is_some() {
+            all.truncate(1);
+        }
+        let (mut listed, mut notices) = (Vec::new(), Vec::new());
+        for account in &all {
+            if let Some(notice) = accounts::same_notice(account) {
+                notices.push(notice);
+                continue;
+            }
+            let Some(id) = account.readings() else {
+                notices.push(format!(
+                    "{}: {} names no account: sign it in with CLAUDE_CONFIG_DIR={} claude auth login",
+                    account.name, account.folder, account.folder
+                ));
+                continue;
+            };
+            let statuses = plan_usage::statuses_of(&caps, &home, id, account.main(), now, &zone);
+            if !json {
+                println!("{}:", account.name);
+            }
+            for status in &statuses {
+                if json {
+                    let mut entry = status.json();
+                    entry["account"] = account.name.clone().into();
+                    listed.push(entry);
+                    continue;
+                }
+                let applies = caps[&status.window].applies(now);
+                println!("  {}", line(status, applies, &shown));
+            }
+        }
+        notices.extend(token.map(accounts::token_notice));
+        if json {
+            println!("{}", serde_json::Value::from(listed));
+            return ExitCode::SUCCESS;
+        }
+        for notice in notices {
+            println!("{notice}");
         }
         return ExitCode::SUCCESS;
     };

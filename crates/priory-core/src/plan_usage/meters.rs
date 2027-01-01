@@ -23,20 +23,60 @@ pub struct Account {
 }
 
 /// The body of `GET /api/usage` at `now`: the daemon's account, the one its runs use, from its
-/// reading in Priory's `home` and the snapshot file.
-pub fn read(home: &Path, caps: &BTreeMap<PlanWindow, UsageCap>, now: Timestamp) -> Value {
-    let id = readings::account();
-    let (stored, notes) = match readings::stored(home, &id) {
-        Some((stored, notes)) => (Some(Ok(stored)), notes),
-        None => (None, Notes::new()),
-    };
-    let account = Account {
-        stored,
-        notes,
-        snapshot: super::read(),
-        id,
-    };
-    meters(&[account], caps, &overrides::read(home), now)
+/// reading in Priory's `home` and the snapshot file, then each other account of `named`, the
+/// runner file's `accounts`, from its reading alone. With other accounts, each carries its `name`.
+pub fn read(
+    home: &Path,
+    caps: &BTreeMap<PlanWindow, UsageCap>,
+    named: &BTreeMap<String, String>,
+    now: Timestamp,
+) -> Value {
+    let mut accounts = super::accounts::resolve(named);
+    if super::accounts::token().is_some() {
+        accounts.truncate(1);
+    }
+    let read: Vec<(String, Account)> = accounts
+        .iter()
+        .filter_map(|account| {
+            let id = account.readings()?.to_owned();
+            let (stored, notes) = match readings::stored(home, &id) {
+                Some((stored, notes)) => (Some(Ok(stored)), notes),
+                None => (None, Notes::new()),
+            };
+            let snapshot = match account.main() {
+                true => super::read(),
+                false => Err(super::OTHER.to_owned()),
+            };
+            let read = Account {
+                stored,
+                notes,
+                snapshot,
+                id,
+            };
+            Some((account.name.clone(), read))
+        })
+        .collect();
+    let (names, read): (Vec<String>, Vec<Account>) = read.into_iter().unzip();
+    let mut body = meters(&read, caps, &overrides::read(home), now);
+    if named.is_empty() {
+        return body;
+    }
+    // `meters` leaves out an account with nothing to show, so each entry finds its name by id.
+    let by_id: BTreeMap<&str, &str> = read
+        .iter()
+        .zip(&names)
+        .map(|(account, name)| (account.id.as_str(), name.as_str()))
+        .collect();
+    if let Some(shown) = body["accounts"].as_array_mut() {
+        for entry in shown {
+            let name = entry["account"]
+                .as_str()
+                .and_then(|id| by_id.get(id))
+                .copied();
+            entry["name"] = name.into();
+        }
+    }
+    body
 }
 
 /// Each account that has a reading, is billed by use, or has a cap to show, with one entry per

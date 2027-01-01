@@ -148,6 +148,14 @@
   },
   "description": "`runners/<tailscale-hostname>.toml` or `.yaml`: a machine that runs agents. Capacity is\nmeasured live, so the file holds the platform and the share its agents may take.",
   "properties": {
+    "accounts": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "This machine's other Claude accounts: a name, such as `second`, and the account's config\nfolder, such as `\"~/.claude-second\"`. The main account, the daemon's own, needs no entry.",
+      "type": "object"
+    },
     "agents": {
       "anyOf": [
         {

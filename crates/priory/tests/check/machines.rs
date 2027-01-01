@@ -222,3 +222,43 @@ fn linear_blocker_closes_takes_closed_or_released() {
     ));
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
+
+#[test]
+fn a_runner_file_s_accounts_refuse_main_and_two_names_with_one_folder() {
+    let main = format!("{RUNNER}\naccounts = {{ main = \"~/.claude-main\" }}\n");
+    let shared = format!(
+        "{RUNNER}\naccounts = {{ second = \"~/.claude-second\", third = \"~/.claude-second/\" }}\n"
+    );
+    let apart = format!(
+        "{RUNNER}\naccounts = {{ second = \"~/.claude-second\", third = \"~/.claude-third\" }}\n"
+    );
+
+    let main = check(&factory(
+        "accounts-main",
+        &with("runners/desktop.toml", &main),
+    ));
+    let shared = check(&factory(
+        "accounts-shared",
+        &with("runners/desktop.toml", &shared),
+    ));
+    let apart = check(&factory(
+        "accounts-apart",
+        &with("runners/desktop.toml", &apart),
+    ));
+
+    assert_eq!(
+        (main.code, main.stderr.as_str()),
+        (
+            1,
+            "runners/desktop.toml:2: `accounts` names `main`, which is the daemon's own account and needs no entry\n"
+        )
+    );
+    assert_eq!(
+        (shared.code, shared.stderr.as_str()),
+        (
+            1,
+            "runners/desktop.toml:2: `accounts` gives `second` and `third` one folder, ~/.claude-second/: give each account its own\n"
+        )
+    );
+    assert_eq!(apart.code, 0, "{}", apart.stderr);
+}

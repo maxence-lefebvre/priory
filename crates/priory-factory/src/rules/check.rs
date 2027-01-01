@@ -63,6 +63,9 @@ pub(super) fn check_with(factory: &Factory, kit: Option<&KitFiles>) -> Vec<Probl
     }
     for runner in factory.runners.values() {
         check_give_up(runner, runner.value.memory.give_up_after, &mut problems);
+        for message in runner.value.account_problems() {
+            problems.push(problem(runner, runner.lines.field("accounts"), message));
+        }
     }
     let bands = factory.bands();
     if let Some(settings) = &factory.settings {

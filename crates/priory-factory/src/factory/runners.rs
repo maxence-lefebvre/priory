@@ -24,6 +24,42 @@ pub struct Runner {
     pub memory: MemoryGate,
     /// This machine's `[moves]`, in place of the factory's.
     pub moves: Option<super::Moves>,
+    /// This machine's other Claude accounts: a name, such as `second`, and the account's config
+    /// folder, such as `"~/.claude-second"`. The main account, the daemon's own, needs no entry.
+    #[serde(default)]
+    pub accounts: std::collections::BTreeMap<String, String>,
+}
+
+impl Runner {
+    /// Why `accounts` is refused, if it is: an entry named `main`, or two names with one folder.
+    pub fn account_problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.accounts.contains_key("main") {
+            problems.push(
+                "`accounts` names `main`, which is the daemon's own account and needs no entry"
+                    .to_owned(),
+            );
+        }
+        let mut seen: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
+        for (name, folder) in &self.accounts {
+            if let Some(first) = seen.insert(folder_path(folder), name) {
+                problems.push(format!(
+                    "`accounts` gives `{first}` and `{name}` one folder, {folder}: give each account its own"
+                ));
+            }
+        }
+        problems
+    }
+}
+
+/// An account's folder as a path: `~/` stands for `$HOME`, and a trailing `/` is dropped.
+pub fn folder_path(folder: &str) -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+    let path = match (folder.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+        _ => std::path::PathBuf::from(folder),
+    };
+    path.components().collect()
 }
 
 /// The machine's operating system and CPU architecture.
