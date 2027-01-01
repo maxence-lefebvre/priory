@@ -1196,6 +1196,8 @@ One message per `priory request`, and one per report pick whose option requests 
 | `repo` | string or null | `--repo` |
 | `task` | integer, optional | The task whose run asked for it, by its number on `runner`, when `by` is `daemon` |
 | `runner` | string, optional | The runner that holds `task`, in a factory with runners |
+| `abbot` | string, optional | For a person's message to an abbot: its id |
+| `about` | object, optional | For a message to an abbot about a report: its `task` and `runner`, as the `heard` entry has them, with `series`, `date` and `headline`. See [abbots.md](abbots.md#messages) |
 
 ```json
 { "text": "Fix the docs", "person": "sam", "time": "2026-11-17T18:00:00Z", "repo": "acme/widgets" }
@@ -2891,6 +2893,7 @@ One entry of a trigger's journal. The message's `id` is the entry's id. A runner
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `kind` | string | What the entry is, such as `run`, `note` or `handover` |
+| `about` | object, optional | On a person's `heard` message to an abbot: the report it is about, as `task`, its number on `runner`, `runner` (null for a machine with no runner name), `series` and `date`. See [abbots.md](abbots.md#messages) |
 
 ```json
 {

@@ -1157,6 +1157,12 @@ pub struct CliRequested {
     /// The runner that holds `task`, in a factory with runners.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runner: Option<String>,
+    /// For a person's message to an abbot: the abbot's id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub abbot: Option<String>,
+    /// For a message to an abbot about a report: the report, with its headline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<crate::abbot::About>,
 }
 
 /// A request for a task. Only this message creates a task.
@@ -2649,6 +2655,9 @@ pub struct JournalAppended {
     /// Absent from a message older than retention.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keep: Option<JournalKeep>,
+    /// On a person's `heard` message to an abbot: the report it is about, without its headline.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<crate::abbot::About>,
 }
 
 /// A run replaces a document of its trigger's journal with `journal_put` or `priory journal put`.

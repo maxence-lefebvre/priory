@@ -37,7 +37,7 @@ pub(super) const MIGRATIONS: [&str; VERSION as usize] = [
     SCHEMA_258, SCHEMA_259, SCHEMA_260, SCHEMA_261, SCHEMA_262, SCHEMA_263, SCHEMA_264, SCHEMA_265,
     SCHEMA_266, SCHEMA_267, SCHEMA_268, SCHEMA_269, SCHEMA_270, SCHEMA_271, SCHEMA_272, SCHEMA_273,
     SCHEMA_274, SCHEMA_275, SCHEMA_276, SCHEMA_277, SCHEMA_278, SCHEMA_279, SCHEMA_280, SCHEMA_281,
-    SCHEMA_282,
+    SCHEMA_282, SCHEMA_283,
 ];
 
 /// What a migration does to the releases before it.
@@ -451,6 +451,9 @@ pub(super) const KINDS: [Kind; VERSION as usize - UNDECLARED] = [
     Kind::Additive,
     // 282 only adds `report_reads`: a release before it marks no report read, and a report it
     // writes meanwhile is unread once this release opens the file again.
+    Kind::Additive,
+    // 283 only adds `journal_abouts` and the trigger that drops a row with its entry: a release
+    // before it keeps no report with a message, whose talk then shows the words alone.
     Kind::Additive,
 ];
 

@@ -739,7 +739,14 @@ pub(crate) fn route_in(
                     (text, crate::tools::Speaker::Agent(sender))
                 }
                 None => (
-                    format!("{}{text}", crate::tools::SAYS),
+                    match crate::sections::about::of(&message.kind, &message.data) {
+                        Some(about) => format!(
+                            "{}\n{}{text}",
+                            crate::sections::about::lines(&about),
+                            crate::tools::SAYS
+                        ),
+                        None => format!("{}{text}", crate::tools::SAYS),
+                    },
                     crate::tools::Speaker::Person,
                 ),
             };

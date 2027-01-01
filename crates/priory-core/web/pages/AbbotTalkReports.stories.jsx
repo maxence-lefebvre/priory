@@ -9,7 +9,7 @@ import { keyOf } from "../queries.js";
 import { history as address, followLink, hrefOf } from "../router.js";
 import { abbot } from "../reads/abbots.js";
 import { journalEntries } from "../reads/journals.js";
-import { AVATAR_SVG, CHIEF, RAIL } from "./abbot-fixtures.js";
+import { ASK, AVATAR_SVG, CHIEF, LISTED as ASKED, RAIL } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 import { Reports, reportsKey } from "./Reports.jsx";
 
@@ -34,7 +34,7 @@ const SAID = [
 const PANEL = { ...CHIEF, needs: [], wakes: WAKES, state: "asleep", avatar: AVATAR };
 const HEADLINE = "A calm night for orders, a loud one for the old checkout page";
 const LISTED = [
-  { task: 23, date: todayAt("06:00").slice(0, 10), put: todayAt("06:03"), greeting: "Good morning", headline: HEADLINE, line: "41 orders, $2,318. 14 card errors, all on the old checkout page.", picks: { open: 2, total: 3 }, runner: null, key: null, writer: { abbot: { id: "bonjour", name: "Chief" } } },
+  { task: 23, date: todayAt("06:00").slice(0, 10), series: "trigger/nightly", put: todayAt("06:03"), greeting: "Good morning", headline: HEADLINE, line: "41 orders, $2,318. 14 card errors, all on the old checkout page.", picks: { open: 2, total: 3 }, runner: null, key: null, writer: { abbot: { id: "bonjour", name: "Chief" } } },
   { task: 19, date: todayAt("06:00").slice(0, 10), put: todayAt("05:00"), greeting: "Good morning", headline: "Written by hand", line: null, picks: { open: 0, total: 0 }, runner: null, key: null, writer: { abbot: { id: "bonjour", name: "Chief" } } },
 ];
 const REPORT = { ...structuredClone(fixture), report: { ...structuredClone(fixture.report), task: 23, headline: HEADLINE, writer: { abbot: { id: "bonjour", name: "Chief" } } } };
@@ -292,5 +292,174 @@ export const NoAbbotNoAsk = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector(".report .rdate")).not.toBeNull());
     await expect(within(canvasElement).queryByRole("link", { name: /^Ask / })).toBeNull();
+  },
+};
+
+// A message about the report the person reads: the chip on the message box, taken off for one
+// message by touch or by key, kept through a retry, and shown with the message in the thread.
+const CHIP = /^About Nightly, /;
+const chipOf = (canvasElement) => canvasElement.querySelector(".say .aabout");
+const saysSent = (server) => server.sent.filter((request) => request.method === "POST" && request.path === "/api/abbots/bonjour/say").map((request) => request.body);
+const aboutRoutes = (reply) => routes({ "POST /api/abbots/bonjour/say": reply });
+
+const typeAndSend = async (view, text) => {
+  const box = view.getByRole("textbox", { name: "Message Chief" });
+  await userEvent.type(box, text);
+  await tap(view.getByRole("button", { name: /^Send/ }));
+};
+
+/** 1280 px with a report open: the box carries the chip, a message goes about the report, and the thread shows it while the server answers late. */
+export const AboutTheReportBeside = {
+  args: { href: "/abbots/bonjour?report=23" },
+  globals: WIDE,
+  parameters: { server: aboutRoutes(late({ ok: "said", heard: "h9" })) },
+  play: async ({ canvasElement, server, step }) => {
+    const view = within(canvasElement);
+    await step("the box names the report it goes about, and a screen reader hears it", async () => {
+      await waitFor(() => expect(chipOf(canvasElement)?.textContent).toMatch(CHIP));
+      const box = view.getByRole("textbox", { name: "Message Chief" });
+      await expect(box).toHaveAccessibleDescription(CHIP);
+      await expect(box).toHaveAttribute("placeholder", "Ask Chief about this report");
+    });
+    await step("the message goes with the report, and its entry shows the chip", async () => {
+      await typeAndSend(view, "Why did this jump?");
+      await waitFor(() => expect(saysSent(server)).toHaveLength(1));
+      await expect(saysSent(server)[0]).toEqual({ text: "Why did this jump?", key: saysSent(server)[0].key, about: "23" });
+      const side = within(view.getByRole("complementary", { name: "Talk with Chief" }));
+      await side.findByText("Sending");
+      await expect(side.getByRole("link", { name: CHIP })).toHaveAttribute("href", "/abbots/bonjour?report=23");
+      server.release();
+    });
+  },
+};
+
+/** A phone under the strip: a tap on the chip's close sends the next message as before, then the chip is back. */
+export const AboutTakenOffByTouch = {
+  args: { href: "/abbots/bonjour?reading=23#talk" },
+  globals: PHONE,
+  parameters: { server: aboutRoutes({ ok: "said", heard: "h9" }) },
+  play: async ({ canvasElement, server, step }) => {
+    const view = within(canvasElement);
+    await step("the chip shows under the strip", async () => {
+      await waitFor(() => expect(chipOf(canvasElement)?.textContent).toMatch(CHIP));
+    });
+    await step("a tap on its close takes it off, and the box keeps the focus", async () => {
+      await tap(view.getByRole("button", { name: /^Leave out the report/ }));
+      await expect(chipOf(canvasElement)).toBeNull();
+      await expect(view.getByRole("textbox", { name: "Message Chief" })).toHaveFocus();
+      await expect(canvasElement.querySelector(".say [aria-live]").textContent).toMatch(/leaves out the report/);
+    });
+    await step("the message goes without it, as a message with no report always did, and the chip is back", async () => {
+      await typeAndSend(view, "Thanks.");
+      await waitFor(() => expect(saysSent(server)).toHaveLength(1));
+      await expect(Object.keys(saysSent(server)[0])).toEqual(["text", "key"]);
+      await waitFor(() => expect(chipOf(canvasElement)?.textContent).toMatch(CHIP));
+    });
+  },
+};
+
+/** 1280 px: Backspace in the empty box takes the chip off, and a Backspace with words in the box deletes a letter. */
+export const AboutTakenOffByKey = {
+  args: { href: "/abbots/bonjour?report=23" },
+  globals: WIDE,
+  parameters: { server: aboutRoutes({ ok: "said", heard: "h9" }) },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await waitFor(() => expect(chipOf(canvasElement)).not.toBeNull());
+    const box = view.getByRole("textbox", { name: "Message Chief" });
+    await userEvent.type(box, "ab{Backspace}");
+    await expect(box).toHaveValue("a");
+    await expect(chipOf(canvasElement)).not.toBeNull();
+    await userEvent.type(box, "{Backspace}{Backspace}");
+    await expect(chipOf(canvasElement)).toBeNull();
+    await expect(box).toHaveAttribute("placeholder", "Message Chief");
+  },
+};
+
+/** 1280 px: the server refuses the message, and Retry sends it about the same report. */
+export const AboutKeptThroughARetry = {
+  args: { href: "/abbots/bonjour?report=23" },
+  globals: WIDE,
+  parameters: { server: aboutRoutes(fail(500, { error: "the daemon is restarting" })) },
+  play: async ({ canvasElement, server }) => {
+    const view = within(canvasElement);
+    await waitFor(() => expect(chipOf(canvasElement)).not.toBeNull());
+    await typeAndSend(view, "Why did this jump?");
+    const side = within(view.getByRole("complementary", { name: "Talk with Chief" }));
+    await tap(await side.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(saysSent(server)).toHaveLength(2));
+    await expect(saysSent(server).map((body) => body.about)).toEqual(["23", "23"]);
+    await expect(saysSent(server)[1].key).toBe(saysSent(server)[0].key);
+  },
+};
+
+const LONG = `${HEADLINE}, and the card errors that came with it all night, each one on the same page, which the rewrite was meant to retire before the sale`;
+
+/** The thread after a reload: a message the journal holds about the report keeps its chip, which opens the report. */
+export const AboutKeptInTheThread = {
+  globals: PHONE,
+  parameters: {
+    server: routes({ "GET /api/reports?abbot=bonjour": { reports: [{ ...LISTED[0], headline: LONG }, LISTED[1]] } }),
+    seed: (cache) => {
+      seeded(cache);
+      const about = { task: 23, runner: null, series: "trigger/nightly", date: todayAt("06:00").slice(0, 10), report: "23" };
+      cache.setQueryData(journalEntries("abbot-bonjour", "heard").queryKey, page([
+        { id: "h8", kind: "heard", body: "Why did this jump?", task: "abbot:bonjour", task_id: 18, runner: null, count: 1, written: todayAt("07:40"), about },
+      ]));
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await tap(await view.findByRole("link", { name: CHIP }));
+    await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour?report=23"));
+  },
+};
+
+/** A phone under the strip, with a long headline and nothing pressed. */
+export const AboutWithALongHeadline = {
+  args: { href: "/abbots/bonjour?reading=23#talk" },
+  globals: PHONE,
+  parameters: { server: routes({ "GET /api/reports?abbot=bonjour": { reports: [{ ...LISTED[0], headline: LONG }, LISTED[1]] } }) },
+};
+
+// Whether `above` ends where `below` begins or higher, and both show whole inside the dock.
+const clear = (above, below) => {
+  const dock = above.closest(".tdock").getBoundingClientRect();
+  const [top, bottom] = [above.getBoundingClientRect(), below.getBoundingClientRect()];
+  return top.bottom <= bottom.top + 0.5 && top.top >= dock.top - 0.5 && bottom.bottom <= dock.bottom + 0.5;
+};
+
+/** 390 by 460 above the keyboard, under the strip, with an open ask: the folded ask, the chip, the box and Send show whole, empty or typed. */
+export const AboutOverAFoldedAsk = {
+  args: { href: "/abbots/bonjour?reading=23#talk" },
+  globals: { viewport: { value: "keyboardShort" } },
+  parameters: {
+    server: routes(),
+    seed: (cache) => {
+      seeded(cache);
+      cache.setQueryData(abbot("bonjour").queryKey, { ...PANEL, needs: [{ ...ASK, task: 16 }] });
+      cache.setQueryData(keyOf("asks"), { asks: [{ ...ASKED, task: 16 }], bands: [], older: { answered: 0, withdrawn: 0 } });
+    },
+  },
+  play: async ({ canvasElement, step }) => {
+    const view = within(canvasElement);
+    await waitFor(() => expect(chipOf(canvasElement)).not.toBeNull());
+    const box = view.getByRole("textbox", { name: "Message Chief" });
+    const whole = async () => {
+      const fold = await view.findByRole("button", { name: /^Answer Post the summary/ });
+      await waitFor(() => expect(clear(fold, chipOf(canvasElement))).toBe(true));
+      await expect(clear(chipOf(canvasElement), box)).toBe(true);
+      await expect(clear(fold, view.getByRole("button", { name: /^Send/ }))).toBe(true);
+    };
+    // A screen this short is a phone whose keyboard is already up, so the box has the focus.
+    await step("with the focus in the box, the ask folds, and nothing covers the fold", async () => {
+      box.focus();
+      await whole();
+      await expect(box).toHaveAttribute("placeholder", "Message Chief");
+    });
+    await step("with two lines typed, the fold still shows whole", async () => {
+      await userEvent.type(box, "Why did the card errors jump overnight, and is it the old checkout page again?");
+      await whole();
+    });
   },
 };

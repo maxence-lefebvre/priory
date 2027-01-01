@@ -1442,7 +1442,9 @@ read: any other method than `GET` gets `405`, and nothing changes.
 and `next`. `entries` holds up to 50 entries, newest first, each with `id`, `kind`, `body`, `task`
 (empty for a person's import), `runner`, `written`, `seq` (its place in the log, the same on every
 machine, or `null` while the log has yet to carry it back) and `task_id`: the number of this runner's
-newest task with that key, or `null`. `kind=KIND` keeps the entries of that kind. This runner's own entries that the log has yet
+newest task with that key, or `null`. A person's message about a report also has `about`: its
+`task`, `runner`, `series` and `date`, and `report`, the task as this machine names it, such as `7`
+or `desk:7`. `kind=KIND` keeps the entries of that kind. This runner's own entries that the log has yet
 to carry back come first, then the applied ones. `next` is the `before` of the next page, or `null`
 on the last one: a log position, or a negative number while the pages still list this runner's own
 entries.
