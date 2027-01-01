@@ -372,6 +372,30 @@ applies it as it reads the log."#,
         ],
     },
     Command {
+        verb: "count",
+        summary: "Runs a standalone runbook's count once, on its holder",
+        usage: &["priory count run [DIR] RUNBOOK"],
+        about: r#"Runs the script that the factory's `counts/<slug>.toml` names for the standalone runbook
+`RUNBOOK`, such as `runbook:framework-move` or `framework-move`, and publishes what came of it.
+
+It runs only on the runner that holds the runbook open. It fetches the repository into the checkout
+it keeps under Priory's home, checks out the default branch's head with no change of its own, and
+runs the script there with the repository, the commit and the open pull requests on stdin. The
+script gets `PATH`, `LANG`, `HOME`, `PRIORY_FACTORY`, `PRIORY_RUNBOOK` and the variables its `env`
+names, and no more.
+
+A count that adds up is published as `priory.count.taken`, or `priory.count.same` when it changed
+nothing. A run that fails, runs past its timeout, or prints a count that does not add up is
+published as `priory.count.failed` with the reason, and the command exits 1. The script's stderr
+stays on this machine, in the file the command names."#,
+        see: &[
+            "daemon/counts.md",
+            "reference/counts.md",
+            "reference/events.md#counts",
+        ],
+        flags: &[],
+    },
+    Command {
         verb: "adopt",
         summary: "Parks a task on open pull requests no task owns",
         usage: &["priory adopt [DIR] TRIGGER [PR...]"],

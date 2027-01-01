@@ -67,14 +67,19 @@ fn standalone(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
         [key],
         |row| row.get(0),
     )?;
-    Ok(Some(json!({
+    let mut shown = json!({
         "runbook": head,
         "done": done(&steps),
         "total": counted(&steps),
         "updated": updated.or_else(|| head["opened"].as_str().map(str::to_owned)),
         "steps": steps,
         "notes": notes(db, key)?,
-    })))
+    });
+    let count = crate::count::shown(db, key)?;
+    if !count.is_null() {
+        shown["count"] = count;
+    }
+    Ok(Some(shown))
 }
 
 /// The newest task here with key `task`, the one that opened a runbook, as `{id, active}` for its

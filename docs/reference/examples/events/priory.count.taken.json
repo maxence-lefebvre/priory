@@ -1,0 +1,38 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a70",
+  "type": "priory.count.taken",
+  "subject": "runbook:framework-move",
+  "time": "2027-01-21T14:05:01Z",
+  "data": {
+    "runbook": "runbook:framework-move",
+    "started": "2027-01-21T14:05:00Z",
+    "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+    "branch": "main",
+    "unit": "operation",
+    "units": "operations",
+    "count": {
+      "version": 1,
+      "total": 40,
+      "groups": [
+        {
+          "key": "billing",
+          "title": "Billing",
+          "issue": "linear:ENG-412",
+          "total": 40,
+          "merged": 22,
+          "in_pull_request": 12,
+          "left": 6,
+          "set_aside": [],
+          "pull_requests": [
+            {
+              "pull_request": "github:acme/api#531",
+              "count": 12
+            }
+          ]
+        }
+      ]
+    },
+    "runner": null
+  },
+  "links": []
+}

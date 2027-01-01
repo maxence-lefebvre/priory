@@ -12,6 +12,7 @@ import { TitleBar } from "../components/TitleBar.jsx";
 import { bookRung, ladderWords } from "../ladder.js";
 import { openKeys } from "../components/KeysSheet.jsx";
 import { PageState } from "../components/PageState.jsx";
+import { RunbookCount } from "../components/RunbookCount.jsx";
 import { Time } from "../components/Text.jsx";
 import { clock, date, today } from "../times.js";
 import { useStore } from "../hooks/useData.js";
@@ -192,6 +193,7 @@ const Runbook = memo(function Runbook({ runbook, order, picked, compact }) {
         </div>
       </div>
       {note ? <p className="note" role="status">{note}</p> : null}
+      <RunbookCount count={runbook.count} />
       <p className="lstate rbprog" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={words}><Segments rungs={rungsOf(order)} /><span aria-hidden="true">{words}</span></p>
       <label className="find rbfind">
         <Icon name="search" size="s15" /><span className="sr">Filter steps</span>

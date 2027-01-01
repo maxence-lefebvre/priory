@@ -165,6 +165,12 @@ pub const RUNBOOK_ORDER: &str = "priory.runbook.order";
 pub const RUNBOOK_OPENED: &str = "priory.runbook.opened";
 /// A person closes a runbook that belongs to no batch.
 pub const RUNBOOK_CLOSED: &str = "priory.runbook.closed";
+/// A runbook's holder ran its count, and the numbers, pull requests or names changed.
+pub const COUNT_TAKEN: &str = "priory.count.taken";
+/// A runbook's holder ran its count, and nothing changed since the last one it took.
+pub const COUNT_SAME: &str = "priory.count.same";
+/// A runbook's holder ran its count, and the run failed or printed a count it refused.
+pub const COUNT_FAILED: &str = "priory.count.failed";
 const LABELED: &str = "github.issues.labeled";
 const OPENED: &str = "github.issues.opened";
 pub const ISSUE_CLOSED: &str = "github.issues.closed";
@@ -435,6 +441,9 @@ pub fn output() -> Output {
             RUNBOOK_ORDER,
             RUNBOOK_OPENED,
             RUNBOOK_CLOSED,
+            COUNT_TAKEN,
+            COUNT_SAME,
+            COUNT_FAILED,
         ])
 }
 

@@ -62,6 +62,7 @@ fn generated() -> Vec<(String, Value)> {
         config::<AsksCases>("asks-cases"),
         config::<Benchmark>("benchmark"),
         config::<priory_factory::abbots::Abbot>("abbot"),
+        config::<priory_factory::factory::Count>("count"),
         config::<MemoryFrontmatter>("memory"),
         config::<Case>("case"),
         config::<GhAnswer>("case-gh"),
@@ -175,6 +176,9 @@ fn generated() -> Vec<(String, Value)> {
         event::<RunbookOrder>("priory.runbook.order"),
         event::<RunbookOpened>("priory.runbook.opened"),
         event::<RunbookClosed>("priory.runbook.closed"),
+        event::<CountTaken>("priory.count.taken"),
+        event::<CountSame>("priory.count.same"),
+        event::<CountFailed>("priory.count.failed"),
     ]
 }
 

@@ -284,7 +284,9 @@ pub(crate) fn route_in(
     }
     // Before the trial check, which only concerns source events: a view-only machine folds a
     // runbook message whatever its fields, and a runner must end with the same runbook.
-    if crate::runbook::fold::handle(tx, factory, message)?.is_some() {
+    if crate::runbook::fold::handle(tx, factory, message)?.is_some()
+        || crate::count::handle(tx, factory, message)?.is_some()
+    {
         return Ok(Vec::new());
     }
     // A trial copy only gives its staged request a source: the event itself reaches tasks as the
