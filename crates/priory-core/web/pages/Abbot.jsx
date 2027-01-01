@@ -28,7 +28,7 @@ import { Conversation, TalkDock, useNotSent, useThread } from "./AbbotTalk.jsx";
 import { Plan } from "./AbbotPlan.jsx";
 import { useDocked } from "./TaskPage.jsx";
 import { WakeBars, Watching } from "./AbbotWatching.jsx";
-import { LatestReports, OpenReport, OwnReports, ReadingStrip } from "./AbbotReports.jsx";
+import { LatestReports, OpenReport, OwnReports, ReadingStrip, useAbout } from "./AbbotReports.jsx";
 import { usePlace } from "./place.js";
 
 export { AbbotDock } from "./AbbotTalk.jsx";
@@ -132,6 +132,8 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   const talking = Boolean(opened) && !compact && beside;
   // The head's "thinking" needs the exchange, so an awake abbot reads it while another view shows.
   const thread = useThread(id, panel, view === "talk" || talking || panel?.state === "awake");
+  // The report the person reads, beside the talk or behind the strip over it, which a message is about.
+  const about = useAbout(id, talking ? opened : reading && view === "talk" ? reading : null);
   // While the person types on a short screen, as above a phone's keyboard, the head keeps its name
   // and the dock folds its options, so the conversation, the box and Send stay in view.
   const [typing, setTyping] = useState(false);
@@ -156,7 +158,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   if (talking) {
     return (
       <div className="abbot v-report talking" onFocus={onFocus} onBlur={onBlur}>
-        <div className="abody"><div className="amain"><OpenReport panel={panel} task={opened} ask={null} /><TalkDock panel={panel} thread={thread} target={target} dockTo={dockTo} /></div>
+        <div className="abody"><div className="amain"><OpenReport panel={panel} task={opened} ask={null} /><TalkDock panel={panel} thread={thread} target={target} dockTo={dockTo} about={about} /></div>
           <aside className="aaside atalkside" aria-label={`Talk with ${panel.name}`}><h2 className="ah">{`Talk with ${panel.name}`}</h2>
             <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} dock={false} />
             <p className="alatest"><a href={`${pathOf(href)}#talk`}>Open the whole talk<Icon name="chevron-right" size="s15" /></a></p></aside></div>
@@ -172,7 +174,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   }
   const views = failures ? VIEWS.map(([name, text, icon]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text, icon]) : VIEWS;
   const shown = { plan: <Plan panel={panel} />, reports: <OwnReports panel={panel} /> }[view] ?? <Watching panel={panel} journal={journal} hash={hash} query={query} />;
-  const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} headed={asking} />
+  const main = view === "talk" ? <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} folded={folded} headed={asking} about={about} />
     : <div className="scroll aview" key={view} ref={box}>{shown}</div>;
   return (
     <div className={`abbot v-${view}`} onFocus={onFocus} onBlur={onBlur}>

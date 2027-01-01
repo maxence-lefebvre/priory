@@ -79,9 +79,11 @@ pub fn page(
     before: Option<i64>,
     kind: Option<&str>,
 ) -> rusqlite::Result<Value> {
+    let me = crate::runners::me(db)?;
     let rows: Vec<(Value, i64)> = db
         .prepare(&format!(
-            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid, {COUNT}
+            "SELECT id, kind, body, task, runner, written, seq, {TASK_ID}, rowid, {COUNT},
+               (SELECT about FROM journal_abouts WHERE journal_abouts.id = journal_entries.id)
              FROM journal_entries
              WHERE trigger = ?1 AND (?2 IS NULL OR kind = ?2)
                AND (?3 IS NULL OR (?3 >= 0 AND seq < ?3)
@@ -93,20 +95,21 @@ pub fn page(
             let seq = row
                 .get::<_, Option<i64>>(6)?
                 .unwrap_or(-row.get::<_, i64>(8)?);
-            Ok((
-                json!({
-                    "id": row.get::<_, String>(0)?,
-                    "kind": row.get::<_, String>(1)?,
-                    "body": serde_json::from_str::<Value>(&body).unwrap_or(Value::Null),
-                    "task": row.get::<_, String>(3)?,
-                    "runner": row.get::<_, Option<String>>(4)?,
-                    "written": row.get::<_, String>(5)?,
-                    "seq": row.get::<_, Option<i64>>(6)?,
-                    "task_id": row.get::<_, Option<i64>>(7)?,
-                    "count": row.get::<_, i64>(9)?,
-                }),
-                seq,
-            ))
+            let mut entry = json!({
+                "id": row.get::<_, String>(0)?,
+                "kind": row.get::<_, String>(1)?,
+                "body": serde_json::from_str::<Value>(&body).unwrap_or(Value::Null),
+                "task": row.get::<_, String>(3)?,
+                "runner": row.get::<_, Option<String>>(4)?,
+                "written": row.get::<_, String>(5)?,
+                "seq": row.get::<_, Option<i64>>(6)?,
+                "task_id": row.get::<_, Option<i64>>(7)?,
+                "count": row.get::<_, i64>(9)?,
+            });
+            if let Some(about) = row.get::<_, Option<String>>(10)? {
+                entry["about"] = named(&about, me.as_deref());
+            }
+            Ok((entry, seq))
         })?
         .collect::<rusqlite::Result<_>>()?;
     let more = rows.len() > PAGE as usize;
@@ -118,6 +121,21 @@ pub fn page(
         .collect::<rusqlite::Result<_>>()?;
     let entries: Vec<&Value> = rows.iter().map(|(entry, _)| entry).collect();
     Ok(json!({ "trigger": trigger, "kinds": kinds, "entries": entries, "next": next }))
+}
+
+/// A message's report as the journal keeps it, with `report`, its task as this machine names it:
+/// its number when it is this machine's, else `RUNNER:TASK`.
+fn named(about: &str, me: Option<&str>) -> Value {
+    let mut about: Value = serde_json::from_str(about).unwrap_or(Value::Null);
+    let (Some(task), runner) = (about["task"].as_i64(), about["runner"].as_str()) else {
+        return Value::Null;
+    };
+    about["report"] = match runner.filter(|runner| Some(*runner) != me) {
+        Some(runner) => format!("{runner}:{task}"),
+        None => task.to_string(),
+    }
+    .into();
+    about
 }
 
 /// Trigger `trigger`'s documents by name, each without its body: its size, time and the task
@@ -254,6 +272,18 @@ mod tests {
         let mut expected: Vec<Value> = (0..=PAGE).rev().map(|n| json!({ "own": n })).collect();
         expected.extend((0..3).rev().map(|n| json!({ "n": n })));
         assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn a_messages_report_is_named_as_the_machine_that_reads_it_names_it() {
+        let about = r#"{"task":7,"runner":"desk","series":null,"date":null}"#;
+        assert_eq!(named(about, Some("desk"))["report"], "7");
+        assert_eq!(named(about, Some("lab"))["report"], "desk:7");
+        assert_eq!(named(about, None)["report"], "desk:7");
+        assert_eq!(
+            named(r#"{"task":7,"runner":null}"#, Some("lab"))["report"],
+            "7"
+        );
     }
 
     #[test]

@@ -270,7 +270,11 @@ picks and Open report. `/abbots/<id>?report=<task>` opens one in the reader Repo
 abbot's page: its back link returns to the Reports view, and the browser's Back to where the person
 was. From 1121 px the talk sits beside the report, with one message box under it. Narrower, the
 report's top bar has Ask NAME, which opens `/abbots/<id>?reading=<task>#talk`: the talk under a
-strip whose Back to the report returns to the place the person left. On Reports, a report an abbot
+strip whose Back to the report returns to the place the person left. Beside the report, and under
+the strip, the message box carries a chip that names the report, such as "About Nightly, Tue 29
+Dec": the message is about it, and its wake reads the report's task, series, date and headline
+first. The chip's close, or Backspace in the empty box, sends the next message without it. The
+sent message keeps the chip in the thread, and the chip opens the report. On Reports, a report an abbot
 wrote has Ask NAME too, key `a`, which opens the abbot's page with the report still open. On a wide
 screen the column beside the view lists its three newest reports, with a link to all of them. Watching is its next wake, the
 triggers it owns with their latest reading, the log of its last wakes with each wake's cause, its

@@ -78,3 +78,18 @@ test("a draft is kept on the device until it is sent", async () => {
   await sendTo("bonjour");
   assert.equal(localStorage.getItem("priory.drafts.talk"), null);
 });
+
+test("a message about a report posts the report, and a retry after a failed send posts the same one", async () => {
+  answer = async () => ({ status: 500, body: { error: "the log cannot be reached" } });
+  draftTo("bonjour", "Why did this jump?");
+  const about = { report: "desk:7", words: "About Nightly, Tue 29 Dec" };
+  await sendTo("bonjour", new Date(), about);
+  const [failed] = sentTo("bonjour");
+  assert.deepEqual(failed.about, about);
+  answer = async () => ({ status: 200, body: { ok: "said", heard: "h3" } });
+  await retry("bonjour", failed.key);
+  assert.deepEqual(posted.map(([, body]) => body), [
+    { text: "Why did this jump?", key: failed.key, about: "desk:7" },
+    { text: "Why did this jump?", key: failed.key, about: "desk:7" },
+  ]);
+});

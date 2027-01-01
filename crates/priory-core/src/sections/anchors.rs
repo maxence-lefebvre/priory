@@ -261,7 +261,7 @@ fn digest(text: &str) -> String {
 }
 
 /// `text` cut at `QUOTE` characters, with `…` when it was longer.
-fn quote(text: &str) -> String {
+pub(super) fn quote(text: &str) -> String {
     match text.char_indices().nth(QUOTE) {
         Some((at, _)) => format!("{}…", &text[..at]),
         None => text.to_owned(),

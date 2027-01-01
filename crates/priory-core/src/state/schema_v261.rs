@@ -755,3 +755,15 @@ INSERT INTO report_reads (person, runner, task, key, read_at)
     "PRAGMA user_version = 282;
 "
 );
+
+// The report a person's message to an abbot is about, by its `heard` entry's id, which the talk
+// shows with the message. Its trigger drops a row with its entry (docs/reference/abbots.md#messages).
+pub(super) const SCHEMA_283: &str = "CREATE TABLE IF NOT EXISTS journal_abouts (
+  id    TEXT PRIMARY KEY,
+  about TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS journal_abouts_gone AFTER DELETE ON journal_entries BEGIN
+  DELETE FROM journal_abouts WHERE id = OLD.id;
+END;
+PRAGMA user_version = 283;
+";

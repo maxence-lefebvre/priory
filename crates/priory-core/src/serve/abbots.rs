@@ -60,10 +60,31 @@ struct SayBody {
     text: String,
     #[serde(default)]
     key: Option<uuid::Uuid>,
+    /// The report the person reads, as `/api/reports/{task}` names it.
+    #[serde(default)]
+    about: Option<Named>,
+}
+
+/// A report's task as the page has it: a number here, or `RUNNER:TASK` for another runner's.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Named {
+    Here(i64),
+    Named(String),
+}
+
+impl Named {
+    fn text(&self) -> String {
+        match self {
+            Named::Here(task) => task.to_string(),
+            Named::Named(task) => task.clone(),
+        }
+    }
 }
 
 /// `POST /api/abbots/{id}/say`: publishes a person's message to the abbot `id`, as
-/// `priory abbot say` does. A `key` this machine already holds publishes nothing again.
+/// `priory abbot say` does, about the report `about` names when it names one. A `key` this machine
+/// already holds publishes nothing again.
 pub(super) fn abbot_say(
     db: &Connection,
     served: &Served,
@@ -101,7 +122,29 @@ pub(super) fn abbot_say(
             Err(error) => return Reply::error(500, &error.to_string()),
         }
     }
-    match priory_intake::abbot::say_on(&remote.log, id, trigger.as_ref(), &body.text, body.key) {
+    let about = match &body.about {
+        None => None,
+        Some(named) => {
+            let owned = served.abbots.owned(id);
+            let me = crate::runners::me(db);
+            match me.and_then(|me| {
+                crate::sections::about::resolve(db, me.as_deref(), (id, &owned), &named.text())
+            }) {
+                Ok(Ok(about)) => Some(about),
+                Ok(Err(why)) => return Reply::error(400, &why),
+                Err(error) => return Reply::error(500, &error.to_string()),
+            }
+        }
+    };
+    let said = priory_intake::abbot::say_on(
+        &remote.log,
+        id,
+        trigger.as_ref(),
+        &body.text,
+        body.key,
+        about.as_ref(),
+    );
+    match said {
         Ok(said) => Reply::json(
             200,
             serde_json::json!({ "ok": said.line, "heard": said.heard }).to_string(),

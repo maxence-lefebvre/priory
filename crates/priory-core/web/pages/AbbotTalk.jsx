@@ -1,7 +1,7 @@
 // An abbot's Talk (DESIGN.md, Abbot panel): its conversation with the person as the task's thread
 // draws it, one rail, oldest first, and the dock under the thumb that answers the open asks the
 // head shows, over the message box.
-import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
@@ -56,8 +56,11 @@ function useOpen(messages) {
   return messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
 }
 
-/** The thread, then the dock with the message box unless `dock` is false, as beside a report, whose dock is its own. */
-export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded, headed = false, dock = true }) {
+/**
+ * The thread, then the dock with the message box unless `dock` is false, as beside a report, whose
+ * dock is its own. `about` is the chip of the report the person reads, which the message box carries.
+ */
+export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded, headed = false, dock = true, about = null }) {
   const { messages, loading } = thread;
   const scroll = useRef(null);
   const atEnd = useRef(true);
@@ -92,14 +95,14 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
       </div>
-      {dock ? <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} headed={headed} /> : null}
+      {dock ? <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} headed={headed} about={about} /> : null}
     </>
   );
 });
 
-/** The dock under a report whose talk sits beside it: one message box for both, and the open asks. */
-export const TalkDock = memo(function TalkDock({ panel, thread, target, dockTo }) {
-  return <AbbotDock panel={panel} open={useOpen(thread.messages)} target={target} dockTo={dockTo} folded={false} />;
+/** The dock under a report whose talk sits beside it: one message box for both, about that report, and the open asks. */
+export const TalkDock = memo(function TalkDock({ panel, thread, target, dockTo, about }) {
+  return <AbbotDock panel={panel} open={useOpen(thread.messages)} target={target} dockTo={dockTo} folded={false} about={about} />;
 });
 
 const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task ${task}`}</a></> : null);
@@ -138,6 +141,7 @@ const Mine = memo(function Mine({ abbot, message }) {
   return (
     <Entry id={`m-${message.id}`} kind={`me${failed ? " failed" : ""}`} mark={<Mark kind="you" label="You" />} who={who} time={message.state ? null : message.at}>
       <p className="said"><span className="ans typed"><Linked text={message.text} /></span></p>
+      {message.about ? <p className="aabout-said"><a href={`/abbots/${encodeURIComponent(abbot)}?report=${encodeURIComponent(message.about.report)}`}><Icon name="file-text" size="s15" />{message.about.words}</a></p> : null}
       {failed ? <button type="button" className="btn secondary" onClick={() => retry(abbot, message.key)}>Retry</button> : null}
     </Entry>
   );
@@ -146,7 +150,7 @@ const Mine = memo(function Mine({ abbot, message }) {
 // The open turn, docked as on a task's page: the open ask's options, held 5 s with Undo for a normal
 // answer, then the message box. It names the ask as the task's dock does. `folded` shows the options
 // as one line that names the ask.
-export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded, headed = false }) {
+export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, folded, headed = false, about = null }) {
   const { ask, named } = useDocked(open, target);
   // The head names the ask it answers and the others; a short screen leaves them to the dock.
   const short = useShort();
@@ -157,7 +161,7 @@ export const AbbotDock = memo(function AbbotDock({ panel, open, target, dockTo, 
       {ask && !headed && (named || short) && !fold ? <DockFor ask={ask} open={open} to={dockTo} /> : null}
       {!ask ? null : fold ? <Fold ask={ask} dock={dock} /> : cardOptions(ask) ? <CardOptions ask={ask} named={named} label={`Options for ${askHeading(ask)}`} />
         : <a className="btn primary" href={`/asks/${encodeURIComponent(ask.id)}`}>{`Answer: ${askHeading(ask)}`}</a>}
-      <Composer panel={panel} />
+      <Composer panel={panel} about={about} />
     </div>
   );
 });
@@ -177,24 +181,54 @@ const Fold = ({ ask, dock }) => (
 const fine = () => typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches;
 
 // The message box at the foot. Enter sends with a mouse and keyboard; on a touch screen it adds a
-// line and Send sends. The draft is kept per abbot while the page changes.
-const Composer = memo(function Composer({ panel }) {
+// line and Send sends. The draft is kept per abbot while the page changes. `about` is the chip of the
+// report the person reads: its close button, or Backspace in an empty box, sends the next message
+// without it, and the chip is back for the one after.
+const Composer = memo(function Composer({ panel, about }) {
   const text = useStore(chat).drafts.get(panel.id) ?? "";
+  const [without, setWithout] = useState(null);
+  const chip = about && without !== about.report ? about : null;
+  const chipId = useId();
+  const box = useRef(null);
+  const deliver = () => {
+    if (!text.trim()) return;
+    sendTo(panel.id, new Date(), chip);
+    setWithout(null);
+  };
+  const drop = () => {
+    setWithout(about.report);
+    box.current?.focus();
+  };
   // The box keeps the focus after a press of Send, so the next message needs no click: the button goes disabled.
   const send = (event) => {
     event.preventDefault();
-    sendTo(panel.id);
-    event.currentTarget.querySelector("textarea")?.focus();
+    deliver();
+    box.current?.focus();
   };
   const onKeyDown = (event) => {
+    if (chip && event.key === "Backspace" && !text && !event.repeat) {
+      event.preventDefault();
+      drop();
+      return;
+    }
     if (sendKey(event) || !entersSend(event, fine())) return;
     event.preventDefault();
-    sendTo(panel.id);
+    deliver();
   };
+  const placeholder = chip ? `Ask ${panel.name} about this report` : `Message ${panel.name}`;
   return (
     <form className="writeform say" onSubmit={send}>
+      {chip ? (
+        <p className="aabout">
+          <Icon name="file-text" size="s15" />
+          <span id={chipId}>{chip.words}</span>
+          <button type="button" className="aabout-x" aria-label={`Leave out the report: ${chip.words}`} onClick={drop}><Icon name="x" size="s15" /></button>
+        </p>
+      ) : null}
+      <p className="sr" aria-live="polite">{about && !chip ? `Your next message leaves out the report: ${about.words}.` : ""}</p>
       <label className="sr" htmlFor="abbot-say">{`Message ${panel.name}`}</label>
-      <textarea id="abbot-say" name="text" rows="2" placeholder={`Message ${panel.name}`} enterKeyHint="enter" value={text}
+      <textarea id="abbot-say" name="text" rows="2" placeholder={placeholder} enterKeyHint="enter" value={text} ref={box}
+        aria-describedby={chip ? chipId : undefined}
         onChange={(event) => draftTo(panel.id, event.target.value)} onKeyDown={onKeyDown} />
       <button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={text.trim() ? undefined : "true"}>Send<SendKbd /></button>
     </form>

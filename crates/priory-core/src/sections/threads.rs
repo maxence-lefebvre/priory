@@ -267,7 +267,7 @@ fn frame<'a>(
 }
 
 /// Each line of `text` behind `prefix`, splitting at every line break a terminal acts on.
-fn framed<'a>(prefix: &'a str, text: &'a str) -> impl Iterator<Item = String> + 'a {
+pub(super) fn framed<'a>(prefix: &'a str, text: &'a str) -> impl Iterator<Item = String> + 'a {
     text.split(['\n', '\r', '\u{2028}', '\u{2029}'])
         .map(move |line| format!("{prefix} {line}"))
 }

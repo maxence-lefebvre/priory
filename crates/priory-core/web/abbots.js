@@ -26,8 +26,23 @@ export function reportRows(reports, now) {
       line: report.line && report.line !== headline ? report.line : null,
       picks: open ? `${open} ${open === 1 ? "pick" : "picks"} open` : null,
       runner: report.runner ?? null,
+      about: aboutChip({ report: report.task, series: report.series, date: report.date }, now),
     };
   });
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The chip of a message about a report: "About Nightly, Tue 29 Dec", with the series' name as the
+ * shelf says it, and `report`, the task the chip opens as this machine names it. Null for none.
+ */
+export function aboutChip(about, now = Date.now()) {
+  if (about?.report == null) return null;
+  const series = seriesName(about.series);
+  const day = DAY.test(about.date ?? "") ? writtenWords({ date: about.date }, now) : null;
+  const named = [series, day].filter(Boolean).join(", ");
+  return { report: String(about.report), words: named ? `About ${series ? "" : "the report of "}${named}` : `About report ${about.report}` };
 }
 
 /**
@@ -256,7 +271,7 @@ export function withCards(messages, cards) {
  */
 export function conversation(panel, said, heard = [], sent = []) {
   const notes = said.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id }));
-  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true }));
+  const mine = heard.map((entry) => ({ id: entry.id, at: entry.written, seq: entry.seq, text: noteText(entry.body), task: entry.task_id, mine: true, about: aboutChip(entry.about) }));
   const asked = (panel.needs ?? []).filter((item) => item.kind === "ask").map((item) => ({ id: `n${item.id}-${item.kind}`, at: item.since, text: withoutOptions(item.what), task: item.task, open: true, item }));
   const held = new Set(heard.map((entry) => entry.id));
   const waiting = sent.filter((message) => !held.has(message.key) && !held.has(message.heard)).map((message) => ({ ...message, id: message.key, mine: true }));

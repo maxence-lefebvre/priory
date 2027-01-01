@@ -78,7 +78,7 @@ pub(crate) fn publish(db: &Connection, factory: &Factory) -> rusqlite::Result<Ve
             continue;
         };
         let id = uuid::Uuid::parse_str(&key).ok();
-        match priory_intake::abbot::say_on(factory.log(), &abbot, Some(trigger), &text, id) {
+        match priory_intake::abbot::say_on(factory.log(), &abbot, Some(trigger), &text, id, None) {
             Ok(_) => {
                 db.execute("DELETE FROM abbot_deliveries WHERE key = ?1", [&key])?;
             }

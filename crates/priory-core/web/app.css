@@ -1953,6 +1953,14 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .areading p { flex: 1; min-width: 0; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .areading b { font-weight: 600; }
 .areading .btn { flex: none; }
+/* The report a message goes about: one line over the box, the series and day, and a 44 px close. */
+.say .aabout { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text); }
+.aabout > .ico { flex: none; color: var(--text-2); }
+.aabout > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aabout-x { flex: none; display: inline-grid; place-items: center; width: var(--control); height: var(--control); padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); cursor: pointer; }
+.aabout-x:hover { color: var(--text); background: var(--raised); }
+.aabout-said { margin: 6px 0 0; font: 400 var(--type-small) var(--font-ui); }
+.aabout-said a { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; overflow-wrap: anywhere; }
 .rask { gap: 8px; padding: 0 14px; }
 .top > .back + .rask { margin-left: auto; margin-right: 12px; }
 /* A narrow reader keeps Ask as its icon, still named by its words, so the bar never scrolls sideways. */

@@ -232,8 +232,12 @@ pub fn events(db: &Connection) -> rusqlite::Result<Vec<String>> {
     statement.query_map([], |row| row.get(0))?.collect()
 }
 
-/// One event as an agent reads it: type, subject and data on one line.
+/// One event as an agent reads it: type, subject and data on one line, after the lines that name
+/// the report a person's message is about.
 pub(crate) fn line(kind: &str, subject: Option<&str>, data: &str) -> String {
+    if let Some(line) = crate::sections::about::event_line(kind, subject, data) {
+        return line;
+    }
     format!("{kind} {} {data}", subject.unwrap_or("-"))
 }
 
