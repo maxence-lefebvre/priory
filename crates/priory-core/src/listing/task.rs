@@ -526,6 +526,8 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
              'open') AS state,
            (SELECT json_extract(data, '$.state') FROM events
             WHERE type = 'github.pull_request_review.submitted' ORDER BY seq DESC LIMIT 1) AS review,
+           (SELECT json_extract(data, '$.draft') FROM events
+            WHERE type = 'github.pull_request.draft_state' ORDER BY seq DESC LIMIT 1) AS draft,
            -- The newest merge state, when it says the current head conflicts.
            (SELECT json_object('base', base, 'base_sha', json_extract(data, '$.base_sha'),
                'head_sha', head_sha, 'since', time)
@@ -542,14 +544,17 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
          FROM head, known";
 
 /// Pull request `subject`, such as `owner/name#7`, as its stored GitHub events tell it: its title,
-/// state, latest review, its conflict with its base while open, and the latest conclusion of each
-/// check run on its latest head. The head comes from the pull request's own events, since a check
-/// run on an older commit can complete later. None when no event of it is stored.
+/// state, latest review, whether it is a draft, its conflict with its base while open, and the
+/// latest conclusion of each check run on its latest head. The head comes from the pull request's
+/// own events, since a check run on an older commit can complete later. None when no event of it
+/// is stored.
 pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Result<Option<Value>> {
     let found = rows(db, PULL_REQUEST_AT, [subject])?;
     let Some(mut pull) = found.as_array().and_then(|rows| rows.first()).cloned() else {
         return Ok(None);
     };
+    // Only an open pull request is a draft, and only once the intake said so.
+    pull["draft"] = json!(pull["state"] == "open" && pull["draft"] == 1);
     pull["conflict"] = match pull["conflict"].as_str() {
         Some(conflict) if pull["state"] == "open" => {
             serde_json::from_str(conflict).unwrap_or(Value::Null)

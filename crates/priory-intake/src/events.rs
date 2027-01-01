@@ -660,6 +660,19 @@ pub struct PullRequestConflictEnded {
     pub source: Source,
 }
 
+/// An open pull request whose draft state differs from the one the intake last published: a
+/// draft the first time the intake sees it, then at each change either way.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PullRequestDraftState {
+    #[serde(flatten)]
+    pub pull: PullRequest,
+    /// Whether GitHub marks it a draft.
+    pub draft: bool,
+    #[serde(flatten)]
+    pub source: Source,
+}
+
 /// The check runs at the tip of a base branch that an open pull request with a red check merges
 /// into, or of a branch under it in a stack, once per tip and set of red and pending checks.
 #[derive(JsonSchema)]

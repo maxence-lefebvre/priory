@@ -9,6 +9,7 @@ mod curl;
 pub mod debounce;
 mod deployments;
 mod description;
+mod drafts;
 mod figma;
 mod gh;
 mod honeycomb;
@@ -180,8 +181,10 @@ pub const CHECK_RUNS: &str = "github.pull_request.check_runs";
 pub const CONFLICTED: &str = "github.pull_request.conflicted";
 /// A pull request that conflicted reads mergeable again, or has another base.
 pub const CONFLICT_ENDED: &str = "github.pull_request.conflict_ended";
+/// An open pull request became a draft, or ready for review, since the intake last said.
+pub const DRAFT_STATE: &str = "github.pull_request.draft_state";
 /// The types an intake role made by an older version may refuse: the intake goes on without them.
-const OPTIONAL: [&str; 2] = [CONFLICTED, CONFLICT_ENDED];
+const OPTIONAL: [&str; 3] = [CONFLICTED, CONFLICT_ENDED, DRAFT_STATE];
 /// The check runs at the tip of a base branch that an open pull request with a red check merges into.
 pub const BRANCH_CHECKS: &str = "github.branch.check_runs";
 /// The check run conclusions that count as green, lowercase as a check event carries them.
@@ -355,6 +358,7 @@ pub fn output() -> Output {
             CHECK_RUNS,
             CONFLICTED,
             CONFLICT_ENDED,
+            DRAFT_STATE,
             BRANCH_CHECKS,
             reviews::REQUESTED,
             reviews::REMOVED,
