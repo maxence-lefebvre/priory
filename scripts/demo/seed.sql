@@ -460,3 +460,11 @@ INSERT INTO remote_reports (runner,task,key,revision,written,put,report) VALUES
 ('laptop',40,'schedule:daily-report@'||date('now','-2 days')||'T07:00:00Z',1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),
  json_object('date',date('now','-2 days'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),'greeting','Good morning','headline','A quiet weekend for the checkout',
   'sections',json_array(json_object('id','done','title','Done','count',NULL,'rows',json_array(json_object('key','ENG-171','text','Fix the rounding of invoice totals'))))));
+-- the laptop's backup check, a schedule's report that no abbot wrote, with a trigger name long enough to wrap
+INSERT INTO remote_reports (runner,task,key,revision,written,put,report) VALUES
+('laptop',41,'schedule:nightly-backup-of-the-order-database@'||date('now','-1 day')||'T04:00:00Z',1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-1 day','-3 hours'),
+ json_object('date',date('now','-1 day'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),'greeting','Backups','headline','All three backups ran. The photo archive took twice its usual time.',
+  'sections',json_array(json_object('id','backups','title','Backups','count',NULL,'rows',json_array(json_object('key',NULL,'text','Orders: backed up in 2 minutes'),json_object('key',NULL,'text','Photo archive: backed up in 41 minutes'))))));
+UPDATE remote_report_heads SET series = 'trigger/nightly-backup-of-the-order-database',
+  writer = json_object('abbot',NULL,'trigger','nightly-backup-of-the-order-database','source','schedule','workflow','backup-check')
+ WHERE runner = 'laptop' AND task = 41;

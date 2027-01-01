@@ -197,7 +197,7 @@ const WROTE = [
   { id: 6, at: "2026-12-29T05:00:00Z", trigger: "abbot-lark", source: "message", report: 6 },
 ];
 const LISTED_REPORTS = [
-  { task: 8, date: "2026-12-29", put: "2026-12-29T07:02:00Z", headline: "A calm night", line: "41 orders.", picks: { open: 4, total: 5 } },
+  { task: 8, date: "2026-12-29", put: "2026-12-29T07:02:00Z", series: "trigger/morning-brief", headline: "A calm night", line: "41 orders.", picks: { open: 4, total: 5 } },
   { task: "laptop:4", date: "2026-12-29", put: "2026-12-29T06:05:00Z", headline: "Week 52", picks: { open: 0, total: 0 }, runner: "laptop" },
   { task: 3, date: "2026-12-28", put: "2026-12-28T09:00:00Z", headline: "Written by hand", picks: { open: 0, total: 0 } },
 ];
@@ -205,8 +205,8 @@ const LISTED_REPORTS = [
 test("a report card comes from the listed row its wake names, oldest first, and a report no wake names gets none", () => {
   const cards = reportCards({ wakes: WROTE }, LISTED_REPORTS, Date.parse("2026-12-29T12:00:00Z"));
   assert.deepEqual(cards.map((card) => [card.id, card.card.woke, card.card.picks, card.at]), [
-    ["report-laptop:4", "weekly", null, "2026-12-29T06:05:00Z"],
-    ["report-8", "morning-brief", "4 picks open", "2026-12-29T07:02:00Z"],
+    ["report-laptop:4", "Weekly", null, "2026-12-29T06:05:00Z"],
+    ["report-8", "Morning brief", "4 picks open", "2026-12-29T07:02:00Z"],
   ]);
   assert.deepEqual(reportCards({ wakes: null }, LISTED_REPORTS, 0), []);
 });

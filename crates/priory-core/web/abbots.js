@@ -1,7 +1,7 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its views, whose turn it is, when it
 // wakes, its plan as rungs, its reports, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
-import { writtenWords } from "./shelf.js";
+import { seriesName, writtenWords } from "./shelf.js";
 import { clock, date, today } from "./times.js";
 
 /** An abbot's four views, each `[name, words, icon]`. */
@@ -218,7 +218,7 @@ const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at
 
 /**
  * A card for each report one of its wakes wrote, from `/api/reports?abbot=` rows matched by the
- * wake's `report`: the wake, what woke it, when the report was written, its headline, line and open
+ * wake's `report`: the wake, what woke it by its series' name, when the report was written, its headline, line and open
  * picks, oldest first. A report no wake of the panel names, such as one written by hand, gets none.
  */
 export function reportCards(panel, reports, now) {
@@ -226,8 +226,10 @@ export function reportCards(panel, reports, now) {
   return [...(panel.wakes ?? [])].reverse().flatMap((wake) => {
     const row = wake.report == null ? null : rows.get(String(wake.report));
     if (!row) return [];
-    const at = reports.find((report) => String(report.task) === String(wake.report))?.put ?? wake.at;
-    return [{ id: `report-${row.task}`, at, wake, card: { ...row, woke: wake.source === "message" ? null : wake.trigger } }];
+    const listed = reports.find((report) => String(report.task) === String(wake.report));
+    // The series' name, as the shelf names it, so a report has one name everywhere.
+    const woke = wake.source === "message" ? null : seriesName(listed?.series) ?? seriesName(`trigger/${wake.trigger}`);
+    return [{ id: `report-${row.task}`, at: listed?.put ?? wake.at, wake, card: { ...row, woke } }];
   });
 }
 

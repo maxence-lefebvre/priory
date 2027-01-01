@@ -497,7 +497,7 @@ test("a phone's talk, reached from a report, names it in a strip that leads back
   const reports = [{ task: 3, date: "2026-12-17", put: "2026-12-17T06:10:00Z", headline: "Standup sent", line: "Three lines, as asked.", picks: { open: 1, total: 2 }, runner: null }];
   const html = draw(t, { ...FULL, wakes }, SAID, { size: "compact", href: "/abbots/bonjour?reading=3#talk", reports });
   assert.match(html, /<div class="areading" role="note">.*You are reading <b>Standup sent<\/b>.*<a class="btn secondary" href="\/abbots\/bonjour\?report=3">Back to the report<\/a><\/div>/);
-  assert.match(html, /id="m-j8".*<li class="acard" id="m-report-3"><article aria-labelledby="report-3-title">.*<span class="mono">standup<\/span>.*<h2 id="report-3-title">Standup sent<\/h2><p class="acard-line">Three lines, as asked\.<\/p>.*1 pick open.*<a href="\/abbots\/bonjour\?report=3" aria-describedby="report-3-title">Open report<\/a>.*id="m-j9"/);
+  assert.match(html, /id="m-j8".*<li class="acard" id="m-report-3"><article aria-labelledby="report-3-title">.*<b>Standup<\/b>.*<h2 id="report-3-title">Standup sent<\/h2><p class="acard-line">Three lines, as asked\.<\/p>.*1 pick open.*<a href="\/abbots\/bonjour\?report=3" aria-describedby="report-3-title">Open report<\/a>.*id="m-j9"/);
   const plain = draw(t, FULL, SAID, { size: "compact", href: "/abbots/bonjour#talk", reports });
   assert.doesNotMatch(plain, /areading|acard/, "a wake that names no report draws as before, with no strip");
 });

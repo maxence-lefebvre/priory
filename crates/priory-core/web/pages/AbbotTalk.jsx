@@ -117,7 +117,7 @@ const ReportCard = memo(function ReportCard({ panel, message }) {
   return (
     <li className="acard" id={`m-${message.id}`}>
       <article aria-labelledby={title}>
-        <p className="acard-by"><Face name={panel.name} path={panel.avatar} size="s" /><b>{card.woke ? <span className="mono">{card.woke}</span> : "Your message"}</b><span>{card.when}{card.runner ? `, on ${card.runner}` : ""}</span></p>
+        <p className="acard-by"><Face name={panel.name} path={panel.avatar} size="s" /><b>{card.woke ?? "Your message"}</b><span>{card.when}{card.runner ? `, on ${card.runner}` : ""}</span></p>
         <h2 id={title}>{card.headline}</h2>
         {card.line ? <p className="acard-line">{card.line}</p> : null}
         <p className="acard-foot">{card.picks ? <span className="picks">{card.picks}</span> : null}<a href={`/abbots/${encodeURIComponent(panel.id)}?report=${encodeURIComponent(card.task)}`} aria-describedby={title}>Open report</a></p>
