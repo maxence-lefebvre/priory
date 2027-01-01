@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/history?kind=unrouted", "/api/desk /api/inbox?unrouted=1"],
+  ["/history?kind=unrouted", "/api/desk /api/inbox?unrouted=1 /api/reports/unread"],
 ];
 
 // A Subscribe's note, the list's scroll and the button's element outlive a refresh. History shows the

@@ -123,6 +123,8 @@ pub enum SocketLine {
     AutopilotOff,
     Seen,
     AbbotOrder,
+    /// A person's read of a report, from the web view.
+    ReportRead,
     Read,
     Snooze,
     Ack,
@@ -159,7 +161,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 57] = [
+    pub const ALL: [SocketLine; 58] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -189,6 +191,7 @@ impl SocketLine {
         SocketLine::AutopilotOff,
         SocketLine::Seen,
         SocketLine::AbbotOrder,
+        SocketLine::ReportRead,
         SocketLine::Read,
         SocketLine::Snooze,
         SocketLine::Ack,
@@ -251,6 +254,7 @@ impl SocketLine {
             SocketLine::AutopilotOff => "autopilot_off",
             SocketLine::Seen => "seen",
             SocketLine::AbbotOrder => "abbot_order",
+            SocketLine::ReportRead => "report_read",
             SocketLine::Read => "read",
             SocketLine::Snooze => "snooze",
             SocketLine::Ack => "ack",
@@ -318,6 +322,7 @@ impl SocketLine {
             | SocketLine::AutopilotOff
             | SocketLine::Seen
             | SocketLine::AbbotOrder
+            | SocketLine::ReportRead
             | SocketLine::Read
             | SocketLine::Snooze
             | SocketLine::Ack

@@ -354,7 +354,9 @@ and the rubric red `--count`.
 - **Bottom bar**, `--tab-bar` (58 px plus the bottom safe area), on `--bar`, below 761 px: Desk,
   Work, History, Abbots in a factory that has one, and Reports, each an icon over a `--type-tab`
   label. The current place is in `--action-text`, with no fill. The Desk carries the open-ask
-  count on `--badge`.
+  count on `--badge`. Reports carries an 8 px `--action-text` dot at its icon's top right while any
+  report is unread, and never a number: its words for a screen reader are "Reports, unread
+  reports".
 - The page never scrolls sideways. Only tables, diagrams and the terminal scroll inside their own
   box. Use `height: 100dvh` so mobile browser bars do not hide the bottom bar.
 
@@ -364,7 +366,7 @@ and the rubric red `--count`.
   factory name, a link to [Settings](#settings) at its Factory group, the connection state
   while it is lost, then the places: Desk, Work, History, Abbots in a factory that has one, and Reports,
   each an icon and a label, the current one on `--action-soft` in `--action-text`. The Desk
-  carries the open-ask count. On the right: the [plan usage](#plan-usage) meters from 1024 px,
+  carries the open-ask count, and Reports the unread dot after its label, as in the bottom bar. On the right: the [plan usage](#plan-usage) meters from 1024 px,
   the [search](#search) button, "Search or run" with its `Ctrl K` key (`⌘ K` on a Mac), the
   [Add](#add) button, the mode button (moon or sun) and Settings. Under 1240 px the places drop
   their icons and Search its key. Under 1024 px Search is an icon and the bar's gaps narrow, and
@@ -2590,8 +2592,10 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   phone it sits above the filters. Under the title sit the filters, then the week strip, then every
   report by day, newest first, each day a group header, "Today, Thu 31 Dec" or "Wed 30 Dec", with
   its count.
-- **Filters**: saved-view chips "All 12" and "To pick 3", the reports of the picked day or of every
-  day, and those with an open pick. `?show=pick` keeps To pick and `?by=series` By series, so a
+- **Filters**: saved-view chips "All 12", "Unread 4" and "To pick 3", the reports of the picked day
+  or of every day, those the person has not opened, and those with an open pick. A report opened
+  while Unread is on keeps its row, without its dot, until the person leaves the list.
+  `?show=unread` keeps Unread, `?show=pick` To pick and `?by=series` By series, so a
   reload and a second tab open the same list. A chip or the Segmented keeps the report the reader
   shows, even when the filter leaves its row out.
 - **Week strip**: seven days that end today or a whole number of weeks before it, each its weekday
@@ -2613,6 +2617,12 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
     "nightly-backup, with backup-check", the trigger and the workflow, or "By hand, with digest".
     A report whose writer is unknown has an empty slot and no words. Another runner's report adds
     "on laptop".
+  - Unread: an 8 px `--action-text` dot before the title, with "Unread: " for a screen reader, on
+    a report the person has not opened. A series row has it when any of its reports is unread.
+    The dot is never the only sign: the Unread chip counts the same rows. A report counts as
+    opened once it has shown in the reader for 2 s in a shown tab, and one the reader opened by
+    itself also waits for a press, a key, a wheel turn or a touch inside it. Every open page drops
+    the dot at the same moment, with no reload. There is no "Mark as unread".
   - Picks: "4 picks open" at the caption's end, in `--action-text` weight 600 with an inset
     `--action` outline, and nothing when none is open.
   - The report the reader shows carries `aria-current="page"` on `--action-soft` with an inset
@@ -3183,7 +3193,8 @@ the Desk's rows do. The page sits on `--surface`.
   headline in 17 px weight 600, then the report's line in `--text-2` cut at two lines when it says
   more than the headline, then "4 picks open" in 13 px weight 600 `--action-text` with an
   `--action` edge when any pick is open. The series head, the week strip, the chart and the unread
-  dot of the design wait for the server's series names, blocks and read state. A card opens
+  dot of the design wait for the server's series names and blocks, and for this card to read the
+  read state. A card opens
   `/abbots/ID?report=TASK#reports`.
 - **A report on its page**: the report in the [Reports reader](#reports), one component, under a
   back link named after the abbot that returns to `#reports`. The head and views go while it is

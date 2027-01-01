@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/menu/workflows", "/api/desk"],
+  ["/menu/workflows", "/api/desk /api/reports/unread"],
 ];
 
 export async function check({ hooked, evaluate, until, sleep, change, screen }) {
@@ -12,7 +12,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await until("reads.length", "a read after the move");
     await sleep(1500);
     const found = await evaluate('({ reads: reads.slice().sort().join(" "), kept: document.querySelector("#app .diagram") === diagram, open: document.querySelector("#app details.astext").open })');
-    return found.reads === "/api/desk" && found.kept && found.open ? true : found;
+    return found.reads === "/api/desk /api/reports/unread" && found.kept && found.open ? true : found;
   });
   await hooked("Flows whose first read fails say why, and Retry draws them", "/menu/workflows", 'document.querySelector("#app [role=alert]")', { cold: true, fails: ["/api/flows"] }, async () => {
     const said = await evaluate('document.querySelector("#app [role=alert]").innerText');

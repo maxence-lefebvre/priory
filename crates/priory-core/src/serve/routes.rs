@@ -172,7 +172,7 @@ fn repos(factory: &Factory) -> Vec<String> {
 }
 
 /// The listings `http` computes in their own lane.
-const LISTED: [&str; 14] = [
+const LISTED: [&str; 15] = [
     "/api/desk",
     "/api/asks",
     "/api/inbox",
@@ -181,6 +181,7 @@ const LISTED: [&str; 14] = [
     "/api/runs",
     "/api/reports",
     "/api/reports/latest",
+    "/api/reports/unread",
     "/api/costs",
     "/api/grades",
     "/api/attention",
@@ -506,6 +507,9 @@ pub(super) fn route(
             }
             listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
         }
+        "/api/reports/unread" => listing::revised(db, "unread", |db| {
+            sections::reads::any_unread(db).map(|unread| Some(unread.into()))
+        }),
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             let shown = sections::show(db, None)?.map(|report| read_by(db, served, report));
             Ok(Some(shown.transpose()?.unwrap_or(serde_json::Value::Null)))
@@ -588,7 +592,8 @@ pub(super) fn route(
     }
 }
 
-/// `report` with `reader`, who reads a new comment on it, and of an abbot what its panel shows.
+/// `report` with `reader`, who reads a new comment on it, and of an abbot what its panel shows,
+/// and `read_at`, when `me` first opened it, or null.
 fn read_by(
     db: &Connection,
     served: &Served,
@@ -597,7 +602,13 @@ fn read_by(
     let takes = |id: &str| served.messages.get(id).map(Option::is_some);
     let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
     let abbot = |id: &str| served.abbots.state(db, id, now);
-    sections::readers::attach(db, report, &takes, &abbot)
+    let mut report = sections::readers::attach(db, report, &takes, &abbot)?;
+    let task = match &report["task"] {
+        serde_json::Value::String(task) => task.clone(),
+        task => task.to_string(),
+    };
+    report["read_at"] = sections::reads::read_at(db, listing::ME, &task)?.into();
+    Ok(report)
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.

@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/history?lens=costs", "/api/attention /api/costs?by=task /api/costs?by=workflow /api/desk"],
+  ["/history?lens=costs", "/api/attention /api/costs?by=task /api/costs?by=workflow /api/desk /api/reports/unread"],
 ];
 
 const PICK = (by) => `(() => { const pick = document.querySelector("#costs-split select"); pick.value = "${by}"; pick.dispatchEvent(new Event("change", { bubbles: true })); })()`;
@@ -18,7 +18,7 @@ export async function check({ hooked, evaluate, until, sleep, change, screen }) 
     await sleep(1500);
     const found = await evaluate('({ reads: reads.slice().sort(), kept: document.querySelector("#costs-split table") === table, split: document.querySelector("#costs-split select").value })');
     await evaluate(PICK("workflow"));
-    return picked.join() === "/api/costs?by=agent" && found.kept && found.split === "agent" && found.reads.join(" ") === "/api/attention /api/costs?by=agent /api/costs?by=task /api/costs?by=workflow /api/desk" ? true : { picked, ...found };
+    return picked.join() === "/api/costs?by=agent" && found.kept && found.split === "agent" && found.reads.join(" ") === "/api/attention /api/costs?by=agent /api/costs?by=task /api/costs?by=workflow /api/desk /api/reports/unread" ? true : { picked, ...found };
   });
   await hooked("a failed Costs read keeps the last spend, says why, and Retry reads it again", "/history?lens=costs", 'document.querySelector("#app .note.warn")', { fails: ["/api/costs?by=workflow"] }, async () => {
     const before = await evaluate('({ spend: Boolean(document.querySelector("[data-costs] .ctbl")), alert: document.querySelector("#app .note.warn")?.innerText, padded: getComputedStyle(document.querySelector("#app [data-costs] > .note.warn")).paddingTop })');

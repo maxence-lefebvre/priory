@@ -2,7 +2,7 @@
 
 use super::{
     AckBody, ActBody, AnswerBody, DismissBody, Empty, FollowBody, HandoverBody, LabelBody,
-    MoveBody, OverturnBody, PlanCommentBody, QuietBody, SeenBody, SnoozeBody, SnoozeId,
+    MoveBody, OverturnBody, PlanCommentBody, QuietBody, ReadBody, SeenBody, SnoozeBody, SnoozeId,
     TakeBackBody, UnfollowBody, Unsubscribe, Write, choice_of, comments_of, comments_refusal,
     remark_of,
 };
@@ -458,6 +458,23 @@ pub(super) fn write_line(
                 },
             };
             Ok((line(&edit), Sent::Batch((*batch).to_owned(), revision)))
+        }
+        Write::ReportRead => {
+            let body: ReadBody = serde_json::from_slice(body).map_err(bad)?;
+            let stored = crate::sections::reads::exists(db, &body.report);
+            match stored {
+                Ok(true) => {}
+                Ok(false) => return Err(Reply::error(404, "no such report")),
+                Err(error) => return Err(Reply::error(500, &error.to_string())),
+            }
+            let report_read = crate::sections::reads::Read {
+                person: listing::ME.to_owned(),
+                report: body.report,
+            };
+            Ok((
+                line(&crate::sections::reads::Line { report_read }),
+                Sent::Nothing,
+            ))
         }
         Write::Seen => {
             let body: SeenBody = serde_json::from_slice(body).map_err(bad)?;

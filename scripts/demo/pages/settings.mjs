@@ -1,8 +1,8 @@
 // What the page reads once the revision moves, sorted: Settings draws every group at once. The
 // theme cards draw the quiet Desk, whose "Since you looked" reads History, once they are open.
 export const reads = [
-  ["/menu?group=appearance", "/api/desk /api/journals /api/queue /api/request /api/tasks"],
-  ["/menu?group=notifications", "/api/desk /api/journals /api/queue /api/request /api/tasks"],
+  ["/menu?group=appearance", "/api/desk /api/journals /api/queue /api/reports/unread /api/request /api/tasks"],
+  ["/menu?group=notifications", "/api/desk /api/journals /api/queue /api/reports/unread /api/request /api/tasks"],
 ];
 
 // Every theme's two previews draw the Desk once Choose a theme opens them, with no copy kept on

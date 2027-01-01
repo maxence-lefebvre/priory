@@ -25,6 +25,7 @@ import { Shelf, shelfQuery } from "./ReportShelf.jsx";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useOtherTab } from "../hooks/useOtherTab.js";
+import { useReadMark } from "../hooks/useReadMark.js";
 import { draftsKey } from "../reportdrafts.js";
 import { commenting, leaveReport, placeAll, readDrafts, showReport, write } from "./commenting.js";
 import { Band, CommentButton, Dock, LiveBar, Notes, Part, PartDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
@@ -434,11 +435,13 @@ const Report = memo(function Report({ read, tasks, ask: given }) {
 
 /**
  * The report of task `id`, a number here or `<runner>:<number>`, in the reader. `ask` is the
- * toolbar's Ask: left out, it asks the report's abbot; null, there is none.
+ * toolbar's Ask: left out, it asks the report's abbot; null, there is none. `auto` is true when the
+ * reader opened it with no word from the person, so it is read only once they act in it.
  */
-export const Reader = memo(function Reader({ id, ask }) {
+export const Reader = memo(function Reader({ id, ask, auto = false }) {
   const wanted = useStore(asked);
   const { data: read, error } = useReport({ ...wanted, reportShown: id });
+  useReadMark(id, read?.report, auto);
   const tasks = useTasks().data?.tasks;
   // The writes find the report on screen by the asked report.
   useEffect(() => {
@@ -466,6 +469,19 @@ const heldOf = (href) => {
 };
 
 /**
+ * The tasks of every report the Unread filter listed since it was turned on, so a report read
+ * meanwhile keeps its row until the person leaves the list or the filter.
+ */
+function useKeptUnread(reports, on) {
+  const [kept, setKept] = useState(null);
+  const unread = (reports ?? []).filter((report) => !report.read_at).map((report) => String(report.task));
+  const fresh = on && unread.some((task) => !kept?.has(task));
+  if (fresh) setKept(new Set([...(kept ?? []), ...unread]));
+  else if (!on && kept) setKept(null);
+  return on ? kept : null;
+}
+
+/**
  * Reports (DESIGN.md, Reports): the shelf beside the reader, which shows the report the address
  * names, else the shelf's first. On a phone the shelf, then a report in its place.
  */
@@ -474,7 +490,8 @@ export const Reports = memo(function Reports() {
   const { data: reports, error } = useReports();
   const now = useMinute() * 60000;
   const { day, week, by, show } = heldOf(href);
-  const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week, by, show }) : null), [reports, now, day, week, by, show]);
+  const kept = useKeptUnread(reports, show === "unread");
+  const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week, by, show, kept }) : null), [reports, now, day, week, by, show, kept]);
   const held = useMemo(() => ({ day, week, by, show }), [day, week, by, show]);
   // With no report named, the reader keeps the one it opened while the address stays, though the list changes.
   const first = shelf?.first ?? null;
@@ -485,7 +502,7 @@ export const Reports = memo(function Reports() {
   const shown = at.report ?? (opened.href === href && opened.task != null ? opened.task : first);
   return (
     <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} />
-      <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} />}</div></div>
+      <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} auto={at.report == null} />}</div></div>
   );
 });
 

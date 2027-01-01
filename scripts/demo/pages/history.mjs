@@ -1,6 +1,6 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/history", "/api/costs?by=workflow /api/desk /api/history"],
+  ["/history", "/api/costs?by=workflow /api/desk /api/history /api/reports/unread"],
 ];
 
 // A refresh keeps the feed's row elements, their place and the since line.

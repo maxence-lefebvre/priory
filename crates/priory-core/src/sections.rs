@@ -14,6 +14,7 @@ pub mod comments;
 mod heads;
 mod missing;
 pub mod readers;
+pub mod reads;
 pub mod remote;
 mod threads;
 

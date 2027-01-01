@@ -47,6 +47,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `GET /api/queue` | 401 | 401 | 200 |
 | `GET /api/reports` | 401 | 401 | 200 |
 | `GET /api/reports/latest` | 401 | 401 | 200 |
+| `GET /api/reports/unread` | 401 | 401 | 200 |
 | `GET /api/reports/{task}` | 401 | 401 | 404 |
 | `GET /api/request` | 401 | 401 | 200 |
 | `GET /api/runbooks` | 401 | 401 | 200 |
@@ -88,6 +89,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `POST /api/reports/comment` | 401 | 401 | 400 |
 | `POST /api/reports/comments` | 401 | 401 | 400 |
 | `POST /api/reports/pick` | 401 | 401 | 400 |
+| `POST /api/reports/read` | 401 | 401 | 400 |
 | `POST /api/reports/reopen` | 401 | 401 | 400 |
 | `POST /api/reports/reply` | 401 | 401 | 400 |
 | `POST /api/reports/resolve` | 401 | 401 | 400 |

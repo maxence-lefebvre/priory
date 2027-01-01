@@ -73,10 +73,22 @@ test("a row is its series over its headline, with its writer and open picks, and
 
 test("To pick keeps the reports with an open pick, and both counts follow the picked day", () => {
   const shelf = shelfOf(SERIES, { now, show: "pick" });
-  assert.deepEqual(shelf.counts, { all: 6, pick: 2 });
+  assert.deepEqual(shelf.counts, { all: 6, unread: 6, pick: 2 });
   assert.deepEqual(shelf.days.flatMap((day) => day.rows.map((row) => row.task)), [40, 38]);
-  assert.deepEqual(shelfOf(SERIES, { now, day: "2026-12-28", show: "pick" }).counts, { all: 2, pick: 1 });
+  assert.deepEqual(shelfOf(SERIES, { now, day: "2026-12-28", show: "pick" }).counts, { all: 2, unread: 2, pick: 1 });
   assert.equal(shelfOf(SERIES, { now, show: "other" }).filter, "all");
+});
+
+test("Unread keeps the reports the person has not opened, and one read meanwhile keeps its place", () => {
+  const read = REPORTS.map((report) => (report.task === 29 || report.task === 12 ? { ...report, read_at: "2026-12-29T08:00:00Z" } : report));
+  const shelf = shelfOf(read, { now, show: "unread" });
+  assert.equal(shelf.filter, "unread");
+  assert.deepEqual(shelf.counts, { all: 4, unread: 2, pick: 0 });
+  assert.deepEqual(shelf.days.flatMap((day) => day.rows.map((row) => [row.task, row.unread])), [[30, true], ["laptop:4", true]]);
+  const later = read.map((report) => (report.task === 30 ? { ...report, read_at: "2026-12-29T09:00:00Z" } : report));
+  const kept = shelfOf(later, { now, show: "unread", kept: new Set(["30", "laptop:4"]) });
+  assert.deepEqual(kept.days.flatMap((day) => day.rows.map((row) => [row.task, row.unread])), [[30, false], ["laptop:4", true]], "its dot clears and its row stays");
+  assert.equal(kept.counts.unread, 1);
 });
 
 test("By series lists each series once, newest first, with its count and last days, then the one-off reports", () => {

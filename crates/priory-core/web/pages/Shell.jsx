@@ -11,6 +11,7 @@ import { useDesk, useKeptAsks, useKeptTask, useKeptTasks, useLinks, useStore, us
 import { useOrderedAbbots } from "../hooks/useAbbotOrder.js";
 import { useOwners } from "../hooks/useJournals.js";
 import { useBatch } from "../hooks/useBatch.js";
+import { useUnreadReports } from "../hooks/useUnreadReports.js";
 import { useShortcuts } from "../hooks/useShortcuts.js";
 import { useBottomBar, useSize } from "../hooks/useScreen.js";
 import { pageTitle } from "../pages.js";
@@ -98,11 +99,12 @@ const Signed = memo(function Signed() {
   const value = useMemo(() => ({ href: place.href, entry: place.entry, trail: place.trail, at, size, shell, section, layout, abbots, factoryAbbots: views?.abbots, factory }), [place, at, size, shell, section, layout, abbots, views?.abbots, factory]);
   // One number on the tab, the Desk's place, the deck's head and the app's icon: the person's turns, a held answer's ask left out.
   const open = desk ? waitingOf(deckOf(desk), asks).length : undefined;
+  const unread = useUnreadReports();
   useEffect(() => {
     if (open === undefined || !("setAppBadge" in navigator)) return;
     (open ? navigator.setAppBadge(open) : navigator.clearAppBadge()).catch(() => {});
   }, [open]);
-  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><Search /></Place.Provider><AddSheet /><KeysSheet /><UsageSheet /></>;
+  return <><Place.Provider value={value}><Frame shell={shell} size={size} factory={factory} tab={Boolean(views?.abbots?.length)} layout={layout} open={open} unread={unread} bottom={bottom} onRetry={refresh} onAdd={openAdd}><Outlet /></Frame><Search /></Place.Provider><AddSheet /><KeysSheet /><UsageSheet /></>;
 });
 
 export const Shell = memo(function Shell() {

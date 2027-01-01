@@ -2,8 +2,9 @@ import { useLayoutEffect, useState } from "react";
 import { expect, waitFor } from "storybook/test";
 import fixture from "../fixtures/report.json";
 import { Framed } from "../.storybook/framed.jsx";
-import { pressKey, tap } from "../.storybook/hands.js";
+import { holdTimers, later, pressKey, tap } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
+import { DWELL_MS } from "../marking.js";
 import { followLink, history as address } from "../router.js";
 import { Reports, reportsKey } from "./Reports.jsx";
 
@@ -327,5 +328,145 @@ export const NewerKeepsReader = {
     await frames();
     await expect(server.sent.some((request) => request.path === "/api/reports/24")).toBe(false);
     await expect(canvasElement.querySelector(".shelf .srow[aria-current=page]").getAttribute("href")).toBe("/reports/21");
+  },
+};
+
+// Read state on a server of its own: the reports 20 and 17 were read before, and a read the page
+// sends lands in the next list, unless its reply failed.
+function reading(answer = "ok") {
+  let reads = new Set();
+  const isRead = (task) => reads.has(String(task)) || task === 20 || task === 17;
+  const listed = () => ({ reports: MIXED.map((report) => (isRead(report.task) ? { ...report, read_at: put(0, 1) } : report)) });
+  const reader = (task) => () => ({ ...read(local(0)), report: { ...read(local(0)).report, task, read_at: isRead(task) ? put(0, 1) : null } });
+  const took = (request) => {
+    reads.add(request.body.report);
+    return { ok: `me read the report of task ${request.body.report}` };
+  };
+  const replies = { ok: took, late: late(took), failed: fail(503, { error: "no priory daemon listens" }) };
+  return {
+    beforeEach: () => {
+      reads = new Set();
+      holdTimers();
+    },
+    parameters: {
+      seed: (cache) => cache.setQueryData(["unread"], true),
+      server: routes({
+        "GET /api/reports": listed,
+        "GET /api/reports/21": reader(21),
+        "GET /api/reports/22": reader(22),
+        "GET /api/reports/23": reader(23),
+        "GET /api/reports/laptop:4": reader("laptop:4"),
+        "POST /api/reports/read": replies[answer],
+      }),
+    },
+  };
+}
+
+const readsSent = (server) => server.sent.filter((request) => request.path === "/api/reports/read").map((request) => request.body.report);
+const dotted = (canvasElement) => rows(canvasElement).filter((row) => row.querySelector(".udot")).map((row) => row.getAttribute("href").split("?")[0]);
+const chips = (canvasElement) => [...canvasElement.querySelectorAll(".shelf-views a, nav.views a")].map((chip) => chip.textContent);
+
+/**
+ * Unread, between All and To pick, with the dot on each unread row and on the place. The report the
+ * reader opened by itself stays unread; one the person opens is read once it stayed on screen, and
+ * keeps its row while the filter is on.
+ */
+export const Unread = {
+  args: { href: "/reports?show=unread" },
+  globals: { viewport: { value: "wide" } },
+  ...reading(),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(4));
+    await expect(chips(canvasElement)).toEqual(["All6", "Unread4", "To pick2"]);
+    await expect(dotted(canvasElement)).toEqual(["/reports/21", "/reports/22", "/reports/23", "/reports/laptop%3A4"]);
+    await expect(canvasElement.querySelector('.places a[href="/reports"] .pdot')).not.toBeNull();
+    await expect(canvasElement.querySelector('.places a[href="/reports"]').textContent).toBe("Reports, unread reports");
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS * 3);
+    await expect(readsSent(server)).toEqual([]);
+    await tap(canvasElement.querySelector('.shelf .srow[href^="/reports/22"]'));
+    await waitFor(() => expect(location.pathname).toBe("/reports/22"));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS - 100);
+    await expect(readsSent(server)).toEqual([]);
+    await later(100);
+    await waitFor(() => expect(readsSent(server)).toEqual(["22"]));
+    await waitFor(() => expect(dotted(canvasElement)).toEqual(["/reports/21", "/reports/23", "/reports/laptop%3A4"]));
+    await expect(rows(canvasElement)).toHaveLength(4);
+    await expect(chips(canvasElement)[1]).toBe("Unread3");
+    await expect(current(canvasElement)).toBe("/reports/22?show=unread");
+  },
+};
+
+/** The report the reader opened by itself is read once the person acts in it. */
+export const ReadOnceTouched = {
+  args: { href: "/reports" },
+  globals: { viewport: { value: "wide" } },
+  ...reading(),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS * 3);
+    await expect(readsSent(server)).toEqual([]);
+    await tap(canvasElement.querySelector(".rread .rdate"));
+    await later(DWELL_MS);
+    await waitFor(() => expect(readsSent(server)).toEqual(["21"]));
+  },
+};
+
+/** Reports that flash by under j stay unread: only the one it stops on is read. */
+export const FlashedByStayUnread = {
+  args: { href: "/reports/21" },
+  globals: { viewport: { value: "wide" } },
+  ...reading(),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    for (const next of ["/reports/22", "/reports/23", "/reports/20", "/reports/laptop%3A4"]) {
+      await pressKey("j");
+      await waitFor(() => expect(location.pathname).toBe(next));
+    }
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS);
+    await waitFor(() => expect(readsSent(server)).toEqual(["laptop:4"]));
+    await waitFor(() => expect(dotted(canvasElement)).toEqual(["/reports/21", "/reports/22", "/reports/23"]));
+  },
+};
+
+/** A late reply: the dot clears at once, and stays clear once the reply lands. */
+export const ReadLate = {
+  args: { href: "/reports/22" },
+  globals: { viewport: { value: "wide" } },
+  ...reading("late"),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS);
+    await waitFor(() => expect(readsSent(server)).toEqual(["22"]));
+    await waitFor(() => expect(dotted(canvasElement)).not.toContain("/reports/22"));
+    server.release();
+    await frames();
+    await expect(dotted(canvasElement)).not.toContain("/reports/22");
+  },
+};
+
+/** A failed reply: the next read of the list puts the dot back, since the server kept it unread. */
+export const ReadFailed = {
+  args: { href: "/reports/22" },
+  globals: { viewport: { value: "wide" } },
+  ...reading("failed"),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await later(DWELL_MS);
+    await waitFor(() => expect(readsSent(server)).toEqual(["22"]));
+    await waitFor(() => expect(dotted(canvasElement)).toContain("/reports/22"));
+  },
+};
+
+/** On a phone the bar's Reports carries the dot, and the chips sit under the title. */
+export const PhoneUnread = {
+  args: { href: "/reports?show=unread" },
+  globals: { viewport: { value: "phone" } },
+  ...reading(),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(4));
+    await expect(canvasElement.querySelector('.tabbar a[href="/reports"] .pdot')).not.toBeNull();
   },
 };

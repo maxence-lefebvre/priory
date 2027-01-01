@@ -85,12 +85,13 @@ export const SettingsLink = memo(function SettingsLink({ current = null }) {
 /** The places from 761 px, or in the bottom bar: Desk with the person's turns, Work, History, Abbots in a factory that has one, then Reports. */
 const placesOf = (layout, tab) => [...navPanels(layout).filter((panel) => panel !== "workflow" && panel !== "reports"), ...(tab ? ["abbots"] : []), "reports"];
 
-const Place = memo(function Place({ panel, current, open, layout }) {
+const Place = memo(function Place({ panel, current, open, unread, layout }) {
   const [label, name] = PANELS[panel] ?? ["Abbots", "users"];
   const href = panel === "abbots" ? "/abbots" : panelHref(panel, layout);
   return (
     <a href={href} aria-current={current === panel ? "page" : "false"}>
       <Icon name={name} size="s20" /><span>{label}</span>{panel === "desk" && open ? <span className="badge num" aria-label={`${open} ${open === 1 ? "turn" : "turns"} yours`}>{open}</span> : null}
+      {panel === "reports" && unread ? <><span className="pdot" aria-hidden="true" /><span className="visually-hidden">, unread reports</span></> : null}
     </a>
   );
 });
@@ -114,20 +115,21 @@ const TopBar = memo(function TopBar({ factory, onAdd, places, current }) {
 });
 
 /** The places, in the top bar from 761 px, else in the bottom bar. */
-const Places = memo(function Places({ layout, current, open, tab, bottom }) {
-  const places = placesOf(layout, tab).map((panel) => <Place key={panel} panel={panel} current={current} open={open} layout={layout} />);
+const Places = memo(function Places({ layout, current, open, unread, tab, bottom }) {
+  const places = placesOf(layout, tab).map((panel) => <Place key={panel} panel={panel} current={current} open={open} unread={unread} layout={layout} />);
   return <nav className={bottom ? "tabbar" : "places"} aria-label="Places">{places}</nav>;
 });
 
 /**
  * `factory` and `open` are unknown until the views and the desk are read: the frame draws without
  * them. `bottom` is whether the places sit in the bottom bar, below 761 px, as they always do on a phone.
+ * `unread` is whether a report waits unread, which puts a dot on Reports.
  */
-export const Frame = memo(function Frame({ shell, size, factory, tab = false, layout, open, bottom = true, onRetry, onAdd, children }) {
+export const Frame = memo(function Frame({ shell, size, factory, tab = false, layout, open, unread = false, bottom = true, onRetry, onAdd, children }) {
   const strip = <StaleStrip key="strip" onRetry={onRetry} />;
   const compact = size === "compact";
   const below = compact || bottom;
-  const places = (at) => <Places layout={layout} current={shell.nav} open={open} tab={tab} bottom={at} />;
+  const places = (at) => <Places layout={layout} current={shell.nav} open={open} unread={unread} tab={tab} bottom={at} />;
   // One tree for every size, so a rotation keeps the page's elements.
   return (
     <>

@@ -2,9 +2,9 @@ import { ROWS, opensOnClick } from "../cells.mjs";
 
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/work", "/api/desk /api/queue /api/runs?live=1 /api/tasks"],
-  ["/work?view=turn", "/api/desk /api/queue /api/runs?live=1 /api/tasks"],
-  ["/tasks/1", "/api/asks /api/desk /api/tasks /api/tasks/1"],
+  ["/work", "/api/desk /api/queue /api/reports/unread /api/runs?live=1 /api/tasks"],
+  ["/work?view=turn", "/api/desk /api/queue /api/reports/unread /api/runs?live=1 /api/tasks"],
+  ["/tasks/1", "/api/asks /api/desk /api/reports/unread /api/tasks /api/tasks/1"],
 ];
 
 // Work's groups By turn, each a list of task rows.

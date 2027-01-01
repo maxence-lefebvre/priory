@@ -20,7 +20,7 @@ export const shelfQuery = ({ day = null, week = null, by = null, show = null }) 
   if (day) query.set("day", day);
   if (week) query.set("week", week);
   if (by === "series") query.set("by", "series");
-  if (show === "pick") query.set("show", "pick");
+  if (show === "pick" || show === "unread") query.set("show", show);
   return query.size ? `?${query}` : "";
 };
 
@@ -38,7 +38,7 @@ const Order = memo(function Order({ shelf, held, here }) {
 
 const Filters = memo(function Filters({ shelf, held, here }) {
   const chip = (show, label, count) => <a key={show} href={`${here}${shelfQuery({ ...held, show })}`} aria-current={shelf.filter === show ? "true" : "false"}>{label}<span className="num">{count}</span></a>;
-  return <nav className="views" aria-label="Filters">{chip("all", "All", shelf.counts.all)}{chip("pick", "To pick", shelf.counts.pick)}</nav>;
+  return <nav className="views" aria-label="Filters">{chip("all", "All", shelf.counts.all)}{chip("unread", "Unread", shelf.counts.unread)}{chip("pick", "To pick", shelf.counts.pick)}</nav>;
 });
 
 const Strip = memo(function Strip({ shelf, held, path }) {
@@ -79,11 +79,14 @@ const Foot = ({ row }) => {
   return <span className="sl3"><span>{who}</span>{row.picks ? <span className="spicks num">{row.picks}</span> : null}</span>;
 };
 
+/** The dot of a report the person has not opened, with its word for a screen reader. */
+const Unread = ({ on }) => (on ? <><span className="udot" aria-hidden="true" /><span className="visually-hidden">Unread: </span></> : null);
+
 const ShelfRow = memo(function ShelfRow({ row, current, held, faces }) {
   return (
     <a className="srow" href={reportHref(row.task, held)} aria-current={current ? "page" : undefined} data-rank={row.rank}>
       <Writer writer={row.writer} faces={faces} />
-      <span className="sl1"><b>{row.title}</b>{row.time ? <Time iso={row.put} text={row.time} /> : null}</span>
+      <span className="sl1"><b><Unread on={row.unread} />{row.title}</b>{row.time ? <Time iso={row.put} text={row.time} /> : null}</span>
       {row.line ? <span className="sl2">{row.line}</span> : null}
       <Foot row={row} />
     </a>
@@ -97,7 +100,7 @@ const SeriesRow = memo(function SeriesRow({ entry, current, held, faces }) {
     <div className="sseries">
       <a className="srow" href={reportHref(entry.newest.task, held)} aria-current={holds ? "page" : undefined} data-rank={entry.newest.rank}>
         <Writer writer={entry.writer} faces={faces} />
-        <span className="sl1"><b>{entry.title}</b><span className="skept num">{`${entry.kept} kept`}</span></span>
+        <span className="sl1"><b><Unread on={entry.unread} />{entry.title}</b><span className="skept num">{`${entry.kept} kept`}</span></span>
         <span className="sl2">{`${entry.newestWords} ${entry.newest.headline}`}</span>
         <Foot row={entry.newest} />
       </a>
@@ -110,6 +113,7 @@ const SeriesRow = memo(function SeriesRow({ entry, current, held, faces }) {
 
 const emptyWords = (shelf) => {
   if (shelf.filter === "pick") return shelf.picked ? "No report of this day wants a pick." : "No report wants a pick.";
+  if (shelf.filter === "unread") return shelf.picked ? "You opened every report of this day." : "You opened every report.";
   return "No report is for this day.";
 };
 
