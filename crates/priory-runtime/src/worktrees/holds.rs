@@ -377,9 +377,7 @@ mod tests {
         let refused = dispose(&home.0, &taken).unwrap_err();
 
         assert!(
-            refused.ends_with(
-                "holds a git repository: it has no remote; it moved to the trash folder"
-            ),
+            refused.ends_with("holds a git repository; it moved to the trash folder"),
             "{refused}"
         );
         assert!(!taken.aside.exists());

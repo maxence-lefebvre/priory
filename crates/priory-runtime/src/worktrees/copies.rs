@@ -573,9 +573,11 @@ mod tests {
                 fs::create_dir(dep.join("lib.ex")).unwrap();
             }),
             ("linked-folder", above, |dep| {
+                fs::write(dep.join(".git/info/exclude"), "outline\n").unwrap();
                 std::os::unix::fs::symlink("/nonexistent", dep.join("outline")).unwrap();
             }),
             ("file-above", above, |dep| {
+                fs::write(dep.join(".git/info/exclude"), "outline\n").unwrap();
                 fs::write(dep.join("outline"), "edited\n").unwrap();
             }),
             ("assumed", assumed, |dep| {
