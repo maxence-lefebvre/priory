@@ -25,6 +25,7 @@ fn a_report_put_from_a_file_reads_back_in_its_order_with_its_task_and_revision()
     expected["comments"] = json!([]);
     expected["older"] = json!(null);
     expected["newer"] = json!(null);
+    expected["changes"] = json!(null);
     assert_eq!(setup.shown(&[])["report"], expected);
     assert_eq!(setup.shown(&["1"])["report"], expected);
 }
@@ -278,6 +279,17 @@ fn a_series_report_reads_by_its_date_and_a_date_with_none_names_the_nearest() {
         [],
     )
     .unwrap();
+    // Task 1's run began last too, since two reports of one date keep the order their runs began.
+    db.execute_batch(
+        "UPDATE inbox SET time = iif(id = (SELECT source FROM tasks WHERE id = 1),
+           '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE id IN (SELECT source FROM tasks WHERE id IN (1, 2));
+         UPDATE task_ends SET created = iif(task = 1, '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE task IN (1, 2);
+         UPDATE tasks SET created = iif(id = 1, '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE id IN (1, 2);",
+    )
+    .unwrap();
     let show = |args: &[&str]| setup.priory(&[&["report", "show"], args].concat());
 
     let text = show(&["--series", "trigger/morning", "--date", "2026-11-20"]);
@@ -296,7 +308,7 @@ fn a_series_report_reads_by_its_date_and_a_date_with_none_names_the_nearest() {
     assert_eq!(lines.next(), Some("task 1 revision 1 2026-11-20: Later"));
     assert_eq!(
         lines.next(),
-        Some("the last written of 2 reports of 2026-11-20 in its series")
+        Some("the run that began last of 2 reports of 2026-11-20 in its series")
     );
     succeeded(&json);
     let json: Value = serde_json::from_slice(&json.stdout).unwrap();
