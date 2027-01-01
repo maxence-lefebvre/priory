@@ -1957,7 +1957,9 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .say .aabout { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text); }
 .aabout > .ico { flex: none; color: var(--text-2); }
 .aabout > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aabout-x { flex: none; display: inline-grid; place-items: center; width: var(--control); height: var(--control); padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); cursor: pointer; }
+/* The close keeps a 44 px target that reaches into the gaps around the line, so the line stays 28 px tall. */
+.say .aabout { min-height: 28px; margin-bottom: -4px; }
+.aabout-x { flex: none; display: inline-grid; place-items: center; width: var(--control); height: var(--control); margin: -8px 0; padding: 0; border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); cursor: pointer; }
 .aabout-x:hover { color: var(--text); background: var(--raised); }
 .aabout-said { margin: 6px 0 0; font: 400 var(--type-small) var(--font-ui); }
 .aabout-said a { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; overflow-wrap: anywhere; }
