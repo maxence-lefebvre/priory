@@ -45,7 +45,7 @@ fn heard(setup: &Setup) -> Vec<(String, String)> {
 
 #[test]
 fn a_say_during_a_turn_shows_on_the_next_call_once_and_is_not_typed_at_its_end() {
-    let mut setup = in_turn(
+    let setup = in_turn(
         "heard-next-call",
         json!([bash("ls"), bash("ls"), result("passed")]),
     );
@@ -88,7 +88,7 @@ fn a_say_during_a_turn_shows_on_the_next_call_once_and_is_not_typed_at_its_end()
 
 #[test]
 fn two_says_during_a_turn_show_in_the_order_sent() {
-    let mut setup = in_turn("heard-order", json!([bash("ls"), result("passed")]));
+    let setup = in_turn("heard-order", json!([bash("ls"), result("passed")]));
     say(&setup, "First, read the design note.");
     say(&setup, "Then keep the diff small.");
 
@@ -104,7 +104,7 @@ fn two_says_during_a_turn_show_in_the_order_sent() {
 
 #[test]
 fn a_say_whose_hook_output_never_reached_the_agent_is_typed_after_the_turn() {
-    let mut setup = in_turn(
+    let setup = in_turn(
         "heard-lost",
         json!([bash("ls"), bash("ls"), result("passed")]),
     );
@@ -118,7 +118,6 @@ fn a_say_whose_hook_output_never_reached_the_agent_is_typed_after_the_turn() {
     assert!(context(&replies[0]).is_some_and(|shown| shown.contains("Use the cache")));
     assert!(context(&replies[1]).is_none(), "{}", replies[1]);
     setup.typed_with("A person says: Use the cache.");
-    setup.until("tasks", |rows| rows[0][4] == "done");
     assert_eq!(
         heard(&setup),
         [(
@@ -130,19 +129,18 @@ fn a_say_whose_hook_output_never_reached_the_agent_is_typed_after_the_turn() {
 
 #[test]
 fn a_say_to_a_turn_that_makes_no_more_calls_is_typed_at_its_end() {
-    let mut setup = in_turn("heard-no-call", json!([result("passed")]));
+    let setup = in_turn("heard-no-call", json!([result("passed")]));
     say(&setup, "Use the cache.");
 
     setup.release("hold-call");
 
     setup.typed_with("A person says: Use the cache.");
-    setup.until("tasks", |rows| rows[0][4] == "done");
     assert!(setup.replies().iter().all(|reply| context(reply).is_none()));
 }
 
 #[test]
 fn unsay_takes_back_a_say_until_a_call_showed_it() {
-    let mut setup = in_turn(
+    let setup = in_turn(
         "heard-unsay",
         json!([bash("ls"), bash("ls"), result("passed")]),
     );

@@ -267,6 +267,9 @@ pub(crate) fn asked(
     Ok(Ok(serde_json::to_string(&shown).expect("says serialize")))
 }
 
+/// When a say was offered, read and ended, if it was.
+type Shown = (Option<String>, Option<String>, Option<String>);
+
 /// What `unsay` does to the say queued as `prompt` for `task` that a run's tool call may show: it
 /// takes it back while no call showed it, and refuses once one did. None when no such say exists.
 pub(crate) fn unsay(
@@ -274,7 +277,7 @@ pub(crate) fn unsay(
     task: i64,
     prompt: i64,
 ) -> rusqlite::Result<Option<Result<String, String>>> {
-    let heard: Option<(i64, String, Option<String>, Option<String>, Option<String>)> = tx
+    let heard: Option<(i64, String, Shown)> = tx
         .query_row(
             "SELECT id, said, offered, read, ended FROM say_news
              WHERE task = ?1 AND prompt = ?2 ORDER BY id DESC LIMIT 1",
@@ -283,14 +286,12 @@ pub(crate) fn unsay(
                 Ok((
                     row.get(0)?,
                     row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
+                    (row.get(2)?, row.get(3)?, row.get(4)?),
                 ))
             },
         )
         .optional()?;
-    let Some((id, said, offered, read, ended)) = heard else {
+    let Some((id, said, (offered, read, ended))) = heard else {
         return Ok(None);
     };
     if let Some(read) = read {
