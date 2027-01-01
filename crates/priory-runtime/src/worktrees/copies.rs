@@ -4,8 +4,9 @@
 use crate::runtime::{git, soon, soon_raw};
 use std::fs;
 use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -98,13 +99,18 @@ pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
     }
     // Status passes over an edit of a file that either flag marks.
     let flags = soon_raw(scratch.git(folder).args(["ls-files", "-v", "-z"]))?;
-    let flagged = |entry: &[u8]| {
-        entry
-            .first()
-            .is_some_and(|tag| tag.is_ascii_lowercase() || *tag == b'S')
-    };
-    if flags.split(|byte| *byte == 0).any(flagged) {
-        return Err("its index marks a file assume-unchanged or skip-worktree".to_owned());
+    for entry in flags.split(|byte| *byte == 0) {
+        let (tag, file) = (entry.first(), entry.get(2..).unwrap_or_default());
+        if tag.is_some_and(u8::is_ascii_lowercase) {
+            return Err("its index marks a file assume-unchanged".to_owned());
+        }
+        let file = Path::new(std::ffi::OsStr::from_bytes(file));
+        if tag == Some(&b'S') && in_work_tree(folder, file) {
+            let file = file.display();
+            return Err(format!(
+                "its index marks {file} skip-worktree and it is in the work tree"
+            ));
+        }
     }
     let mut unpushed = scratch.git(folder);
     // Objects, not only commits: a local annotated tag, or a ref to a blob or a tree, holds data too.
@@ -121,6 +127,25 @@ pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
         return Err("an object of it is on no remote".to_owned());
     }
     Ok(())
+}
+
+/// Whether anything is at `file` in the work tree `folder`, or in place of a folder above it. It
+/// follows no link, and any error but "not found" counts as something there.
+fn in_work_tree(folder: &Path, file: &Path) -> bool {
+    let mut at = folder.to_path_buf();
+    let mut parts = file.components().peekable();
+    while let Some(part) = parts.next() {
+        if !matches!(part, Component::Normal(_)) {
+            return true;
+        }
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+            Ok(meta) if meta.is_dir() && parts.peek().is_some() => {}
+            _ => return true,
+        }
+    }
+    true
 }
 
 /// The remotes a clone's configuration `listed` names, each with its URL, when every key is one a
@@ -140,6 +165,9 @@ fn remotes(listed: &mut Command) -> Result<Vec<(String, String)>, String> {
         let allowed = match (section, name) {
             ("core", "repositoryformatversion") => value == "0",
             ("core", "bare") => value == "false",
+            ("core", "sparsecheckout" | "sparsecheckoutcone") => {
+                subsection.is_empty() && ["true", "false"].contains(&value)
+            }
             ("core", name) => subsection.is_empty() && CORE.contains(&name),
             ("remote", "url") => {
                 if remote_name(subsection) && network(value) {
@@ -394,6 +422,40 @@ mod tests {
         format!("{} holds a git repository", dep.display())
     }
 
+    /// What `retire` says of a worktree that the clone `dep` keeps, for `why`.
+    fn kept_for(dep: &Path, why: &str) -> Result<(), String> {
+        Err(format!("{}: {why}", holds(dep)))
+    }
+
+    /// As mix leaves a dependency with `sparse:`: one shallow commit fetched by its id, checked out
+    /// with `core.sparsecheckout` and one folder in `info/sparse-checkout`. Only `optimized` is in
+    /// the work tree: `lib.ex`, `outline/a.svg` and `outline/solid/b.svg` are skip-worktree.
+    fn sparse(home: &Home, found: &Found, name: &str) -> PathBuf {
+        let source = source(home, name);
+        for file in ["optimized/a.svg", "outline/a.svg", "outline/solid/b.svg"] {
+            let path = source.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "<svg/>\n").unwrap();
+        }
+        sh(&source, &["add", "."]);
+        sh(&source, &["commit", "-q", "-m", "icons"]);
+        let dep = found.path.join("target").join(name);
+        fs::create_dir_all(&dep).unwrap();
+        sh(&dep, &["init", "-q"]);
+        sh(&dep, &["remote", "add", "origin", &url(name)]);
+        let from = format!("file://{}", source.display());
+        sh(&dep, &["fetch", "-q", "--depth", "1", &from, "HEAD"]);
+        sh(&dep, &["config", "core.sparsecheckout", "true"]);
+        fs::write(dep.join(".git/info/sparse-checkout"), "optimized\n").unwrap();
+        sh(&dep, &["checkout", "-q", "--detach", "FETCH_HEAD"]);
+        let id = run(git(&dep).args(["rev-parse", "HEAD"])).unwrap();
+        let id = id.trim();
+        let line = format!("{id}\t\t'{id}' of https://example.invalid/{name}\n");
+        fs::write(dep.join(".git/FETCH_HEAD"), line).unwrap();
+        assert!(!dep.join("lib.ex").exists() && dep.join("optimized/a.svg").exists());
+        dep
+    }
+
     #[test]
     fn a_worktree_whose_nested_repositories_are_downloaded_copies_goes() {
         let (home, found) = Home::new("copies");
@@ -410,17 +472,8 @@ mod tests {
     #[test]
     fn a_clone_that_can_hold_the_only_copy_of_something_keeps_its_worktree() {
         let on_no_remote = "an object of it is on no remote";
-        let flagged = "its index marks a file assume-unchanged or skip-worktree";
         let unclean = "it has uncommitted changes or untracked files";
         let cases: &[(&str, &str, Change)] = &[
-            ("assumed", flagged, |dep| {
-                sh(dep, &["update-index", "--assume-unchanged", "lib.ex"]);
-                fs::write(dep.join("lib.ex"), "edited\n").unwrap();
-            }),
-            ("skipped", flagged, |dep| {
-                sh(dep, &["update-index", "--skip-worktree", "lib.ex"]);
-                fs::write(dep.join("lib.ex"), "edited\n").unwrap();
-            }),
             ("tag", on_no_remote, |dep| {
                 sh(dep, &["tag", "-a", "-m", "a note", "v9"]);
             }),
@@ -482,15 +535,126 @@ mod tests {
             let dep = clone(&home, &found, name);
             change(&dep);
 
-            let refused = downloaded(&dep).unwrap_err();
-            assert!(refused.contains(reason), "{name}: {refused}");
-            assert_eq!(retire(&home.0, &found), Err(holds(&dep)), "{name}");
+            let why = downloaded(&dep).unwrap_err();
+            assert!(why.contains(reason), "{name}: {why}");
+            assert_eq!(retire(&home.0, &found), kept_for(&dep, &why), "{name}");
         }
 
         let (home, found) = Home::new("kept-elsewhere");
         let mix = fetched_by_id(&home, &found, "mix", "https://example.invalid/other");
         assert_eq!(downloaded(&mix), Err(on_no_remote.to_owned()));
-        assert_eq!(retire(&home.0, &found), Err(holds(&mix)));
+        assert_eq!(retire(&home.0, &found), kept_for(&mix, on_no_remote));
+    }
+
+    #[test]
+    fn a_sparse_clone_in_the_layout_mix_leaves_goes() {
+        let (home, found) = Home::new("sparse");
+        let dep = sparse(&home, &found, "icons");
+        assert_eq!(downloaded(&dep), Ok(()));
+
+        retire(&home.0, &found).unwrap();
+
+        assert!(!found.path.exists());
+    }
+
+    #[test]
+    fn a_sparse_clone_that_can_hold_an_edit_keeps_its_worktree() {
+        let edited = "its index marks lib.ex skip-worktree and it is in the work tree";
+        let above = "its index marks outline/a.svg skip-worktree and it is in the work tree";
+        let assumed = "its index marks a file assume-unchanged";
+        let cases: &[(&str, &str, Change)] = &[
+            ("edited", edited, |dep| {
+                fs::write(dep.join("lib.ex"), "edited\n").unwrap();
+            }),
+            ("link", edited, |dep| {
+                std::os::unix::fs::symlink("/nonexistent", dep.join("lib.ex")).unwrap();
+            }),
+            ("folder", edited, |dep| {
+                fs::create_dir(dep.join("lib.ex")).unwrap();
+            }),
+            ("linked-folder", above, |dep| {
+                std::os::unix::fs::symlink("/nonexistent", dep.join("outline")).unwrap();
+            }),
+            ("file-above", above, |dep| {
+                fs::write(dep.join("outline"), "edited\n").unwrap();
+            }),
+            ("assumed", assumed, |dep| {
+                sh(
+                    dep,
+                    &["update-index", "--assume-unchanged", "optimized/a.svg"],
+                );
+            }),
+            ("both", assumed, |dep| {
+                sh(dep, &["update-index", "--assume-unchanged", "lib.ex"]);
+            }),
+            ("yes", "its configuration sets core.sparsecheckout", |dep| {
+                sh(dep, &["config", "core.sparsecheckout", "yes"]);
+            }),
+            (
+                "cone",
+                "its configuration sets core.sparsecheckoutcone",
+                |dep| {
+                    sh(dep, &["config", "core.sparseCheckoutCone", "1"]);
+                },
+            ),
+            ("index", "its configuration sets index.sparse", |dep| {
+                sh(dep, &["config", "index.sparse", "true"]);
+            }),
+            (
+                "extension",
+                "its configuration sets extensions.worktreeconfig",
+                |dep| {
+                    sh(dep, &["config", "extensions.worktreeConfig", "true"]);
+                },
+            ),
+        ];
+        for &(name, reason, change) in cases {
+            let (home, found) = Home::new(&format!("sparse-{name}"));
+            let dep = sparse(&home, &found, name);
+            change(&dep);
+
+            assert_eq!(downloaded(&dep), Err(reason.to_owned()), "{name}");
+            assert_eq!(retire(&home.0, &found), kept_for(&dep, reason), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_sparse_index_is_read_in_full() {
+        let (home, found) = Home::new("sparse-index");
+        let dep = sparse(&home, &found, "icons");
+        sh(
+            &dep,
+            &[
+                "sparse-checkout",
+                "set",
+                "--cone",
+                "--sparse-index",
+                "optimized",
+            ],
+        );
+        assert_eq!(
+            downloaded(&dep),
+            Err("its .git holds config.worktree".to_owned())
+        );
+        // The same index, with the keys git wrote to `config.worktree` left out.
+        fs::remove_file(dep.join(".git/config.worktree")).unwrap();
+        sh(&dep, &["config", "--unset", "extensions.worktreeConfig"]);
+        sh(&dep, &["config", "core.repositoryformatversion", "0"]);
+        sh(&dep, &["config", "core.sparsecheckout", "true"]);
+        sh(&dep, &["config", "core.sparsecheckoutcone", "true"]);
+        let index = fs::read(dep.join(".git/index")).unwrap();
+        assert!(
+            index.windows(4).any(|part| part == b"sdir"),
+            "the index is sparse"
+        );
+        assert_eq!(downloaded(&dep), Ok(()));
+
+        fs::create_dir(dep.join("outline")).unwrap();
+        fs::write(dep.join("outline/a.svg"), "edited\n").unwrap();
+
+        let why = "its index marks outline/a.svg skip-worktree and it is in the work tree";
+        assert_eq!(downloaded(&dep), Err(why.to_owned()));
+        assert_eq!(retire(&home.0, &found), kept_for(&dep, why));
     }
 
     /// A script that leaves the file `ran` in `home` when it runs.
@@ -524,7 +688,8 @@ mod tests {
             let refused = downloaded(&dep);
 
             assert_eq!(refused, Err(format!("its configuration sets {listed}")));
-            assert_eq!(retire(&home.0, &found), Err(holds(&dep)));
+            let why = format!("its configuration sets {listed}");
+            assert_eq!(retire(&home.0, &found), kept_for(&dep, &why));
             assert!(!ran.exists(), "{key} ran");
         }
 

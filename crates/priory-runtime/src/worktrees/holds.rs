@@ -1,9 +1,9 @@
 //! Taking a worktree aside: the checks, the holds on it and putting it back.
 
 use super::{
-    Files, Found, Mounts, aside, clear, deletable, drop_entry, entry_of, files, holds_repository,
-    known, lost_entry, mountinfo, occupied, open_all, remove_branch, task_of, trashed, unmounted,
-    unsettled, used, walked,
+    Files, Found, Mounts, aside, clear, deletable, drop_entry, entry_of, files, known, lost_entry,
+    mountinfo, occupied, open_all, remove_branch, task_of, trashed, unmounted, unsettled, used,
+    walked,
 };
 use crate::room::TOOL;
 use crate::runtime::{as_one, as_one_within, move_aside, soon, uid};
@@ -94,8 +94,8 @@ pub(super) fn held_under(
 ) -> Result<Option<String>, String> {
     // So the walk enters no mount.
     unmounted(&found.path, mounts)?;
-    if let Some(folder) = as_one(|| known(&found.path)) {
-        return Ok(Some(holds_repository(&folder)));
+    if let Some(kept) = as_one(|| known(&found.path)) {
+        return Ok(Some(kept.refusal()));
     }
     let listed = || {
         let files = files(found)?;
@@ -114,8 +114,8 @@ pub(super) fn held_under(
         files = now;
     }
     let walk = walked(&found.path, &files);
-    if let Ok(Some(folder)) = &walk {
-        return Ok(Some(holds_repository(folder)));
+    if let Ok(Some(kept)) = &walk {
+        return Ok(Some(kept.refusal()));
     }
     // Why a folder did not open says more than why the walk could not read it.
     readable.and(walk.map(|_| None))
@@ -377,7 +377,9 @@ mod tests {
         let refused = dispose(&home.0, &taken).unwrap_err();
 
         assert!(
-            refused.ends_with("holds a git repository; it moved to the trash folder"),
+            refused.ends_with(
+                "holds a git repository: it has no remote; it moved to the trash folder"
+            ),
             "{refused}"
         );
         assert!(!taken.aside.exists());
