@@ -79,6 +79,8 @@ accounts = [{ name = "second", dir = "~/.claude-second" }]
 - `priory check` refuses an entry named `main`, two entries with one name or one folder, and a
   folder that is empty or relative.
 - It warns for an entry whose folder is the main account's. That entry shows `main`'s readings.
+- [`priory accounts add`](cli.md#priory-accounts) creates a folder, links it to the main
+  account's, and adds the entry as an `[[accounts]]` table.
 - Sign a folder in once with `CLAUDE_CONFIG_DIR=~/.claude-second claude auth login`. Priory never
   signs a folder in or out, and never reads its credentials.
 

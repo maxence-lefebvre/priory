@@ -37,6 +37,8 @@ fn runner(name: &str, kept: &[(&str, String)], env: Option<&[(&str, &str)]>) -> 
     let setup = Setup::new(name);
     for folder in ["second", "third"] {
         fs::create_dir_all(setup.dir.join(folder)).unwrap();
+        let owner_only = fs::Permissions::from_mode(0o700);
+        fs::set_permissions(setup.dir.join(folder), owner_only).unwrap();
         fs::write(
             setup.dir.join(folder).join(".claude.json"),
             r#"{"oauthAccount": {"accountUuid": "acct-2", "emailAddress": "person@example.com"}}"#,

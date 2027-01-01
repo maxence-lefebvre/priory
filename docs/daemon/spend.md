@@ -109,9 +109,10 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
 - **Its own runs.** Each Claude run's `--settings` names `priory hook StatusLine` as its status
   line command ([runs.md](runs.md)). Claude Code calls it after each turn with `rate_limits` in its
   input, and the command sends the `five_hour` and `seven_day` windows to the daemon on the socket,
-  with the run's `PRIORY_SESSION`. It prints nothing, so the run's status line stays empty. Input
-  with no `rate_limits`, as for an account billed by use, sends nothing, and so does a command
-  with no `PRIORY_SESSION`. The daemon refuses a reading whose session names no live run. A run's
+  with the run's `PRIORY_SESSION` and `CLAUDE_CONFIG_DIR`. It prints nothing, so the run's status
+  line stays empty. Input with no `rate_limits`, as for an account billed by use, sends nothing,
+  and so does a command with no `PRIORY_SESSION`. The daemon refuses a reading whose session names
+  no live run, or whose config folder is not the main account's. A run's
   id is no secret, so this check does not stop a process that knows one.
 - **The probe.** See [The probe](#the-probe).
 - **The snapshot file.** `~/.cache/over9k/usage/claude.json` in the daemon's own `HOME`:
@@ -119,7 +120,9 @@ Each time it checks, the daemon takes, for each window, the newest reading of th
   1796706000}}`. A Claude Code status line command of the person's own sessions writes it, such
   as Over9k's status line script, or a command that copies `rate_limits` from its input. It holds
   the reading of whichever session drew its status line last, so it catches the person's own use
-  between Priory's runs.
+  between Priory's runs. It may name the config folder of the session that wrote it in
+  `config_dir`, such as `"config_dir": "/home/person/.claude"`, where an empty string stands for
+  `~/.claude`. A file that names another folder than the main account's never counts.
 
 The daemon keeps the latest reading of its runs and of the probe in `usage/<account>.json` in
 [Priory home](home.md), in the snapshot file's format. It drops a reading older than the one it
@@ -151,6 +154,12 @@ of another account holds or releases a run of `main`.
   on another account's reading, so the daemon probes one at most once every 30 minutes. The
   snapshot file and a cap's `source` hold the person's own sessions, so they count for `main`
   alone.
+- A linked `settings.json` runs the person's status line command in another account's sessions
+  too, so it may write the snapshot file with that account's numbers. While another account's
+  folder names a `statusLine`, the snapshot file counts for `main` only when its `config_dir`
+  names the main account's folder. Otherwise the cap reads no snapshot, says why, and the probe
+  reads `main` again. A status line command can write `config_dir` from `$CLAUDE_CONFIG_DIR`. The
+  daemon records the other folders in `usage/folders.json` of Priory home.
 - The daemon records its own `CLAUDE_CONFIG_DIR` and token variables in `usage/daemon.json` of
   Priory home. `priory accounts`, `priory budget` and `GET /api/usage` read `main` from it, so a
   shell of another account still names the daemon's account `main`, and says that its own

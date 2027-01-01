@@ -44,7 +44,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory trigger`](#priory-trigger) | Polls a trigger once and requests one staged task |
 | [`priory pause`](#priory-pause) | Stops tasks from starting |
 | [`priory budget`](#priory-budget) | Shows or sets today's usage cap ceiling |
-| [`priory accounts`](#priory-accounts) | Lists this runner's Claude accounts and their readings |
+| [`priory accounts`](#priory-accounts) | Lists this runner's Claude accounts, or sets up another one's folder |
 | [`priory unpause`](#priory-unpause) | Lets tasks start again |
 | [`priory autopilot`](#priory-autopilot) | Lets the daemon answer eligible asks for a while |
 | [`priory move`](#priory-move) | Moves a task to another band or place in the queue |
@@ -636,6 +636,7 @@ See [`factory.toml`: \[caps.usage.&lt;window>\]](factory.md#capsusagewindow), [`
 ### `priory accounts`
 
 - `priory accounts [DIR] [--json]`
+- `priory accounts add NAME FOLDER [DIR]`
 
 Prints one line per Claude account of this runner: `main`, the account the daemon runs with, then each account its runner file names under `accounts`.
 
@@ -643,11 +644,15 @@ Each line holds the account's name, its config folder, whether it is signed in, 
 
 An account signed in to the same account as an earlier one, or whose folder is the main one, shows that one's readings, with a notice. `main` is the daemon's own account, as the daemon last recorded it: a shell whose `CLAUDE_CONFIG_DIR` differs gets a notice. With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set in the daemon's environment, every folder would read one account: it says so, and the daemon probes only `main`. No run uses an account other than `main` yet.
 
+After the table, one line per part of another account's folder that no longer links to the main account's, such as `second drifted: settings.json is a file, not a link to ...`. It repairs nothing. A line such as `second: ... is open to its group or others` names a folder that another user owns, or that its group or others can open. While another account's folder names a `statusLine`, a notice says that the snapshot file counts for `main` only when it names `main`'s folder in `config_dir`.
+
+`add` makes `FOLDER` the config folder of the account `NAME`. It creates the folder for its owner only, links `settings.json`, `CLAUDE.md`, `skills`, `agents`, `commands`, `plugins` and `projects` to the main account's, each that the main folder holds, and adds the entry to this machine's runner file as an `[[accounts]]` table. It refuses a folder that another user owns or that its group or others can open, a folder that holds a `.credentials.json` or any part it would link, a name or folder that `priory check` would refuse, and a runner file that gives `accounts` as an inline list or is not TOML. A folder signed in with another tool takes an entry added to the runner file by hand, and `priory accounts` then lists each part it lacks. After a failure it removes what it made. It prints the `claude auth login` command to sign the folder in, and signs in to nothing itself. Only a person runs `add`: it refuses inside a run.
+
 | Flag | Meaning |
 | ---- | ------- |
-| `--json` | Prints {"accounts": [...], "notices": [...]}, each account with name, folder, account, same_as, signed_in, error and windows |
+| `--json` | Prints {"accounts": [...], "notices": [...]}, each account with name, folder, account, same_as, signed_in, error, windows, drift and exposed |
 
-See [Spend caps: Several accounts](../daemon/spend.md#several-accounts) and [Runners: Accounts](runners.md#accounts).
+See [Spend caps: Several accounts](../daemon/spend.md#several-accounts), [Runners: Accounts](runners.md#accounts) and [More than one Claude account on a runner: What each folder must hold again](../design/multiple-accounts.md#what-each-folder-must-hold-again).
 
 ### `priory unpause`
 
