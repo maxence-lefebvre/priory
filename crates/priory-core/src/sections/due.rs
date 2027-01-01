@@ -118,9 +118,8 @@ fn newest(db: &Connection, writers: &[&Writer]) -> rusqlite::Result<HashSet<Stri
 
 /// The report of `series` that `slot` owes, if one came: the newest put at or after `slot` whose
 /// run is the slot's own, the local task `own` or another runner's claim `claim` (runner, key),
-/// or began at or after `slot`. A run began when its request came: its task's source here, or
-/// its first generation's `created`, since a revive starts `created` again, and its claim's
-/// request on another runner. A report revised later keeps its old run, so it never counts.
+/// or began at or after `slot`, as [`super::heads::SHELF`] says when a run began. A report
+/// revised later keeps its old run, so it never counts.
 fn written(
     db: &Connection,
     series: &str,
@@ -128,24 +127,11 @@ fn written(
     own: Option<i64>,
     claim: Option<(&str, &str)>,
 ) -> rusqlite::Result<Option<Value>> {
-    let mut statement = db.prepare(
-        "SELECT task, runner, key, began FROM (
-           SELECT reports.task AS task, NULL AS runner, NULL AS key, reports.put AS put,
-             coalesce((SELECT time FROM inbox WHERE inbox.id = tasks.source),
-               (SELECT min(created) FROM task_ends WHERE task_ends.task = reports.task),
-               tasks.created) AS began
-           FROM reports JOIN report_heads AS heads ON heads.task = reports.task
-             LEFT JOIN tasks ON tasks.id = reports.task
-           WHERE heads.series = ?1
-           UNION ALL SELECT reports.runner || ':' || reports.task, reports.runner, reports.key,
-             reports.put,
-             (SELECT inbox.time FROM claims JOIN inbox ON inbox.id = claims.request
-              WHERE claims.key = reports.key AND claims.runner = reports.runner)
-           FROM remote_reports AS reports JOIN remote_report_heads AS heads
-             ON heads.runner = reports.runner AND heads.task = reports.task
-           WHERE heads.series = ?1)
-         WHERE julianday(put) >= julianday(?2) ORDER BY julianday(put) DESC",
-    )?;
+    let mut statement = db.prepare(&format!(
+        "SELECT task, runner, key, began FROM ({})
+         WHERE series = ?1 AND julianday(put) >= julianday(?2) ORDER BY julianday(put) DESC",
+        super::heads::shelf()
+    ))?;
     let mut rows = statement.query(params![series, slot.to_string()])?;
     while let Some(row) = rows.next()? {
         let runner: Option<String> = row.get(1)?;

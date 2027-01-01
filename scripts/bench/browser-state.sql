@@ -43,3 +43,23 @@ WHERE task BETWEEN 1001 AND 1300;
 -- shows both and no read of a report goes out while the bench measures.
 INSERT INTO report_reads (person,runner,task,key,read_at)
 SELECT 'me', '', task, NULL, put FROM reports WHERE task = 21 OR task % 2 = 0;
+-- Report 21, which the bench reads, and the report before it in its series, 20, each gain 300 rows
+-- with keys: 80 rows stay, 220 are new and 170 are gone, as a long daily report changes.
+WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < 249),
+rows(task, section, k) AS (
+  SELECT 21, 'backlog', 'B-' || i FROM n WHERE i < 80
+  UNION ALL SELECT 21, 'backlog', 'B-' || (1000 + i) FROM n WHERE i < 20
+  UNION ALL SELECT 21, 'moved', 'M-' || (2000 + i) FROM n WHERE i < 200
+  UNION ALL SELECT 20, 'backlog', 'B-' || i FROM n WHERE i < 100
+  UNION ALL SELECT 20, 'moved', 'M-' || (100 + i) FROM n WHERE i < 150),
+long(task, section, body) AS (
+  SELECT task, section, json_group_array(json_object('id', NULL, 'key', k, 'text', 'Row ' || k || ' of the long report',
+    'meta', 'a line of context', 'state', NULL, 'owner', NULL, 'time', NULL, 'pick', NULL, 'comments', json_array()))
+  FROM rows GROUP BY task, section)
+UPDATE reports SET report = json_insert(report, '$.sections[#]',
+    json_object('id', 'backlog', 'title', 'Backlog', 'count', NULL,
+      'rows', json((SELECT body FROM long WHERE long.task = reports.task AND section = 'backlog'))),
+    '$.sections[#]',
+    json_object('id', 'moved', 'title', 'Moved', 'count', NULL,
+      'rows', json((SELECT body FROM long WHERE long.task = reports.task AND section = 'moved'))))
+WHERE task IN (20, 21);

@@ -9,7 +9,7 @@ import { picking } from "../picking.js";
 import { dossier, everyPart, nextPick, readerOf, refusal } from "../reports.js";
 import { go } from "../router.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
-import { shelfOf, writerOf } from "../shelf.js";
+import { dayText, shelfOf, writerOf } from "../shelf.js";
 import { store } from "../store.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Face } from "../components/Face.jsx";
@@ -32,6 +32,8 @@ import { draftsKey } from "../reportdrafts.js";
 import { commenting, leaveReport, placeAll, readDrafts, showReport, write } from "./commenting.js";
 import { Band, CommentButton, Dock, LiveBar, Notes, Part, PartDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
 import { Block, Headline } from "./ReportBlocks.jsx";
+import { Compare } from "./ReportCompare.jsx";
+import { againstOf, compareHref, seriesDays } from "../changes.js";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
 // out its Undo, then in flight; each row's last refusal; the search text, null while it is closed; the row
@@ -306,7 +308,7 @@ const Row = memo(function Row({ row, held, failed, task, mode, number, to, close
   return (
     <li className={number ? "rrow has" : "rrow"} id={focusId("row", row.id)}>
       <div className="rmain"><Part row={row} number={number} />
-        <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} inline /></div></div>
+        <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} inline /></div>{row.fresh ? <span className="tag rnew">New</span> : null}</div>
         {facts.length || row.time ? <p className="rl2">{facts.map((fact) => <span key={fact} className={fact === row.meta ? "rmeta" : undefined} title={fact === row.meta ? fact : undefined}>{fact}</span>)}{row.time ? <span>{row.time}</span> : null}</p> : null}</div>
       {row.pick ? <Pick row={row} mine={held.pending.get(row.id)} changing={held.changing} failed={failed} commenting={mode} /> : null}
       {notice ? <p className="warnline" role="status">{notice}</p> : null}
@@ -343,6 +345,35 @@ function useAsk(report, ask) {
 /** Ask NAME, with the abbot's face, to its talk. */
 export const AskLink = memo(function AskLink({ ask }) {
   return <a className="btn secondary rask" data-action="ask-abbot" aria-keyshortcuts="A" href={ask.href}><Face name={ask.name} path={ask.avatar} size="s" /><span>{`Ask ${ask.name}`}</span></a>;
+});
+
+/** The toolbar's Compare: this report against the one before it in its series, or the one after. */
+const CompareLink = memo(function CompareLink({ report }) {
+  const against = againstOf(report);
+  if (against == null) {
+    return <span className="btn secondary rcmp" role="link" aria-disabled="true" title="The only report of its series here" data-action="compare"><Icon name="compare" size="s15" /><span>Compare</span></span>;
+  }
+  return <a className="btn secondary rcmp" href={compareHref(report.task, against)} data-action="compare" aria-keyshortcuts="Shift+C"><Icon name="compare" size="s15" /><span>Compare</span></a>;
+});
+
+/** Beside the sections on a wide report: what changed since the report before, and the series' last reports. */
+const SeriesRail = memo(function SeriesRail({ report, changed }) {
+  const { data: reports } = useReports();
+  const today = dayText(new Date(useMinute() * 60000));
+  const days = seriesDays(reports, report.series, today);
+  if (!changed?.words && days.length < 2) return null;
+  return (
+    <aside className="rrest" aria-label="This report's series">
+      {changed?.words ? <section><h2 className="rsh">{`Since ${changed.day ?? "the report before"}`}</h2>
+        <ul className="rcounts"><li><span className="num">{changed.fresh}</span>new</li><li><span className="num">{changed.gone}</span>gone</li><li><span className="num">{changed.kept}</span>still here</li></ul>
+        <a href={compareHref(report.task, changed.with)}>Compare the two</a></section> : null}
+      {days.length > 1 ? <section><h2 className="rsh">This series</h2>
+        <ol className="sdays" aria-label="Its last reports">{days.map((day) => {
+          const on = day.task === String(report.task);
+          return <li key={day.task}><a href={`/reports/${encodeURIComponent(day.task)}`} aria-current={on ? "true" : undefined}><span>{day.weekday}</span> <b className="num">{day.date}</b><span className="visually-hidden">{` ${day.rest}`}</span></a></li>;
+        })}</ol></section> : null}
+    </aside>
+  );
 });
 
 const Report = memo(function Report({ read, tasks, ask: given }) {
@@ -407,6 +438,7 @@ const Report = memo(function Report({ read, tasks, ask: given }) {
       <div className="rbar"><span className="rdate">{model.date}</span><span className="sp" />
         {model.views[1].count ? <button type="button" className="btn secondary" onClick={() => reachNextPick(model)}>Next pick</button> : null}
         <button type="button" className="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="/" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button>
+        <CompareLink report={read.report} />
         {ask ? <AskLink ask={ask} /> : null}
         <CommentButton closed={closed} /></div>
       {held.query == null ? null : (
@@ -418,15 +450,17 @@ const Report = memo(function Report({ read, tasks, ask: given }) {
       <Band to={to} abbot={abbot} offline={failed} /><LiveBar threads={threads} />
       <div className="scroll" data-sections="" ref={scroller}>
         <header className="rhead"><WrittenBy writer={read.report.writer} task={taskLink} />{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={taskLink} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
+          {model.changed?.words ? <p className="rsince"><a href={compareHref(model.task, model.changed.with)}>{model.changed.words}</a></p> : null}
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
           {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} abbot={abbot} task={taskLink} rows={rows} />
           <Gone threads={model.gone} held={held} failed={failed} task={model.task} to={to} closed={closed} /></header>
-        <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
+        <div className="rbody"><div className="rrail"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
+          <SeriesRail report={read.report} changed={model.changed} /></div>
           <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}
             {model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
             {model.sections.map((section, i) => (
               <section key={section.id} className="sect" id={`report-${i}`} aria-labelledby={`report-${i}-title`}>
-                <h2 className="sh" id={`report-${i}-title`}>{section.title}<span className="meta num">{section.count}</span></h2>
+                <h2 className="sh" id={`report-${i}-title`}>{section.title}<span className="meta num">{section.count}</span>{section.note ? <span className="meta rnewcount">{section.note}</span> : null}</h2>
                 {section.block ? <Block section={section} numbers={numbers} slot={slot} /> : <><Filter section={section} pending={held.pending} failed={failed} paused={mode} />
                   <ol className="rrows">{section.rows.map((row) => <Row key={row.id} row={row} held={held} failed={failed} task={model.task} mode={mode} number={numbers.get(row.id) ?? 0} to={to} closed={closed} />)}</ol></>}</section>
             ))}</div><Side rows={rows} /></div></div>
@@ -507,11 +541,14 @@ export const Reports = memo(function Reports() {
   const first = shelf?.first ?? null;
   const [opened, setOpened] = useState({ href, task: first });
   if (opened.href !== href || (opened.task == null && first != null)) setOpened({ href, task: first });
+  const against = new URLSearchParams(searchOf(href)).get("against");
+  if (compact && at.report && against) return <><BackTop href={`/reports/${encodeURIComponent(at.report)}`} label="Report" /><Compare report={at.report} against={against} /></>;
   if (compact && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
   if (compact) return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} edition={edition} />;
   const editing = Boolean(edition) && at.report == null;
   const shown = editing ? null : at.report ?? (opened.href === href && opened.task != null ? opened.task : first);
-  const reader = editing ? <Edition edition={edition} /> : shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} auto={at.report == null} />;
+  let reader = editing ? <Edition edition={edition} /> : shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} auto={at.report == null} />;
+  if (at.report && against) reader = <Compare report={at.report} against={against} />;
   return (
     <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} edition={edition} editing={editing} />
       <div className="rread">{reader}</div></div>
@@ -529,8 +566,14 @@ function besideShown(rows, later) {
 /**
  * J and K open the shelf's next and previous report, and [ and ] show its earlier and later week.
  * A asks the report's abbot: its talk, or the message box when the talk sits beside the report.
+ * Shift C opens Compare, and closes it.
  */
 export function reportsKey(event) {
+  if (event.key === "C" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const link = document.querySelector("[data-action='compare']");
+    if (link?.getAttribute("href")) go(link.getAttribute("href"));
+    return Boolean(link);
+  }
   if (commentKey(event)) return true;
   if (event.key === "a" || event.key === "A") {
     const ask = document.querySelector("[data-action='ask-abbot']");

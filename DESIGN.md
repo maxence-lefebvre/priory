@@ -2670,7 +2670,7 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   page of its own and a report pushes over it, with a back link, "Reports", to the same day, week,
   order and filter. Back puts the row of the report just left where it was, though the rows off
   screen have a guessed height.
-- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, Ask NAME when an abbot wrote it, and the Comment button of [comment mode](#comment-mode-on-a-report).
+- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, Compare, Ask NAME when an abbot wrote it, and the Comment button of [comment mode](#comment-mode-on-a-report).
 - **Ask NAME**: a secondary button with the abbot's face at 20 px and "Ask Lark", and `a`. From 1121 px it opens `/abbots/ID?report=TASK`, the report beside its abbot's talk; narrower, `/abbots/ID?reading=TASK#talk`, the talk under its strip. It pushes the address, so Back returns to Reports. In a reader narrower than 560 px only the face shows, named by its words. A report that no abbot wrote has none.
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
@@ -2718,6 +2718,40 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
   full text in its `title`. With 720 px of panel width, a pick's control sits right of the text
   and meta, its Picking line under it; narrower, it follows the meta.
+- **Since the report before**: under the header's date line, a link in `--type-small`
+  `--action-text`, "3 new and 2 gone since Mon 28 Dec", with a count of none left out, or "Same
+  rows as Mon 28 Dec" when nothing is new or gone. A first report, a report with no compared row,
+  and one whose report before is only on its runner show nothing. The link opens Compare.
+  - A row of a new thing ends its first line with a "New" tag, `--action-text` on `--action-soft`,
+    so the word, not the colour, says it. A search and the section chips keep the tags.
+  - A section of at least 4 things where more than half are new tags none of its rows, and says
+    "78 of 103 new", or "all new", in its head in `--text-3`: a mark on most rows tells nothing.
+  - With 720 px of reader width, the sections' column adds, under a `--line` rule, "Since Mon 28
+    Dec" with the new, gone and still-here counts and "Compare the two", then "This series", the
+    last 6 reports of the series as the By series strip draws them, the open one solid `--emph`.
+    In comment mode the column gives way to the drafts.
+- **Compare**: `/reports/{task}?against={task}` replaces the report in the reader, so a reload,
+  Back and a shared link keep it. It opens from the toolbar's Compare, a secondary button with the
+  `compare` icon, from the head's words, and from Shift C; `c` stays comment mode. The button is
+  solid `--emph` while Compare shows, and it or Shift C goes back to the report. With no other
+  report of its series, the button is disabled, titled "The only report of its series here". In a
+  reader narrower than 560 px only its icon shows.
+  - Head: a `--action-soft` chip with the series' name and "two of the same series", then "Tue 29
+    Dec against Mon 28 Dec" in the display role, then "Against" and the series' other days as the
+    By series strip, the one compared against solid `--emph`, scrolling sideways on a phone.
+  - Numbers: each `stats` section as a table, the label, the earlier day, the later day and the
+    change, "+6", "-3" or "same", numbers right aligned in `tabular-nums`. A side without the
+    number says "none" in `--text-3`. A unit joins its label, so four columns fit 390 px; a longer
+    table scrolls inside its box with its label column sticky.
+  - Rows: New, Gone and Still here, each a section with its count and its rows as the report draws
+    them, each thing once, with its section's title in the caption. New rows carry "New", gone
+    rows "Gone" in `--text-2` on `--raised`. Under them, in `--type-caption` `--text-3`: "Compared
+    by each row's key, or its id when it has no key." and how many rows have neither, then Back to
+    the report.
+  - A report before too big for the log: "The report of Mon 28 Dec is 586 KB, more than the log
+    carries, so its rows are only on runner laptop." A report no machine holds: "No machine here
+    holds the report of task laptop:3 any more, or the report compared with it." with Back to the
+    report.
 - **Pick**: a segmented control on `--raised`. A `check` means chosen, so no option shows one
   before a choice. The recommended option has a dotted underline, and its label adds
   "recommended" for a screen reader; an open pick has no note. A tap turns the option solid `--emph`
@@ -2769,7 +2803,7 @@ as the anchor `POST /api/reports/comments` takes.
 
 - **Comment button**: the toolbar's last control, a secondary button with `message-text`,
   "Comment", the draft count in a `--you` pill, and `C`. While the mode is on it is solid `--emph`
-  and reads "Commenting". `c` turns the mode on and off. The report read's `reader` says who
+  and reads "Commenting". `c` turns the mode on and off; Shift C opens Compare. The report read's `reader` says who
   reads the comments. With `nobody`, the button gives way to `lock` and "Comments closed" in
   `--text-3`, and a note above the sections says why: "Comments are closed. Task 7 is done, and no
   abbot wrote its report. The report stays readable." with Open its task. Reply goes too; Resolve

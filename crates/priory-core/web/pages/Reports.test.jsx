@@ -92,7 +92,7 @@ test("a row's threads take a reply, a resolve or a reopen, and the toolbar's one
 
 test("a report whose task ended says comments are closed before anyone types, and stays readable", (t) => {
   const html = draw(t, { tasks: [{ id: 1, key: "cli:bonjour-1", state: "done" }] });
-  assert.match(html, /<span class="rclosed"><svg[^>]*>.*?<\/svg>Comments closed<\/span><\/div>/);
+  assert.match(html, /<span class="rclosed"><svg[^>]*>.*?<\/svg><span>Comments closed<\/span><\/span><\/div>/);
   assert.match(html, /<div class="rnote"><svg[^>]*>.*?<\/svg><p><b>Comments are closed\.<\/b> This report&#x27;s task is done, so no agent reads new comments or replies\. The report stays readable\.<\/p><\/div>/);
   assert.ok(!html.includes(">Reply</button>"), "a reply would be refused too");
   assert.match(html, />Resolve<\/button>/, "resolving wakes no one, so it stays");

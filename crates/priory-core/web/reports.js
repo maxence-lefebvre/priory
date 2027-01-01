@@ -1,5 +1,7 @@
 // The report view model of the web view's Reports panel: `priory report show --json` in, sections,
 // rows, picks and threads out. No drawing, no IO. It knows no section by name.
+import { changesOf, placeOf } from "./changes.js";
+import { dayText } from "./shelf.js";
 
 const sameDay = (/** @type {number} */ at, /** @type {number} */ now) => new Date(at).toDateString() === new Date(now).toDateString();
 const clock = (/** @type {number} */ at) => new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -20,7 +22,7 @@ function when(text, now) {
  *   the picks' state, and the options they recommend, null for none
  * @typedef {{ state: { id: "all" | "open" | "picked", count: number }[], recommends: { option: string | null, count: number }[] }} Chips
  * @typedef {{ id: string, title: string, count: number, rows: Row[], chips: Chips | null, filter: Required<Filter>,
- *   recommended: { row: string, pick: string, option: string }[] }} Section
+ *   recommended: { row: string, pick: string, option: string }[], note: string | null }} Section
  */
 
 /**
@@ -139,7 +141,7 @@ const blockParts = (drawn) => {
  *   the report's threads by the reader id of their part
  * @param {Map<number, any>} anchored each thread of the report by its id, with its quote and part
  */
-function row(section, row, index, now, on, anchored) {
+function row(section, row, index, now, on, anchored, tagged) {
   const quote = [row.key, row.text].filter(Boolean).join(" ");
   const id = JSON.stringify([section.id, row.id ?? index]);
   const own = row.id == null
@@ -162,6 +164,8 @@ function row(section, row, index, now, on, anchored) {
     index,
     anchor: { kind: "row", section: section.id, index },
     commentable: true,
+    // New since the report before, and tagged so: a section mostly new tags none of its rows.
+    fresh: Boolean(tagged?.has(placeOf(section.id, index))),
     quote: cut(quote),
     threads: own,
   };
@@ -187,6 +191,7 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
     if (at) on.set(at, [...(on.get(at) ?? []), threadOf(thread, now)]);
   }
   const headline = part("headline", null, null, report.headline ?? report.greeting, on);
+  const changed = changesOf(report.changes, dayText(new Date(now || Date.now())));
   const needle = query.trim().toLowerCase();
   const picks = report.sections.flatMap((/** @type {any} */ section) => section.rows).map((/** @type {any} */ row) => row.pick).filter(Boolean);
   const agreed = picks.filter((/** @type {any} */ pick) => pick.chosen != null).length;
@@ -198,7 +203,7 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const sections = report.sections.map((/** @type {any} */ section) => {
     // A block draws itself, and the rows that stand in for it are left out.
     const drawn = section.kind ? block(section, on) : null;
-    const all = drawn ? [] : section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, on, anchored))
+    const all = drawn ? [] : section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, on, anchored, changed?.tagged))
       .filter((/** @type {Row} */ candidate) => view !== "picks" || candidate.pick?.state === "open");
     const parts = drawn ? blockParts(drawn) : [];
     const found = needle ? parts.filter((candidate) => holds(candidate, needle)).length : parts.length;
@@ -219,6 +224,7 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
       found,
       chips: offered,
       filter,
+      note: changed?.notes.get(section.id) ?? null,
       recommended: rows.flatMap((candidate) => (candidate.pick?.state === "open" && candidate.pick.recommended != null
         ? [{ row: candidate.id, pick: candidate.pick.id, option: candidate.pick.recommended }] : [])),
     };
@@ -237,6 +243,7 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
     // How many rows a search found; null without one.
     found: needle ? shown.reduce((sum, section) => sum + section.rows.length + (section.block ? section.found : 0), 0) : null,
     headline,
+    changed,
     // The threads whose part the report no longer shows, each with its quote.
     gone: threads.filter((/** @type {any} */ thread) => thread.part === "gone" && thread.quote != null).map((/** @type {any} */ thread) => threadOf(thread, now)),
   };

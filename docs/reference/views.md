@@ -222,7 +222,16 @@ chart point, a paragraph or a table row. On a chart, the arrow keys move between
 part keeps its threads, with the quote each was written on, and a thread whose part is gone shows
 under the report's head. Send sends every draft together after 5 s with Undo, as
 `priory report comment --batch` does, so the agent wakes once. Drafts stay in the browser until
-they are sent. A report whose task is done, failed or dropped says comments are closed. The old `/history?report=<task>` and
+they are sent. A report whose task is done, failed or dropped says comments are closed. A report
+of a series says what changed since the report before it under its headline, such as "3 new and 2
+gone since Mon 28 Dec", or "Same rows as Mon 28 Dec". A new row carries "New", and a section of 4
+rows or more where most rows are new says "78 of 103 new" in its head instead. A first report, and
+one whose report before is only on its runner, say nothing. On a wide screen the sections' column
+adds "Since Mon 28 Dec", with new, gone and still here, and "This series", the days of its last 6
+reports. Compare, from the toolbar, those words or Shift C, shows two reports of the series at
+`/reports/<task>?against=<task>`: their numbers side by side with their change, then New, Gone and
+Still here, and the series' other days to compare against. Shift C closes it. See
+[reports.md](../daemon/reports.md#what-changed-since-the-report-before). The old `/history?report=<task>` and
 `/history?kind=report` addresses redirect to Reports. See [docs/daemon/reports.md](../daemon/reports.md).
 
 History's Costs tab opens on the week's total against last week, then a column per day from Monday,

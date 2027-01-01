@@ -533,6 +533,41 @@ fn a_report_opened_in_the_reader_stays_read_after_a_later_write_and_the_unread_m
 }
 
 #[test]
+fn the_compare_read_pairs_two_reports_of_a_series_by_row_key_and_the_show_read_counts_them() {
+    let mut setup = Setup::new("report-compare", SERVE);
+    setup.seed();
+    setup
+        .db()
+        .execute("UPDATE tasks SET trigger = 'morning'", [])
+        .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let mut later = report();
+    later["date"] = json!("2026-11-21");
+    later["sections"][0]["rows"][0]["id"] = json!("eng-2410");
+    later["sections"][0]["rows"][0]["key"] = json!("ENG-2410");
+    later["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-21_sentry_eng-2410");
+    succeeded(&setup.put("1", &later));
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let compared = api(&address, "/api/reports/compare?report=1&against=2");
+    let shown = api(&address, "/api/reports/1");
+
+    assert_eq!(compared["series"], "trigger/morning", "{compared}");
+    assert_eq!(compared["new"][0]["key"], "ENG-2410", "{compared}");
+    assert_eq!(compared["gone"][0]["key"], "ENG-2409", "{compared}");
+    assert_eq!(compared["kept"], json!([]), "{compared}");
+    let changes = &shown["report"]["changes"];
+    assert_eq!(changes["with"], 2, "{shown}");
+    assert_eq!(
+        (changes["new"].clone(), changes["gone"].clone()),
+        (json!(1), json!(1))
+    );
+    let status = |path: &str| get(&address, path, Some(TOKEN)).0;
+    assert_eq!(status("/api/reports/compare?report=1&against=9"), 404);
+    assert_eq!(status("/api/reports/compare?report=1"), 400);
+}
+
+#[test]
 fn the_due_read_lists_each_schedule_that_wrote_a_report_with_its_last_and_next_slot() {
     let mut setup = Setup::new("report-due", SERVE);
     setup.seed();

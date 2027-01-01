@@ -46,6 +46,7 @@ an empty JSON body on a write. Every hook is configured, and no request is signe
 | `GET /api/push/key` | 401 | 401 | 200 |
 | `GET /api/queue` | 401 | 401 | 200 |
 | `GET /api/reports` | 401 | 401 | 200 |
+| `GET /api/reports/compare` | 401 | 401 | 400 |
 | `GET /api/reports/due` | 401 | 401 | 200 |
 | `GET /api/reports/latest` | 401 | 401 | 200 |
 | `GET /api/reports/unread` | 401 | 401 | 200 |
