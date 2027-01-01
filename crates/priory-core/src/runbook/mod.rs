@@ -326,7 +326,7 @@ fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
     let status = match read["state"].as_str() {
         Some(ended @ ("merged" | "closed")) => ended.to_owned(),
         _ if !step["done_at"].is_null() => "done".to_owned(),
-        Some(_) => pull_status(review, &checks),
+        Some(_) => pull_status(read["draft"] == true, review, &checks),
         None if error.is_some() => "repository read failing".to_owned(),
         None => "not seen yet".to_owned(),
     };
@@ -346,6 +346,7 @@ fn pulled(db: &Connection, mut step: Value) -> rusqlite::Result<Value> {
         "title": read["title"],
         "state": read["state"],
         "review": review,
+        "draft": read["draft"] == true,
         "checks": checks,
     }]);
     Ok(step)
@@ -415,7 +416,11 @@ fn step(db: &Connection, chain: &[&Value]) -> rusqlite::Result<Value> {
             let checks = read["checks"].as_array().cloned().unwrap_or_default();
             let review = read["review"].as_str().map(str::to_owned);
             if pull.state == "open" && open.is_none() {
-                open = Some(pull_status(review.as_deref(), &checks));
+                open = Some(pull_status(
+                    read["draft"] == true,
+                    review.as_deref(),
+                    &checks,
+                ));
             }
             let (repo, number) = subject.rsplit_once('#').unwrap_or((subject, ""));
             shown.push(json!({
@@ -426,6 +431,7 @@ fn step(db: &Connection, chain: &[&Value]) -> rusqlite::Result<Value> {
                 "title": read["title"],
                 "state": pull.state,
                 "review": review,
+                "draft": read["draft"] == true,
                 "checks": checks,
             }));
         }
@@ -476,8 +482,12 @@ fn entry_status(stage: &str) -> Option<String> {
     }
 }
 
-/// An open pull request's status, as the pull request summary reads its checks and review.
-fn pull_status(review: Option<&str>, checks: &[Value]) -> String {
+/// An open pull request's status, as the pull request summary reads its checks and review. A draft
+/// is never ready for a person, whatever its checks say.
+fn pull_status(draft: bool, review: Option<&str>, checks: &[Value]) -> String {
+    if draft {
+        return "draft".to_owned();
+    }
     let conclusion = |check: &Value| check["conclusion"].as_str().map(str::to_owned);
     let failing: Vec<&Value> = checks
         .iter()
@@ -510,28 +520,32 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn an_open_pull_request_reads_failing_then_changes_then_running_then_ready() {
+    fn an_open_pull_request_reads_draft_then_failing_then_changes_then_running_then_ready() {
         let check = |name: &str, conclusion: Option<&str>| json!({ "name": name, "conclusion": conclusion });
         let green = [
             check("test", Some("success")),
             check("lint", Some("skipped")),
         ];
         let statuses = [
-            pull_status(Some("approved"), &[check("lint", Some("failure"))]),
+            pull_status(false, Some("approved"), &[check("lint", Some("failure"))]),
             pull_status(
+                false,
                 None,
                 &[check("a", Some("failure")), check("b", Some("timed_out"))],
             ),
-            pull_status(Some("changes_requested"), &[check("test", None)]),
-            pull_status(Some("approved"), &[check("test", None)]),
-            pull_status(Some("approved"), &green),
-            pull_status(Some("commented"), &green),
-            pull_status(None, &[]),
-            pull_status(Some("approved"), &[check("test", Some("cancelled"))]),
+            pull_status(false, Some("changes_requested"), &[check("test", None)]),
+            pull_status(false, Some("approved"), &[check("test", None)]),
+            pull_status(false, Some("approved"), &green),
+            pull_status(false, Some("commented"), &green),
+            pull_status(false, None, &[]),
+            pull_status(false, Some("approved"), &[check("test", Some("cancelled"))]),
             pull_status(
+                false,
                 None,
                 &[check("a", Some("cancelled")), check("b", Some("failure"))],
             ),
+            pull_status(true, Some("approved"), &green),
+            pull_status(true, None, &[check("lint", Some("failure"))]),
         ];
         assert_eq!(
             statuses,
@@ -545,6 +559,8 @@ mod tests {
                 "ready to review",
                 "1 check cancelled",
                 "b failing",
+                "draft",
+                "draft",
             ]
         );
     }

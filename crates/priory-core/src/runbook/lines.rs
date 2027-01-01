@@ -62,6 +62,19 @@ pub fn steps(lines: &[String], repo: Option<&str>) -> Result<Vec<Value>, String>
     Ok(steps)
 }
 
+/// The pull request `text` names, a link or `owner/name#12`, as `github:owner/name#12`. A refusal
+/// says what `text` names, such as `names #12 with no repository: give one, as owner/name`.
+pub fn reference(text: &str) -> Result<String, String> {
+    match pull_request(text.trim(), None) {
+        Some(Ok((resource, None))) => Ok(resource),
+        Some(Err(why)) => Err(why),
+        _ => Err(format!(
+            "names {}, which is no pull request: give a link or owner/name#12",
+            text.trim()
+        )),
+    }
+}
+
 /// The pull request `line` starts with, as `github:owner/name#12`, and the title after it, or none
 /// when it starts with no pull request.
 fn pull_request(

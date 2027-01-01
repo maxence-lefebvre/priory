@@ -439,8 +439,10 @@ pub(crate) fn unread(
     except: Option<i64>,
 ) -> rusqlite::Result<Vec<(i64, bool, String)>> {
     let pending = crate::decision::PENDING;
-    // Merge state reaches the worker only through its checks gate's wake line.
-    let [conflicted, ended] = crate::tools::MERGE_STATE;
+    // Merge state reaches the worker only through a checks gate's wake line; draft state never.
+    let unspoken = crate::tools::UNSPOKEN
+        .map(|kind| format!("'{kind}'"))
+        .join(", ");
     // A person's review that Priory copied to GitHub reached the task when it was sent.
     let feedback = priory_intake::intake::FEEDBACK
         .map(|kind| format!("'{kind}'"))
@@ -449,14 +451,14 @@ pub(crate) fn unread(
     let mut statement = tx.prepare(&format!(
         "SELECT seq, 0, type, subject, data, id = (SELECT source FROM tasks WHERE id = ?1)
          FROM inbox WHERE outbox IS NULL AND seq IS NOT ?3 AND NOT {pending} AND NOT {copy}
-           AND ((task = ?1 AND outcome = 'kept' AND type NOT IN ('{conflicted}', '{ended}'))
+           AND ((task = ?1 AND outcome = 'kept' AND type NOT IN ({unspoken}))
              OR (?2 AND id = (SELECT source FROM tasks WHERE id = ?1)))
          UNION ALL
          SELECT inbox.seq, 1, inbox.type, inbox.subject, inbox.data, 0
          FROM subscription_deliveries AS heard JOIN inbox ON inbox.seq = heard.seq
          WHERE heard.task = ?1 AND heard.outcome = 'kept' AND heard.outbox IS NULL
            AND heard.seq IS NOT ?3 AND NOT {pending} AND NOT {copy}
-           AND inbox.type NOT IN ('{conflicted}', '{ended}')
+           AND inbox.type NOT IN ({unspoken})
          ORDER BY 1"
     ))?;
     let mut rows = statement.query(params![task, source, except])?;
