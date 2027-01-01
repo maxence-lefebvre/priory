@@ -119,7 +119,7 @@ const tapIn = async (element) => {
 const tapPart = (canvasElement, quote) => tapIn(part(canvasElement, quote));
 const posted = (server) => server.sent.filter((request) => request.method === "POST" && request.path === "/api/reports/comments");
 
-/** The mode with no draft: C turns it on, the band names Lark, each row with or without an id is a button, and a block section's rows are not. */
+/** The mode with no draft: C turns it on, the band names Lark, and each row with or without an id is a button. */
 export const NoDraft = {
   parameters: { server: routes() },
   play: async ({ canvasElement }) => {
@@ -129,9 +129,9 @@ export const NoDraft = {
     await expect(canvasElement.querySelector(".rcmt").getAttribute("aria-pressed")).toBe("true");
     await expect(canvasElement.querySelector(".rdock").textContent).toContain("No draft yet");
     await expect(part(canvasElement, BARE.quote)).not.toBeNull();
-    await expect(part(canvasElement, "Open PRs")).toBeNull();
     await expect(canvasElement.querySelector(".rside").textContent).toContain("None yet");
-    // J walks the rows; the shelf keeps its report.
+    // J walks the parts from the headline; the shelf keeps its report.
+    await pressKey("j");
     await pressKey("j");
     await pressKey("j");
     await expect(document.activeElement.getAttribute("aria-label")).toMatch(/^Comment on row: GPUI/);

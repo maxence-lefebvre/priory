@@ -12,7 +12,9 @@ export const HOLD_MS = 5000;
  * A draft: `row`, the row's id in the reader, `quote`, the row as it read when the draft was
  * written, and `text`.
  * @typedef {{ row: string, quote: string, text: string }} Draft
- * @typedef {{ id: string, target: string | null, section: string, index: number, quote: string }} Row
+ * A part: `kind` "row", "headline", "stat", "chart", "prose" or "table", `target` a row's own id,
+ * and `anchor` what names it in a send.
+ * @typedef {{ id: string, kind: string, target: string | null, section: string | null, index: number | null, quote: string, anchor: object }} Row
  */
 
 /** The device's key of report `task`'s drafts, `laptop:7` for another runner's. @param {string | number} task */
@@ -41,19 +43,33 @@ const idOf = (/** @type {string} */ id) => {
   }
 };
 
+// What places a part named only by its place: the parts that can take its draft, and the id of its draft once gone.
+function byPlace(id) {
+  const found = idOf(id);
+  if (found.length === 2 && typeof found[1] === "number") {
+    const [section, place] = found;
+    return { same: (/** @type {Row} */ row) => row.kind === "row" && row.section === section && row.target == null, gone: JSON.stringify([section, null, place]) };
+  }
+  const [kind, section, place] = found;
+  if (found.length !== 3 || (kind !== "prose" && kind !== "table") || typeof place !== "number") return null;
+  return { same: (/** @type {Row} */ row) => row.kind === kind && row.section === section, gone: JSON.stringify([kind, section, null, place]) };
+}
+
 /**
- * Where a draft on a row without an id sits once the report is written again: on the row at its place
- * when that row still reads as its quote, else on the one other row of its section that does, else
- * gone, under an id no row has. A row with an id stays matched by it. `taken` holds the rows other
- * drafts sit on. Returns the draft's reader id.
+ * Where a draft sits once the report is written again. A part its name finds (a row with an id, the
+ * headline, a number or a chart point) keeps its draft by that name, and is gone while no part has it.
+ * A part found by its place (a row without an id, a paragraph or a table row) keeps it when the part
+ * at its place still reads as its quote, else the one other part of its kind and section that does,
+ * else it is gone, under an id no part has. `taken` holds the parts other drafts sit on. Returns the
+ * draft's reader id.
  * @param {{ row: string, quote: string }} draft @param {Map<string, Row>} rows @param {Set<string>} taken
  */
 export function placeOf(draft, rows, taken = new Set()) {
-  const [section, place] = idOf(draft.row);
-  if (typeof place !== "number") return draft.row;
+  const place = byPlace(draft.row);
+  if (!place) return draft.row;
   if (rows.get(draft.row)?.quote === draft.quote) return draft.row;
-  const same = [...rows.values()].filter((row) => row.section === section && row.target == null && row.quote === draft.quote && !taken.has(row.id));
-  return same.length === 1 ? same[0].id : JSON.stringify([section, null, place]);
+  const same = [...rows.values()].filter((row) => place.same(row) && row.quote === draft.quote && !taken.has(row.id));
+  return same.length === 1 ? same[0].id : place.gone;
 }
 
 /** `drafts` with each one on its row by `placeOf`, or `drafts` itself when none moves. @param {Draft[]} drafts @param {Map<string, Row>} rows */
@@ -87,16 +103,16 @@ export function unsureOf(kept) {
 }
 
 /**
- * The comment of the send for `draft`, given the report's rows by their reader id: a row with an id
- * by it, a row without one by its section and place, and a draft whose row is gone as a comment on
- * the report, with its quote.
+ * The comment of the send for `draft`, given the report's parts by their reader id: a row with an id
+ * by it, any other part by its anchor, and a draft whose part is gone as a comment on the report,
+ * with its quote.
  * @param {Draft} draft @param {Map<string, Row>} rows
  */
 export function commentOf(draft, rows) {
   const row = rows.get(draft.row);
   if (!row) return { anchor: { kind: "headline" }, text: `On “${draft.quote}”, which this report no longer shows:\n${draft.text}` };
   if (row.target != null) return { row: row.target, text: draft.text };
-  return { anchor: { kind: "row", section: row.section, index: row.index }, text: draft.text };
+  return { anchor: row.anchor, text: draft.text };
 }
 
 const bytes = (/** @type {unknown} */ value) => new TextEncoder().encode(JSON.stringify(value)).length;

@@ -2604,7 +2604,8 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
-- **Header**: the greeting in the display role, then one `--text-2` line with the date, a link to
+- **Header**: the headline in the display role, as an `h1` of at most 28 characters a line, with
+  the greeting over it in `--text-2` when the report has both, then one `--text-2` line with the date, a link to
   the task that wrote it and "Since 18:00. 2 picks to agree.", then a 6 px `--action` progress bar
   on `--raised` with "1 of 4 agreed". A report with no pick shows no bar.
 - **Sections** in the report's own order, each a `.sect` with its title and its count. Section
@@ -2612,6 +2613,31 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   left, sticky, with each section's count. The lit chip is the last section whose top has passed
   under the chip bar, or the last section once the list is scrolled to its end. On a phone the
   chip strip scrolls sideways to keep the lit chip in view.
+- **Blocks**: a section with a `kind` draws its block, and the rows that stand in for it are left out.
+  - **Numbers**: cards of at least 150 px in a grid between two `--line` rules: the label in
+    `--text-2`, the value at 22 px weight 640 with its unit in `--text-2`, then "+6 from 35" or
+    "same as before" in `--type-caption`. The change is `--ok-text` when `better` says it is good;
+    when it is bad, the change and the value are `--danger-text`.
+  - **Chart**: one series colour, so the last report differs by its dash and never by colour alone.
+    When any point has a `previous` value, a legend in `--type-caption` `--text-2` names the two
+    series, "This report" and "Last report". The plot is 150 px tall, 130 px below 600 px, with a
+    scale at its left: three `--line` rules at 0, half and a round top, their values in 11.5 px
+    `--text-3`. A column per point fills the plot's whole height. A bar is at most 24 px wide with
+    a rounded top, in `--tile-muted`, the last point in `--tile-live`. The last report's value is
+    a 1.5 px dashed `--text-2` tick across its bar. A `line` form draws a 2 px `--tile-live` line
+    with a fill at 10% under it and the last report's values as a dashed line beneath it. Only the
+    highest and the last point carry their value, in 600 12 px `--text`, over the bar or its tick,
+    whichever stands higher, and a line dots those two points. Under the plot sit the labels, all of
+    them up to 7 points and about six past that, then "Show as a table", which opens the chart's
+    values and the last report's as a table, then the note and the unit in `--text-3`.
+  - **Chart tip**: a point's label, value and last report's value, as "Wed: 9 min. Last report:
+    10 min", on `--emph` over the plot. It shows on hover, on focus and on a tap, over the point,
+    and Escape or a tap elsewhere hides it. A line also draws a 1 px `--text-3` rule at the point.
+    Out of the mode the chart is one tab stop: the arrows, Home and End move the tip between points.
+  - **Table**: `--type-small` cells with `--line` rules, the titles in `--text-3` caption weight
+    500, each column aligned as its `align` says. It scrolls sideways inside its section.
+  - **Prose**: each paragraph, the daemon's lines between blank lines, as [Markdown](#markdown) in
+    `--text-2` within `--measure`.
 - **Row**: its tile, its key in mono, its text, then a caption line with its meta, owner and time.
   The text draws as inline [Markdown](#markdown), so a link shows its label with its host after it, and
   the key takes the factory's autolinks. The meta stops at 2 lines within `--measure`, with its
@@ -2632,7 +2658,12 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   "Pick all recommended" button and its count, disabled at 0 or while the section's batch waits.
   While it waits, a `--raised` strip under the chips says `Picking the recommended option on 9 rows
   in Sentry` with a secondary "Undo all 9"; each row in it says "With the batch" under its control.
-- **Threads** sit under their row, indented to the row's text, oldest first. An open thread is a
+- **Threads** sit under their row or part, oldest first, a part's under its block, or under its
+  paragraph for prose. A thread opens with the quote it was written on, behind a 3 px `--you-line`
+  bar. On a part that reads differently now it adds "Written on an earlier version of this part."
+  in `--warn-text`. A part's disclosure names it: "1 comment on Open PRs: 41 (was 35)". Threads
+  whose part is gone sit in a note under the header: "1 thread is on a part this report no longer
+  shows.", each with its quote and "This part is no longer in the report.". An open thread is a
   `--surface` card: each comment's author in `--text-2` weight 600 and its time in `--text-3`, on
   one caption line, then its text in `--type-small`, as [Markdown](#markdown) for an agent and as typed for a person; replies follow in the same card. Reply and
   Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
@@ -2655,9 +2686,10 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
 
 #### Comment mode on a report
 
-A person comments on a report's rows in one mode, and sends the drafts together, so the agent wakes
-once. It opens on every report, on Reports and on an abbot's page. The headline, numbers, charts,
-paragraphs and tables take no comment yet, and neither do the rows that stand in for them.
+A person comments on any part of a report in one mode, and sends the drafts together, so the agent
+wakes once. It opens on every report, on Reports and on an abbot's page. The parts are the
+headline, each row, each number, each chart point, each paragraph and each table row. Each goes
+as the anchor `POST /api/reports/comments` takes.
 
 - **Comment button**: the toolbar's last control, a secondary button with `message-text`,
   "Comment", the draft count in a `--you` pill, and `C`. While the mode is on it is solid `--emph`
@@ -2666,15 +2698,24 @@ paragraphs and tables take no comment yet, and neither do the rows that stand in
   "Comments are closed. This report's task is done, so no agent reads new comments or replies. The
   report stays readable." Reply goes too; Resolve and Reopen stay.
 - **Band**: under the toolbar while the mode is on, on `--you-soft` with a `--you-line` rule:
-  "Comment mode. Tap a row to write a draft. Your drafts go to Lark together, and wake it once.",
+  "Comment mode. Tap anything in the report to write a draft. Your drafts go to Lark together, and wake it once.",
   Lark being the report's abbot or "the agent", then "Picks wait until you leave." in `--text-2`,
   and a Done button.
-- **Rows**: in the mode each row is a button under its words, named "Comment on row:" and its
-  quote, with a 1 px dashed `--you-line` outline at 30 %, solid on hover and 2 px `--action-text`
-  on focus, light enough for a dense report. `j` and `k` move between rows, and Enter writes on
-  one. A row with a draft is tinted `--you-soft` and carries a numbered `--you` pin at its top
-  right, in or out of the mode.
-- **Draft box**: a tap opens it under the row, on `--surface` with a `--you-line` edge: the row's
+- **Parts**: in the mode each part is a button under its words, named by its kind and its quote:
+  "Comment on row:", "Comment on headline:", "Comment on number:", "Comment on chart point:",
+  "Comment on paragraph:" or "Comment on table row:". It has a 1 px dashed `--you-line` outline
+  at 30 %, solid on hover and 2 px `--action-text` on focus. Past 14 points a chart's points show
+  their outline only on hover and focus, so a dense chart stays readable. `j` and `k` move
+  between parts from the headline, and Enter writes on one. A part with a draft is tinted
+  `--you-soft` and carries a numbered `--you` pin at its top right, in or out of the mode.
+- **Chart points**: a chart is one tab stop. The arrows, Home and End move between its points.
+  A point's button is its whole column, the plot's full height, so a finger finds it at 390 px.
+  A tap opens the point's draft box, and the tip names the point above it while the box is open.
+  Past 14 points a column is too narrow to aim at: a tap writes on the point under the finger, and
+  the draft box holds "The points are narrow here. Move the draft to the one you mean." with
+  Earlier and Later, which move the box and its words to the next point. A table row's button
+  sits in its first cell, so the table keeps its rows and cells for a screen reader.
+- **Draft box**: a tap opens it under the row, or under the part's block, on `--surface` with a `--you-line` edge: the part's
   quote behind a 3 px `--you-line` bar, the field, "Stays a draft until you send them all.",
   Cancel and Save draft with `Ctrl Enter`. Esc saves too. A saved draft is a `--you-soft` card:
   "Draft 1 on" and its quote, its words, Edit and Delete.
@@ -2707,18 +2748,22 @@ paragraphs and tables take no comment yet, and neither do the rows that stand in
   other 2 are kept as drafts." and why.
 - **A send Priory never confirmed**: when the connection drops or the server answers 5xx, the part
   may be stored. This device keeps it beside the drafts, as it went, with its call id and revision,
-  through a reload too. The next Send sends it first, as the same bytes, so Priory stores it once,
+  through a reload too. It is kept before the send goes, and dropped once Priory answers, so a page
+  closed or reloaded during the send still holds it. The next Send sends it first, as the same bytes, so Priory stores it once,
   then the rest at the report's new revision. A 409 to it means it was never stored, so its drafts
   go again with the rest. A draft of that part edited meanwhile goes as a new comment after it; a
   deleted one may already be stored, so deleting it does not take it back.
-- **A report written again**: a draft on a row without an id follows its quote. When the row at its
-  place reads differently, it moves to the one row of its section that reads as its quote, and the
-  open box does the same; with none or several, it is gone. A row with an id keeps its drafts by it.
+- **A report written again**: a part that its name finds keeps its drafts by it: a row with an id,
+  the headline, a number or a chart point by its label. While no part has that name, the draft is
+  gone, and it comes back with the name. A part found by its place, a row without an id, a
+  paragraph or a table row, follows its quote: when the part at its place reads differently, the
+  draft moves to the one part of its kind and section that reads as its quote, and the open box
+  does the same; with none or several, it is gone.
 
 | State | What shows |
 | ----- | ---------- |
-| no draft | The band, the bar's "No draft yet", and "None yet. Tap a row to write one." in the list |
-| gone row | A `--warn-text` note: "This report was written again. The row of 1 draft is gone. It stays a draft, and if you send it, it goes as a comment on the report with its quote." With the list beside, the note leaves out the card, so the draft shows once |
+| no draft | The band, the bar's "No draft yet", and "None yet. Tap a row, a number, a bar, a paragraph or a table row." in the list |
+| gone part | A `--warn-text` note: "This report was written again. What 1 draft was on is gone. It stays a draft, and if you send it, it goes as a comment on the report with its quote." With the list beside, the note leaves out the card, so the draft shows once |
 | refused send | An alert: "Not sent. Your 3 drafts are kept, as you wrote them." and why; the draft the daemon names shows its reason in `--warn-text` |
 | stale send | The same alert with "The report changed while you wrote. Read what changed, then send again." |
 | offline | Send is disabled: "Offline. Reconnect to send.", and the band adds "You are offline: drafts stay on this device." |

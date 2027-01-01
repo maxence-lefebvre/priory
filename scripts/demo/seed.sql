@@ -315,6 +315,16 @@ INSERT INTO reports (task,revision,report,put) VALUES
     json_object('id',NULL,'key',NULL,'text','Tue: 10 min (was 12 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
     json_object('id',NULL,'key',NULL,'text','Wed: 9 min (was 10 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
     json_object('id',NULL,'key',NULL,'text','Median run of the main branch','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','spend','title','Spend','count',NULL,'kind','table','table',json_object('columns',json_array(json_object('title','Repo','align',NULL),json_object('title','Runs','align','right'),json_object('title','Cost','align','right')),
+    'cells',json_array(json_array('web','41','$12.40'),json_array('api','18','$3.50'),json_array('docs','6','$0.90'))),
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Repo · Runs · Cost','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','web · 41 · $12.40','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','api · 18 · $3.50','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','docs · 6 · $0.90','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','notes','title','Notes','count',NULL,'kind','prose','text','Search indexing waits on **one** pick: take it before the freeze, or after.'||char(10)||char(10)||'CI got faster once the test images stayed between runs.',
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Search indexing waits on **one** pick: take it before the freeze, or after.'||char(10)||char(10)||'CI got faster once the test images stayed between runs.','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
   json_object('id','agree','title','To agree','count',NULL,'rows',json_array(
     json_object('id','eng-250','key','ENG-250','text','Cache the search index between deploys','meta','asked by the plan of ENG-250','state','asleep','owner',NULL,'time',NULL,
       'pick',json_object('id','demo_agree_eng-250','options',json_array('Take','Later','Drop'),'recommended','Take','chosen',NULL,'applied',NULL),'comments',json_array()),

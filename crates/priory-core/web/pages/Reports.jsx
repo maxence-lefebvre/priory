@@ -6,7 +6,7 @@ import { sectionInView } from "../desk.js";
 import { pathOf, searchOf, where } from "../frame.js";
 import { keyOf } from "../queries.js";
 import { picking } from "../picking.js";
-import { dossier, nextPick, refusal } from "../reports.js";
+import { dossier, everyPart, nextPick, refusal } from "../reports.js";
 import { go } from "../router.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { shelfOf } from "../shelf.js";
@@ -26,7 +26,8 @@ import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useOtherTab } from "../hooks/useOtherTab.js";
 import { draftsKey } from "../reportdrafts.js";
 import { commenting, leaveReport, placeAll, readDrafts, showReport, write } from "./commenting.js";
-import { Band, CommentButton, Dock, LiveBar, Notes, Part, RowDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
+import { Band, CommentButton, Dock, LiveBar, Notes, Part, PartDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
+import { Block, Headline } from "./ReportBlocks.jsx";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
 // out its Undo, then in flight; each row's last refusal; the search text, null while it is closed; the row
@@ -45,7 +46,13 @@ onSignOut(() => {
 });
 
 const drawn = () => cache.getQueryData(keyOf("report", asked.get()));
-const rowOf = (read, id) => (read ? dossier(read, { now: Date.now() }).sections.flatMap((section) => section.rows).find((row) => row.id === id) : null);
+// The threads whose part is gone sit under the report's head, as one part no draft can take.
+const GONE = JSON.stringify(["gone"]);
+const partsOf = (read) => {
+  const view = dossier(read, { now: Date.now() });
+  return [...everyPart(view), { id: GONE, threads: view.gone }];
+};
+const rowOf = (read, id) => (read ? partsOf(read).find((row) => row.id === id) : null);
 const offline = () => Boolean(session.get().failed);
 
 // A note under its row, or above the sections once the row has left the report or another task's
@@ -221,6 +228,9 @@ const Filter = memo(function Filter({ section, pending, failed, paused }) {
 // An agent's comment is markdown. A person's shows as typed, since GFM would read `__init__.py` as bold.
 const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p>{comment.author === "agent" ? <div className="rsay"><Markdown text={comment.text} /></div> : <p className="rsay typed"><Linked text={comment.text} /></p>}</li>;
 
+// What the thread was written on, and whether that part reads the same now.
+const WAS = { changed: "Written on an earlier version of this part.", gone: "This part is no longer in the report." };
+
 const Thread = memo(function Thread({ row, thread, off, closed }) {
   const disabled = off ? "true" : "false";
   const verb = (action) => unless(off, () => remark(row.id, `/api/reports/${action}`, { comment: thread.id }));
@@ -228,7 +238,8 @@ const Thread = memo(function Thread({ row, thread, off, closed }) {
     return <p className="note rresolved"><Icon name="check" size="s15" /><span>{`Resolved: ${thread.text}`}</span><button type="button" id={`reopen-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("reopen")}>Reopen</button></p>;
   }
   return (
-    <div className="rthread" aria-label={`Thread ${thread.id}`} data-thread={thread.id}><ol><Entry comment={thread} />{thread.replies.map((reply) => <Entry key={reply.id} comment={reply} />)}</ol><Waiting thread={thread} />
+    <div className="rthread" aria-label={`Thread ${thread.id}`} data-thread={thread.id}>{thread.quote ? <p className="rquote">{thread.quote}</p> : null}
+      {WAS[thread.part] ? <p className="rwas">{WAS[thread.part]}</p> : null}<ol><Entry comment={thread} />{thread.replies.map((reply) => <Entry key={reply.id} comment={reply} />)}</ol><Waiting thread={thread} />
       <p className="racts">{closed ? null : <button type="button" id={`reply-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={unless(off, () => compose(row.id, thread.id))}>Reply</button>}<button type="button" id={`resolve-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("resolve")}>Resolve</button></p></div>
   );
 });
@@ -250,11 +261,44 @@ const Compose = memo(function Compose({ open, failed, remarking, to }) {
   );
 });
 
+// A part's threads fold behind their count; an open reply field keeps them open.
+const Threads = memo(function Threads({ row, held, failed, task, to, closed, named }) {
+  const open = held.compose?.row === row.id && held.compose.task === task ? held.compose : null;
+  const count = row.threads.length;
+  if (!count) return null;
+  return (
+    <details className="rthreads" open={open ? true : undefined}><summary><Icon name="message-text" size="s15" />{`${count} ${count === 1 ? "comment" : "comments"}${named ? ` on ${named}` : ""}`}</summary>
+      {row.threads.map((thread) => <Thread key={thread.id} row={row} thread={thread} off={failed || held.remarking} closed={closed} />)}<Compose open={open} failed={failed} remarking={held.remarking} to={to} /></details>
+  );
+});
+
+// A short name of a part in a block, for the count of its threads.
+const nameOf = (part) => (part.quote.length > 48 ? `${part.quote.slice(0, 47)}…` : part.quote);
+
+/** The draft, the note and the threads of a part of the headline or a block, under it. */
+const Slot = memo(function Slot({ part, near, held, failed, task, to, closed }) {
+  const notice = held.notices.get(part.id);
+  return (
+    <><PartDraft row={part} to={to} closed={Boolean(closed)} near={near} />
+      {notice ? <p className="warnline" role="status">{notice}</p> : null}
+      <Threads row={part} held={held} failed={failed} task={task} to={to} closed={closed} named={nameOf(part)} /></>
+  );
+});
+
+/** The threads whose part the report no longer shows, under its head, each with its quote. */
+const Gone = memo(function Gone({ threads, held, failed, task, to, closed }) {
+  if (!threads.length) return null;
+  const notice = held.notices.get(GONE);
+  return (
+    <div className="rnote rgonethreads"><Icon name="message-text" size="s15" /><div><p>{threads.length === 1 ? "1 thread is on a part this report no longer shows." : `${threads.length} threads are on parts this report no longer shows.`}</p>
+      {notice ? <p className="warnline" role="status">{notice}</p> : null}
+      <Threads row={{ id: GONE, threads }} held={held} failed={failed} task={task} to={to} closed={closed} /></div></div>
+  );
+});
+
 const Row = memo(function Row({ row, held, failed, task, mode, number, to, closed }) {
   const facts = [row.meta, row.owner].filter(Boolean);
   const notice = held.notices.get(row.id);
-  const open = held.compose?.row === row.id && held.compose.task === task ? held.compose : null;
-  const count = row.threads.length;
   return (
     <li className={number ? "rrow has" : "rrow"} id={focusId("row", row.id)}>
       <div className="rmain"><Part row={row} number={number} />
@@ -262,10 +306,8 @@ const Row = memo(function Row({ row, held, failed, task, mode, number, to, close
         {facts.length || row.time ? <p className="rl2">{facts.map((fact) => <span key={fact} className={fact === row.meta ? "rmeta" : undefined} title={fact === row.meta ? fact : undefined}>{fact}</span>)}{row.time ? <span>{row.time}</span> : null}</p> : null}</div>
       {row.pick ? <Pick row={row} mine={held.pending.get(row.id)} changing={held.changing} failed={failed} commenting={mode} /> : null}
       {notice ? <p className="warnline" role="status">{notice}</p> : null}
-      <RowDraft row={row} to={to} closed={Boolean(closed)} />
-      {/* Threads fold behind their count; an open reply field keeps them open. */}
-      {count ? <details className="rthreads" open={open ? true : undefined}><summary><Icon name="message-text" size="s15" />{`${count} ${count === 1 ? "comment" : "comments"}`}</summary>
-        {row.threads.map((thread) => <Thread key={thread.id} row={row} thread={thread} off={failed || held.remarking} closed={closed} />)}<Compose open={open} failed={failed} remarking={held.remarking} to={to} /></details> : null}</li>
+      <PartDraft row={row} to={to} closed={Boolean(closed)} />
+      <Threads row={row} held={held} failed={failed} task={task} to={to} closed={closed} /></li>
   );
 });
 
@@ -313,7 +355,7 @@ const Report = memo(function Report({ read, tasks }) {
   const { runner, key, cut } = read.report;
   const name = runner || task ? taskLabel(runner ? key : task.key) : `task ${model.task}`;
   // Every row of the report, whatever the search and chips show: a draft whose row is not here is gone.
-  const rows = useMemo(() => new Map(dossier(read, { now: 0 }).sections.flatMap((section) => section.rows).map((row) => [row.id, row])), [read]);
+  const rows = useMemo(() => new Map(everyPart(dossier(read, { now: 0 })).map((row) => [row.id, row])), [read]);
   const closed = !runner && ENDED.includes(task?.state) ? task.state : null;
   const to = read.report.writer?.abbot?.name ?? "the agent";
   const sending = useMemo(() => ({ task: String(model.task), revision: read.report.revision, rows, to, runner: runner ?? null }), [model.task, read.report.revision, rows, to, runner]);
@@ -328,6 +370,8 @@ const Report = memo(function Report({ read, tasks }) {
   // A report written again moves each draft on a row without an id to the row that reads as its quote.
   useLayoutEffect(() => placeAll(rows), [rows, drafts]);
   const numbers = new Map(drafts.map((draft, at) => [draft.row, at + 1]));
+  const slot = (parts, near) => parts.map((part) => <Slot key={part.id} part={part} near={near?.(part)} held={held} failed={failed} task={model.task} to={to} closed={closed} />);
+  const { greeting, headline } = model;
   return (
     <Panel label="Report" kind={mode ? "report commenting" : "report"}>
       <div className="rbar"><span className="rdate">{model.date}</span><span className="sp" />
@@ -342,17 +386,18 @@ const Report = memo(function Report({ read, tasks }) {
       )}
       <Band to={to} offline={failed} /><LiveBar threads={threads} />
       <div className="scroll" data-sections="" ref={scroller}>
-        <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta"><a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
+        <header className="rhead">{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
-          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} rows={rows} /></header>
+          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} rows={rows} />
+          <Gone threads={model.gone} held={held} failed={failed} task={model.task} to={to} closed={closed} /></header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
           <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}
             {model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
             {model.sections.map((section, i) => (
               <section key={section.id} className="sect" id={`report-${i}`} aria-labelledby={`report-${i}-title`}>
                 <h2 className="sh" id={`report-${i}-title`}>{section.title}<span className="meta num">{section.count}</span></h2>
-                <Filter section={section} pending={held.pending} failed={failed} paused={mode} />
-                <ol className="rrows">{section.rows.map((row) => <Row key={row.id} row={row} held={held} failed={failed} task={model.task} mode={mode} number={numbers.get(row.id) ?? 0} to={to} closed={closed} />)}</ol></section>
+                {section.block ? <Block section={section} numbers={numbers} slot={slot} /> : <><Filter section={section} pending={held.pending} failed={failed} paused={mode} />
+                  <ol className="rrows">{section.rows.map((row) => <Row key={row.id} row={row} held={held} failed={failed} task={model.task} mode={mode} number={numbers.get(row.id) ?? 0} to={to} closed={closed} />)}</ol></>}</section>
             ))}</div><Side rows={rows} /></div></div>
       <Dock report={sending} offline={failed} /><Sheets report={sending} rows={rows} offline={failed} /><Said />
     </Panel>

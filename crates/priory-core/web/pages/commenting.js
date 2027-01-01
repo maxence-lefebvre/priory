@@ -49,10 +49,12 @@ export function placeAll(rows) {
   if (!open) return;
   const taken = new Set(next.filter((draft) => draft.row !== open.row.id).map((draft) => draft.row));
   const row = placeOf({ row: open.row.id, quote: open.row.quote }, rows, taken);
-  if (row === open.row.id) return;
-  if (rows.has(row)) return set({ open: { ...open, row: rows.get(row) } });
-  // Its row is gone: the words become a draft that goes as a comment on the report.
-  putDrafts(keepDraft(next, { ...open.row, id: row }, open.text), { open: null, said: "The row you were writing on is gone. Your words are kept as a draft." });
+  if (rows.has(row)) {
+    if (rows.get(row) !== open.row) set({ open: { ...open, row: rows.get(row) } });
+    return;
+  }
+  // Its part is gone: the words become a draft that goes as a comment on the report.
+  putDrafts(keepDraft(next, { ...open.row, id: row }, open.text), { open: null, said: "What you were writing on is gone. Your words are kept as a draft." });
 }
 
 export const enter = () => set({ mode: true, restored: false, refused: null, sheet: null, said: "Comment mode on. Picks wait until you leave." });
@@ -83,6 +85,15 @@ export function write(row) {
 }
 
 export const type = (text) => set({ open: { ...commenting.get().open, text } });
+
+/** Earlier and Later on a dense chart: the open box's words move to `row`, joined to its draft, if any. */
+export function move(row) {
+  const { open, drafts } = commenting.get();
+  if (!open || open.row.id === row.id) return;
+  const kept = drafts.filter((draft) => draft.row !== open.row.id && draft.row !== row.id);
+  const there = drafts.find((draft) => draft.row === row.id)?.text;
+  putDrafts(kept.length === drafts.length ? drafts : kept, { open: { row, text: [there, open.text].filter((text) => text?.trim()).join("\n\n") }, said: `Now on ${row.quote}.` });
+}
 
 /** Save draft: the box's words become its draft, or a blank box drops it. */
 export function saveDraft() {
@@ -222,14 +233,15 @@ async function deliver({ task, revision, rows, to, runner, drafts }) {
   const parts = stopped ? [] : partsOf(comments, { remote: Boolean(runner) });
   for (const [number, part] of parts.entries()) {
     const body = { report: String(task), revision: at, comments: part.map((index) => comments[index]), call: crypto.randomUUID() };
+    // Kept beside the drafts before it goes, so a page closed or reloaded meanwhile still sends these bytes again first.
+    keep(unsureKey(task), { body, drafts: part.map((index) => drafts[index]) });
     const { status, body: reply } = await posted(body);
+    if (!unknown(status) && status !== 401) keep(unsureKey(task), null);
     if (status === 401) {
       set({ sending: 0 });
       return refuse();
     }
     if (status !== 200 && status !== 202) {
-      // Kept beside the drafts, so a send after a reload still sends these bytes again first.
-      if (unknown(status)) keep(unsureKey(task), { body, drafts: part.map((index) => drafts[index]) });
       const named = status === 422 && Number.isInteger(reply.comment) ? drafts[part[reply.comment - 1]]?.row ?? null : null;
       stopped = { words: stoppedWords(sent, total, why(status, reply)), row: named, reason: named ? reasonOf(reply.error) : null };
       break;

@@ -6,7 +6,11 @@ import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { SendKbd } from "../components/SendKey.jsx";
 import { useStore } from "../hooks/useData.js";
-import { cancelBox, closeSheet, commenting, discard, enter, keepAll, leave, removeDraft, saveDraft, send, showList, type, undo, write } from "./commenting.js";
+import { cancelBox, closeSheet, commenting, discard, enter, keepAll, leave, move, removeDraft, saveDraft, send, showList, type, undo, write } from "./commenting.js";
+
+// What each kind of part is called where the page names it.
+const KINDS = { row: "row", headline: "headline", stat: "number", chart: "chart point", prose: "paragraph", table: "table row" };
+const kindOf = (row) => KINDS[row.kind] ?? "part";
 
 // An id no other control's parts can spell, so focus finds the same button after a refresh.
 export const focusId = (...parts) => encodeURIComponent(JSON.stringify(parts));
@@ -44,7 +48,7 @@ export function useReaderKeys(now) {
   }, [mode]);
 }
 
-/** C turns comment mode on and off, J and K move between rows in it, Esc leaves it, and Z undoes a held send. */
+/** C turns comment mode on and off, J and K move between parts in it, Esc leaves it, and Z undoes a held send. */
 export function commentKey(event) {
   const now = reader?.get();
   if (!now) return false;
@@ -94,7 +98,7 @@ export const Band = memo(function Band({ to, offline }) {
   if (!mode) return null;
   return (
     <div className="rband" role="region" aria-label="Comment mode"><Icon name="message-text" size="s20" />
-      <p><b>Comment mode.</b>{` Tap a row to write a draft. Your drafts go to ${to} together, and wake it once.`}<small>{`Picks wait until you leave.${offline ? " You are offline: drafts stay on this device." : ""}`}</small></p>
+      <p><b>Comment mode.</b>{` Tap anything in the report to write a draft. Your drafts go to ${to} together, and wake it once.`}<small>{`Picks wait until you leave.${offline ? " You are offline: drafts stay on this device." : ""}`}</small></p>
       <button type="button" className="btn secondary" onClick={leave}>Done</button></div>
   );
 });
@@ -137,8 +141,8 @@ export const Notes = memo(function Notes({ closed, rows }) {
       {refused ? <div className="rnote warn" role="alert"><Icon name="triangle-alert" size="s15" /><p>{refused.words}</p></div> : null}
       {gone.length ? (
         <div className="rnote warn"><Icon name="triangle-alert" size="s15" /><div><p><b>This report was written again.</b>{gone.length === 1
-            ? " The row of 1 draft is gone. It stays a draft, and if you send it, it goes as a comment on the report with its quote."
-            : ` The rows of ${gone.length} drafts are gone. They stay drafts, and if you send them, they go as comments on the report with their quotes.`}</p>
+            ? " What 1 draft was on is gone. It stays a draft, and if you send it, it goes as a comment on the report with its quote."
+            : ` What ${gone.length} drafts were on is gone. They stay drafts, and if you send them, they go as comments on the report with their quotes.`}</p>
           <div className="rgone">{gone.map(({ draft, number }) => <Card key={draft.row} draft={draft} number={number} gone closed={Boolean(closed)} />)}</div></div></div>
       ) : null}
       {drafts.length && !mode && !hold && !sending && !closed ? (
@@ -149,16 +153,19 @@ export const Notes = memo(function Notes({ closed, rows }) {
   );
 });
 
-/** The overlay that makes a row a button in the mode, and the pin of its draft. */
-export const Part = memo(function Part({ row, number }) {
+/**
+ * The overlay that makes a part a button in the mode, and the pin of its draft. A chart passes
+ * `tab`, `keys` and `focused` for its roving focus.
+ */
+export const Part = memo(function Part({ row, number, tab, keys, focused }) {
   const { mode, open } = useStore(commenting);
   const pin = number ? <span className="rpin" aria-hidden="true">{number}</span> : null;
   if (!mode || !row.commentable) return pin;
-  const label = `Comment on row: ${row.quote}${number ? `. Has draft ${number}` : ""}`;
-  return <>{pin}<button type="button" className="rpart" id={focusId("part", row.id)} aria-label={label} aria-expanded={open?.row.id === row.id ? "true" : "false"} onClick={() => write(row)} /></>;
+  const label = `Comment on ${kindOf(row)}: ${row.quote}${number ? `. Has draft ${number}` : ""}`;
+  return <>{pin}<button type="button" className="rpart" id={focusId("part", row.id)} tabIndex={tab} aria-label={label} aria-expanded={open?.row.id === row.id ? "true" : "false"} onKeyDown={keys} onFocus={focused} onClick={() => write(row)} /></>;
 });
 
-const Card = memo(function Card({ draft, number, gone = false, closed = false }) {
+const Card = memo(function Card({ draft, row, number, gone = false, closed = false }) {
   const { hold, sending, refused } = useStore(commenting);
   const busy = Boolean(hold || sending);
   return (
@@ -168,21 +175,21 @@ const Card = memo(function Card({ draft, number, gone = false, closed = false })
       {refused?.row === draft.row && refused.reason ? <p className="warnline">{refused.reason}</p> : null}
       {busy || closed ? null : <p className="racts">{gone ? null : <button type="button" className="ghost" onClick={() => {
         enter();
-        write({ id: draft.row, quote: draft.quote });
+        write(row);
       }}><Icon name="pencil" size="s15" />Edit</button>}<button type="button" className="ghost" onClick={() => removeDraft(draft.row)}>Delete</button></p>}
     </div>
   );
 });
 
-/** A row's draft: its box while open in the mode, else its card. */
-export const RowDraft = memo(function RowDraft({ row, to, closed }) {
+/** A part's draft: its box while open in the mode, else its card. `near` holds a dense chart point's neighbours. */
+export const PartDraft = memo(function PartDraft({ row, to, closed, near }) {
   const { open, drafts } = useStore(commenting);
   const at = drafts.findIndex((draft) => draft.row === row.id);
-  if (open?.row.id === row.id) return <Box row={row} text={open.text} to={to} />;
-  return at < 0 ? null : <Card draft={drafts[at]} number={at + 1} closed={closed} />;
+  if (open?.row.id === row.id) return <Box row={open.row} text={open.text} to={to} near={near} />;
+  return at < 0 ? null : <Card draft={drafts[at]} row={row} number={at + 1} closed={closed} />;
 });
 
-const Box = memo(function Box({ row, text, to }) {
+const Box = memo(function Box({ row, text, to, near }) {
   const save = () => {
     saveDraft();
     requestAnimationFrame(() => partOf(row.id)?.focus({ preventScroll: true }));
@@ -199,8 +206,11 @@ const Box = memo(function Box({ row, text, to }) {
     }
   };
   return (
-    <div className="rbox" role="group" aria-label="Draft on row">
+    <div className="rbox" role="group" aria-label={`Draft on ${kindOf(row)}`}>
       <p className="rquote">{row.quote}</p>
+      {near ? <p className="racts rnear"><span className="rhint">The points are narrow here. Move the draft to the one you mean.</span>
+        <button type="button" className="btn secondary" aria-disabled={near.earlier ? "false" : "true"} onClick={() => near.earlier && move(near.earlier)}><Icon name="chevron-left" size="s15" />Earlier</button>
+        <button type="button" className="btn secondary" aria-disabled={near.later ? "false" : "true"} onClick={() => near.later && move(near.later)}>Later<Icon name="chevron-right" size="s15" /></button></p> : null}
       <label className="sr" htmlFor="report-draft">{`Your comment on ${row.quote}`}</label>
       {/* Opening the box puts the caret in it; a refresh keeps the element, so the caret stays. */}
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
@@ -232,14 +242,16 @@ const List = memo(function List({ rows }) {
   );
 });
 
+const NONE = "None yet. Tap a row, a number, a bar, a paragraph or a table row.";
+
 /** The drafts beside the report on a wide screen, with the mode's keys. */
 export const Side = memo(function Side({ rows }) {
   const { mode, drafts } = useStore(commenting);
   if (!mode) return null;
   return (
     <aside className="rside" aria-label="Your drafts"><h2 className="rsh">{`Your drafts${drafts.length ? `, ${drafts.length}` : ""}`}</h2>
-      {drafts.length ? <List rows={rows} /> : <p className="rempty">None yet. Tap a row to write one.</p>}
-      <p className="rkeys"><span><kbd>C</kbd> comment mode on or off</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous row</span><span><kbd>Enter</kbd> write on it</span><span><kbd>Ctrl Enter</kbd> save a draft, or send all</span><span><kbd>Esc</kbd> close the draft, then leave</span></p></aside>
+      {drafts.length ? <List rows={rows} /> : <p className="rempty">{NONE}</p>}
+      <p className="rkeys"><span><kbd>C</kbd> comment mode on or off</span><span><kbd>J</kbd> <kbd>K</kbd> next and previous part</span><span><kbd>←</kbd> <kbd>→</kbd> points of a chart</span><span><kbd>Enter</kbd> write on it</span><span><kbd>Ctrl Enter</kbd> save a draft, or send all</span><span><kbd>Esc</kbd> close the draft, then leave</span></p></aside>
   );
 });
 
@@ -260,7 +272,7 @@ export const Dock = memo(function Dock({ report, offline }) {
   if (!mode) return null;
   const count = drafts.length;
   const off = offline || !count;
-  let lead = <><b>No draft yet</b><small>Tap a row to start one.</small></>;
+  let lead = <><b>No draft yet</b><small>Tap anything in the report to start one.</small></>;
   if (count) lead = <><b>{draftWords(count)}</b>{` for ${report.to}`}<small>{offline ? "Offline. Reconnect to send." : `Sent together, ${report.to} wakes once.`}</small></>;
   else if (open) lead = <><b>Writing your first draft</b><small>Save it to keep it.</small></>;
   return (
@@ -300,14 +312,14 @@ export const Sheets = memo(function Sheets({ report, rows, offline }) {
   if (sheet === "list") {
     return (
       <dialog ref={dialog} className="sheet rsheet" aria-labelledby="rsheet-title"><div className="shead"><h2 id="rsheet-title">{`Your drafts, ${count}`}</h2><button type="button" className="iconbtn" aria-label="Close" onClick={closeSheet}><Icon name="x" size="s20" /></button></div>
-        {count ? <List rows={rows} /> : <p className="rempty">None yet. Tap a row to write one.</p>}</dialog>
+        {count ? <List rows={rows} /> : <p className="rempty">{NONE}</p>}</dialog>
     );
   }
   const gone = drafts.filter((draft) => !rows.has(draft.row)).length;
   return (
     <dialog ref={dialog} className="sheet rsheet" aria-labelledby="rsheet-title" aria-describedby="rsheet-sub">
       <h2 id="rsheet-title">{`You have ${draftWords(count)}`}</h2>
-      <p className="rsub" id="rsheet-sub">{`Sending wakes ${report.to} once, and it reads them together.${gone ? ` ${gone === 1 ? "1 draft goes" : `${gone} drafts go`} as a comment on the report, since its row is gone.` : ""}`}</p>
+      <p className="rsub" id="rsheet-sub">{`Sending wakes ${report.to} once, and it reads them together.${gone ? ` ${gone === 1 ? "1 draft goes as a comment on the report, since what it was on is gone." : `${gone} drafts go as comments on the report, since what they were on is gone.`}` : ""}`}</p>
       {count <= 3 ? <ol className="rleft">{drafts.map((draft, at) => <li key={draft.row}><span className="rn">{at + 1}</span><span><span className="rq">{draft.quote}</span>{draft.text}</span></li>)}</ol> : null}
       <div className="rstack">
         <button type="button" className="btn primary" aria-disabled={offline ? "true" : "false"} onClick={() => {
