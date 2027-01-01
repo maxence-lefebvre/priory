@@ -352,6 +352,9 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
     let mut report = api(&address, "/api/reports/latest")["report"].clone();
     let reader = report.as_object_mut().unwrap().remove("reader");
     assert_eq!(reader, Some(json!({ "kind": "task" })));
+    // and whether the person opened it, which the web view marks
+    let read_at = report.as_object_mut().unwrap().remove("read_at");
+    assert_eq!(read_at, Some(json!(null)));
     assert_eq!(report, setup.shown(&[])["report"]);
 }
 
