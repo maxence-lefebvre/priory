@@ -9,7 +9,7 @@ import { keyOf } from "../queries.js";
 import { history as address, followLink, hrefOf } from "../router.js";
 import { abbot } from "../reads/abbots.js";
 import { journalEntries } from "../reads/journals.js";
-import { AVATAR_SVG, CHIEF, RAIL } from "./abbot-fixtures.js";
+import { ASK, AVATAR_SVG, CHIEF, LISTED as ASKED, RAIL } from "./abbot-fixtures.js";
 import { Abbot } from "./Abbot.jsx";
 import { Reports, reportsKey } from "./Reports.jsx";
 
@@ -420,4 +420,46 @@ export const AboutWithALongHeadline = {
   args: { href: "/abbots/bonjour?reading=23#talk" },
   globals: PHONE,
   parameters: { server: routes({ "GET /api/reports?abbot=bonjour": { reports: [{ ...LISTED[0], headline: LONG }, LISTED[1]] } }) },
+};
+
+// Whether `above` ends where `below` begins or higher, and both show whole inside the dock.
+const clear = (above, below) => {
+  const dock = above.closest(".tdock").getBoundingClientRect();
+  const [top, bottom] = [above.getBoundingClientRect(), below.getBoundingClientRect()];
+  return top.bottom <= bottom.top + 0.5 && top.top >= dock.top - 0.5 && bottom.bottom <= dock.bottom + 0.5;
+};
+
+/** 390 by 460 above the keyboard, under the strip, with an open ask: the folded ask, the chip, the box and Send show whole, empty or typed. */
+export const AboutOverAFoldedAsk = {
+  args: { href: "/abbots/bonjour?reading=23#talk" },
+  globals: { viewport: { value: "keyboardShort" } },
+  parameters: {
+    server: routes(),
+    seed: (cache) => {
+      seeded(cache);
+      cache.setQueryData(abbot("bonjour").queryKey, { ...PANEL, needs: [{ ...ASK, task: 16 }] });
+      cache.setQueryData(keyOf("asks"), { asks: [{ ...ASKED, task: 16 }], bands: [], older: { answered: 0, withdrawn: 0 } });
+    },
+  },
+  play: async ({ canvasElement, step }) => {
+    const view = within(canvasElement);
+    await waitFor(() => expect(chipOf(canvasElement)).not.toBeNull());
+    const box = view.getByRole("textbox", { name: "Message Chief" });
+    const whole = async () => {
+      const fold = await view.findByRole("button", { name: /^Answer Post the summary/ });
+      await waitFor(() => expect(clear(fold, chipOf(canvasElement))).toBe(true));
+      await expect(clear(chipOf(canvasElement), box)).toBe(true);
+      await expect(clear(fold, view.getByRole("button", { name: /^Send/ }))).toBe(true);
+    };
+    // A screen this short is a phone whose keyboard is already up, so the box has the focus.
+    await step("with the focus in the box, the ask folds, and nothing covers the fold", async () => {
+      box.focus();
+      await whole();
+      await expect(box).toHaveAttribute("placeholder", "Message Chief");
+    });
+    await step("with two lines typed, the fold still shows whole", async () => {
+      await userEvent.type(box, "Why did the card errors jump overnight, and is it the old checkout page again?");
+      await whole();
+    });
+  },
 };

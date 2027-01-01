@@ -11,7 +11,7 @@ import { Linked } from "../components/Text.jsx";
 import { Entry } from "../components/Thread.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useAsks, usePageReads, useStore } from "../hooks/useData.js";
-import { useMinute, useShort } from "../hooks/useScreen.js";
+import { useBottomBar, useMinute, useShort } from "../hooks/useScreen.js";
 import { useJournalEntries } from "../hooks/useJournals.js";
 import { conversation, entersSend, reportCards, withCards } from "../abbots.js";
 import { abbotReports } from "../reads/abbots.js";
@@ -190,6 +190,7 @@ const Composer = memo(function Composer({ panel, about }) {
   const chip = about && without !== about.report ? about : null;
   const chipId = useId();
   const box = useRef(null);
+  const narrow = useBottomBar();
   const deliver = () => {
     if (!text.trim()) return;
     sendTo(panel.id, new Date(), chip);
@@ -215,7 +216,9 @@ const Composer = memo(function Composer({ panel, about }) {
     event.preventDefault();
     deliver();
   };
-  const placeholder = chip ? `Ask ${panel.name} about this report` : `Message ${panel.name}`;
+  // A narrow screen keeps the plain placeholder: the longer one takes two lines there, which makes
+  // the box taller, and the chip already names the report.
+  const placeholder = chip && !narrow ? `Ask ${panel.name} about this report` : `Message ${panel.name}`;
   return (
     <form className="writeform say" onSubmit={send}>
       {chip ? (

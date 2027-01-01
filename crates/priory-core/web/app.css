@@ -2034,6 +2034,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .afold { flex: 1 1 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); font: 400 var(--type-small) var(--font-ui); color: var(--text-2); text-align: left; }
 .afold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .afold b { color: var(--text); font-weight: 600; }
+/* The fold, a chip and the box outgrow the dock's 60 % above a short phone's keyboard: the thread gives way, so the sticky box covers no part of the fold. */
+.tdock:has(> .afold) { max-height: none; }
 /* Below 1120 px the summary beside the view goes; each view holds its facts in full. */
 @media (max-width: 1120px) {
   .abody { grid-template-columns: minmax(0, 680px); justify-content: start; }
