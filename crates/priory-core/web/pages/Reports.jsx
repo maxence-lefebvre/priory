@@ -454,14 +454,26 @@ export const Reports = memo(function Reports() {
   const { day, week, by, show } = heldOf(href);
   const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week, by, show }) : null), [reports, now, day, week, by, show]);
   const held = useMemo(() => ({ day, week, by, show }), [day, week, by, show]);
+  // With no report named, the reader keeps the one it opened while the address stays, though the list changes.
+  const first = shelf?.first ?? null;
+  const [opened, setOpened] = useState({ href, task: first });
+  if (opened.href !== href || (opened.task == null && first != null)) setOpened({ href, task: first });
   if (size === "compact" && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
   if (size === "compact") return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} />;
-  const shown = at.report ?? shelf?.first ?? null;
+  const shown = at.report ?? (opened.href === href && opened.task != null ? opened.task : first);
   return (
     <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} />
       <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} />}</div></div>
   );
 });
+
+/** The row after or before the report shown when no row is it, as a filter left it out: by each report's place newest first. */
+function besideShown(rows, later) {
+  const from = Number(document.querySelector(".shelf")?.dataset.rank);
+  const rank = (row) => Number(row.dataset.rank);
+  if (!Number.isFinite(from)) return rows[0];
+  return later ? rows.find((row) => rank(row) > from) ?? rows.at(-1) : rows.findLast((row) => rank(row) < from) ?? rows[0];
+}
 
 /** J and K open the shelf's next and previous report, and [ and ] show its earlier and later week. */
 export function reportsKey(event) {
@@ -475,7 +487,7 @@ export function reportsKey(event) {
   const rows = event.key === "j" || event.key === "k" ? [...document.querySelectorAll(".shelf .srow")] : [];
   if (!rows.length) return false;
   const at = rows.findIndex((row) => row.getAttribute("aria-current") === "page");
-  const next = rows[event.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1)];
+  const next = at < 0 ? besideShown(rows, event.key === "j") : rows[event.key === "j" ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1)];
   if (next !== rows[at]) go(next.getAttribute("href"));
   return true;
 }

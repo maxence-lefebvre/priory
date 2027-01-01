@@ -260,3 +260,72 @@ export const Writers = { args: { href: "/reports" }, globals: { viewport: { valu
 
 /** The same reports by series. */
 export const Series = { args: { href: "/reports?by=series" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) } };
+
+const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+// A phone that opens a row deep in a long shelf, then Back, finds that row where it left it.
+const keepsPlace = (href) => ({
+  args: { href },
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MANY } }) },
+  play: async ({ canvasElement }) => {
+    const scroller = () => canvasElement.querySelector(".shelf")?.closest(".scroll");
+    await waitFor(() => expect(rows(canvasElement).length).toBeGreaterThan(100));
+    scroller().scrollTop = 7200;
+    await frames();
+    await frames();
+    const top = scroller().getBoundingClientRect().top;
+    const row = rows(canvasElement).find((each) => each.getBoundingClientRect().top > top + 150);
+    const link = row.getAttribute("href");
+    const was = row.getBoundingClientRect().top;
+    await tap(row);
+    await waitFor(() => expect(canvasElement.querySelector(".shelf")).toBeNull());
+    await tap(canvasElement.querySelector(`a[href="${href}"]`));
+    await waitFor(() => expect(canvasElement.querySelector(`.shelf .srow[href="${link}"]`)).not.toBeNull());
+    await frames();
+    await frames();
+    const back = canvasElement.querySelector(`.shelf .srow[href="${link}"]`).getBoundingClientRect().top;
+    await expect(Math.abs(back - was)).toBeLessThan(2);
+  },
+});
+
+/** 300 reports by day on a phone: a row opened deep in the shelf is where it was after Back. */
+export const PhoneKeepsPlace = keepsPlace("/reports");
+
+/** The same by series, among the one-off reports under the series. */
+export const PhoneKeepsPlaceBySeries = keepsPlace("/reports?by=series");
+
+const TO_PICK = MIXED.filter((report) => report.picks?.open);
+const agreed = (task) => MIXED.map((report) => (report.task === task ? { ...report, picks: { open: 0, total: report.picks.total } } : report));
+
+/** At To pick with no report named, agreeing the open report's last pick keeps it in the reader, and j and k start from it. */
+export const PickKeepsReader = {
+  args: { href: "/reports?show=pick" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": [{ reports: MIXED }, { reports: agreed(21) }] }) },
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(TO_PICK.length));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    server.refresh();
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(TO_PICK.length - 1));
+    await frames();
+    await expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull();
+    await expect(server.sent.some((request) => request.path.startsWith("/api/reports/laptop"))).toBe(false);
+    await pressKey("j");
+    await waitFor(() => expect(location.pathname).toBe("/reports/laptop%3A4"));
+  },
+};
+
+/** At plain /reports a newer report lands during the read: its row shows, and the reader stays. */
+export const NewerKeepsReader = {
+  args: { href: "/reports" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": [{ reports: MIXED }, { reports: [entry(24, 0, 23, { headline: "A newer report" }), ...MIXED] }] }) },
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    server.refresh();
+    await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href="/reports/24"]')).not.toBeNull());
+    await frames();
+    await expect(server.sent.some((request) => request.path === "/api/reports/24")).toBe(false);
+    await expect(canvasElement.querySelector(".shelf .srow[aria-current=page]").getAttribute("href")).toBe("/reports/21");
+  },
+};

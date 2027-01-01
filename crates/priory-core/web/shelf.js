@@ -144,6 +144,8 @@ export function shelfOf(reports, { now, day = null, week = null, show = null, by
   const picked = real(day);
   const end = real(week) && real(week) < today ? real(week) : weekEnd(picked && picked <= today ? picked : today, today);
   const rows = (reports ?? []).map(rowOf);
+  // Each report's place newest first among every report, so j and k find the neighbours of one no filter shows.
+  const ranks = new Map([...rows].sort(newestFirst).map((row, at) => [String(row.task), (row.rank = at)]));
   const counts = new Map();
   for (const row of rows) counts.set(row.day, (counts.get(row.day) ?? 0) + 1);
   const strip = Array.from({ length: 7 }, (_, at) => {
@@ -163,7 +165,7 @@ export function shelfOf(reports, { now, day = null, week = null, show = null, by
   const days = [...byDay].map(([each, list]) => ({ day: each, title: each === today ? `Today, ${dayWords(each, today)}` : dayWords(each, today), rows: list }));
   const grouped = by === "series" ? seriesOf(rows, shown, today) : { series: null, loose: null };
   return {
-    days, strip, picked, total: rows.length,
+    days, strip, picked, total: rows.length, ranks,
     filter, by: grouped.series ? "series" : "day",
     counts: { all: inDay.length, pick: toPick.length },
     ...grouped,

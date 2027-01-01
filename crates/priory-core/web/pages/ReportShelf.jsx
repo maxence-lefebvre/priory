@@ -1,6 +1,6 @@
 // The Reports shelf (DESIGN.md, Reports): the week strip, then every report by its day or by its
 // series. A row opens its report in the reader beside the shelf, or on a phone in its place.
-import { memo, useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { PixelFace } from "../components/Face.jsx";
 import { faceIndex } from "../faces.js";
@@ -81,7 +81,7 @@ const Foot = ({ row }) => {
 
 const ShelfRow = memo(function ShelfRow({ row, current, held, faces }) {
   return (
-    <a className="srow" href={reportHref(row.task, held)} aria-current={current ? "page" : undefined}>
+    <a className="srow" href={reportHref(row.task, held)} aria-current={current ? "page" : undefined} data-rank={row.rank}>
       <Writer writer={row.writer} faces={faces} />
       <span className="sl1"><b>{row.title}</b>{row.time ? <Time iso={row.put} text={row.time} /> : null}</span>
       {row.line ? <span className="sl2">{row.line}</span> : null}
@@ -95,7 +95,7 @@ const SeriesRow = memo(function SeriesRow({ entry, current, held, faces }) {
   const holds = entry.days.some((day) => same(day.task, current)) || same(entry.newest.task, current);
   return (
     <div className="sseries">
-      <a className="srow" href={reportHref(entry.newest.task, held)} aria-current={holds ? "page" : undefined}>
+      <a className="srow" href={reportHref(entry.newest.task, held)} aria-current={holds ? "page" : undefined} data-rank={entry.newest.rank}>
         <Writer writer={entry.writer} faces={faces} />
         <span className="sl1"><b>{entry.title}</b><span className="skept num">{`${entry.kept} kept`}</span></span>
         <span className="sl2">{`${entry.newestWords} ${entry.newest.headline}`}</span>
@@ -129,6 +129,57 @@ const Days = memo(function Days({ shelf, current, held, faces }) {
   ));
 });
 
+// The shelf left last: its address, the report it opened and that row's height from its top.
+let left = null;
+const rowOf = (scroller, task) => {
+  const href = `/reports/${encodeURIComponent(task)}`;
+  const link = [...scroller.querySelectorAll(".shelf a")].find((each) => each.getAttribute("href").split("?")[0] === href);
+  return link ? link.closest(".sseries") ?? link : null;
+};
+const topIn = (scroller, row) => row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+const HOLDS = ["wheel", "touchstart", "pointerdown", "keydown"];
+const SETTLE_MS = 1500;
+
+/**
+ * On a phone, where a report opens in the shelf's place, puts the row of the report just opened
+ * back where it was when the shelf comes back. Rows off screen have a guessed height until drawn, so the scroll's pixels alone name another
+ * row; the row stays put while the rows around it draw, for SETTLE_MS or until the person moves.
+ */
+function useRowPlace(href, ready, compact) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const shelf = ref.current;
+    const scroller = shelf?.closest(".scroll");
+    if (!scroller) return undefined;
+    const place = left?.href === href ? left : null;
+    left = null;
+    const row = place && rowOf(scroller, place.task);
+    let stop = () => {};
+    if (row) {
+      const align = () => { scroller.scrollTop += topIn(scroller, row) - place.top; };
+      align();
+      const follow = new ResizeObserver(align);
+      follow.observe(shelf);
+      const settled = setTimeout(() => stop(), SETTLE_MS);
+      stop = () => {
+        follow.disconnect();
+        clearTimeout(settled);
+        for (const hold of HOLDS) scroller.removeEventListener(hold, stop);
+      };
+      for (const hold of HOLDS) scroller.addEventListener(hold, stop, { passive: true });
+    }
+    return () => {
+      stop();
+      const { pathname } = location;
+      if (!compact || !pathname.startsWith("/reports/")) return;
+      const task = decodeURIComponent(pathname.slice("/reports/".length));
+      const opened = rowOf(scroller, task);
+      if (opened) left = { href, task, top: topIn(scroller, opened) };
+    };
+  }, [href, ready, compact]);
+  return ref;
+}
+
 const NO_FACES = new Map();
 
 /** Each abbot's avatar as an object URL, by its id. Read once: an abbot of another runner has none here, so its face falls back. */
@@ -157,9 +208,10 @@ export const Shelf = memo(function Shelf({ shelf, error, current, held, path, co
   const here = current == null ? "/reports" : `/reports/${encodeURIComponent(current)}`;
   const order = shelf ? <Order shelf={shelf} held={held} here={here} /> : null;
   const heads = shelf ? <><Filters shelf={shelf} held={held} here={here} /><Strip shelf={shelf} held={held} path={path} /></> : null;
-  const body = shelf ? <div className="shelf"><Days shelf={shelf} current={current} held={held} faces={faces} /></div> : <PageState what="the reports" error={error} />;
   // The scroll is kept by the shelf's own address, so opening a report never moves it.
   const href = `/reports${shelfQuery(held)}`;
+  const place = useRowPlace(href, Boolean(shelf), Boolean(compact));
+  const body = shelf ? <div className="shelf" ref={place} data-rank={shelf.ranks.get(String(current))}><Days shelf={shelf} current={current} held={held} faces={faces} /></div> : <PageState what="the reports" error={error} />;
   if (compact) return <RowsPage label="Reports" href={href} views={shelf ? <div className="shead">{order}{heads}</div> : null}>{body}</RowsPage>;
   return <RowsList label="Reports" href={href} bar={order} views={heads}>{body}</RowsList>;
 });

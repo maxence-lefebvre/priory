@@ -2626,8 +2626,12 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   box with its weekday's two letters over its day's number, opens that report; the open one is
   solid `--emph`. On a touch screen each box is 44 px. Reports with no series follow under "One-off
   reports", as rows.
-- **Reader**: with no report named, it shows the shelf's newest. On a phone the shelf is a page of
-  its own and a report pushes over it, with a back link, "Reports", to the same day and week.
+- **Reader**: with no report named, it shows the shelf's newest, and keeps that report while the
+  address stays, though a pick agreed or a newer report changes the list. `j` and `k` from a
+  report whose row a filter left out open its neighbours, newest first. On a phone the shelf is a
+  page of its own and a report pushes over it, with a back link, "Reports", to the same day, week,
+  order and filter. Back puts the row of the report just left where it was, though the rows off
+  screen have a guessed height.
 - **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, and the Comment button of [comment mode](#comment-mode-on-a-report).
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
