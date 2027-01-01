@@ -313,7 +313,7 @@ fn copy(from: &Path, to: &Path, budget: &mut u64) -> Result<(), String> {
         return Err(not_file());
     }
     // Without following a link or waiting on a pipe that took the file's place since.
-    let mut file = fs::OpenOptions::new()
+    let file = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(from)
