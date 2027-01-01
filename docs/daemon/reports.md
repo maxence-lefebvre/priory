@@ -281,6 +281,8 @@ row of that id, or else of that key. `--anchor` names any other part, on the rep
 names. `COMMENT` is a comment's number, a thread's or a reply's, and each verb acts on its thread.
 Each verb raises the report's revision. The daemon refuses a comment at another revision than
 `REVISION`, a reply in a resolved thread, and a comment or reply that `priory say` would refuse.
+Once the report's task ended, the comment goes to the abbot that wrote it, or is refused
+([Comments after its task ends](#comments-after-its-task-ends)).
 
 ### What names a part
 
@@ -427,6 +429,100 @@ and nothing is sent. 20 comments of 4 KB pass it, so send them in two calls.
 The runner stores them all or none, as here. A runner on a release before this one reads
 `several` as no kind of comment it knows, refuses the whole message as malformed, and stores
 nothing.
+
+## Comments after its task ends
+
+Most reports are read after the task that wrote it ended. Once that task is done, failed or
+dropped, no agent of its own reads a comment. The abbot that wrote the report reads it instead.
+
+### Who reads a comment
+
+The report read says who reads a new comment, as `reader`
+([serve.md](../reference/serve.md#report)):
+
+- `task`: the report's task, which has not ended. A comment wakes it, as the sections above say.
+- `abbot`: the task ended, and the report's writer is an abbot the factory still has, with a
+  message trigger. `abbot` names it, with its `state` and `until` as its panel shows them.
+- `nobody`: the task ended, and no abbot wrote the report, or its abbot left the factory, or it
+  owns no message trigger. `why` says which. The daemon refuses every new comment and reply with
+  `comments are closed:` and that reason, and stores nothing, so no comment waits for a reader
+  that never comes. A person still resolves and reopens a thread there: the daemon stores its
+  state and wakes nobody.
+
+### One message to the abbot
+
+A send of several comments, a single comment or a reply on such a report is stored as on a task
+that runs: all or none, with the report's revision raised once. In place of the task's prompt, the
+daemon queues one message to the abbot in the same transaction, then publishes it on the log as
+`priory abbot say` publishes a person's message ([abbots.md](../reference/abbots.md#messages)).
+The reply ends with `, for abbot <id>`. A call id sent again gets that reply and queues nothing, so
+the comments are stored once and the abbot wakes once. A message the log refused stays queued,
+under the key it was given, and the daemon publishes it again after each good try on its log and
+at its start. The log holds one message per key, so a second publish adds nothing.
+
+The message names the report only by what Priory knows: its date, when it is one, its task and the
+task's state. The headline is the agent's text, so it follows on its own `>` lines, split at every
+line break. Then comes the same numbered block, with the report's text behind `>` and the person's
+behind `|`:
+
+```text
+The person sent 2 comments on your report of 2026-12-29, from task 7, which is done. Reply to each in its thread with `priory report reply THREAD TEXT`. ...
+Its headline:
+> Good morning
+
+Comment 1, thread 12, on a row:
+> row err-101
+> Card declined loop on the old checkout page
+| Did the fix land?
+```
+
+A message must stay under the 64 KB of a log post: past 60 KB, the comment that crosses it is
+refused by its number, and nothing is stored. A reopened thread also reaches the abbot, as
+`The person reopened thread 12, ...` with the headline and the part's quote behind `>`, and so
+does a single comment or reply. Resolve only marks the thread resolved
+and tells nobody, as it does on a task that runs.
+
+### What the abbot's state does to them
+
+The message takes the path every person's message takes, so the abbot's state decides when it is
+read, never whether:
+
+| The abbot is | The comments |
+| --- | --- |
+| asleep | start a message wake at once |
+| awake | wait until its wake ends, then start a message wake |
+| paused by its breaker | wait until a person answers the breaker's ask |
+| capped, past its `day` cap | wait until the next budget day |
+| retired | start a message wake, as a retired abbot's messages do |
+| no longer in the factory | are refused, since `reader` is `nobody` |
+
+A message queued while the abbot was in the factory, and published after a reload removed it, is
+dropped, and the daemon logs the line `a message to abbot <id> is dropped`. The threads stay.
+
+### The abbot's reply
+
+The abbot's run answers in the thread with `priory report reply THREAD TEXT`, from its pane. A run
+of a task labelled `abbot=<id>`, or of a trigger that abbot owns, replies in the threads of every
+report that abbot wrote, and comments or replies on its own task's report as any run does. It may
+not start a thread, resolve or reopen on another report, and every other run is refused, as
+before. Its reply is the agent's, and wakes nobody.
+
+The reply works when the abbot's wake runs on the runner that holds the report, as an abbot whose
+lane one runner takes does. A run on another runner cannot write on that report
+([runners.md](runners.md#picking-and-commenting-on-another-runners-report)).
+
+### Another runner's report
+
+On another runner's report, the comments go to that runner in the `priory.report.commented`
+message that exists, and it delivers them to the abbot. A runner on this release names the feature
+`report-abbot-comments` in its alive messages. This machine gives another runner's report a
+`reader` only when it holds that task's state, and, once the task ended, only when that runner
+names the feature. A runner on the release before names none, so its report has no `reader`, and
+the page takes comments on it as before. That runner refuses a comment on an ended task with
+`task <n> is done`, and the page keeps the drafts.
+
+The queue is a table of its own. The release before opens the state file and leaves the table
+alone.
 
 ## Request a task from a pick
 

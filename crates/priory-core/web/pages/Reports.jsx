@@ -6,7 +6,7 @@ import { sectionInView } from "../desk.js";
 import { pathOf, searchOf, where } from "../frame.js";
 import { keyOf } from "../queries.js";
 import { picking } from "../picking.js";
-import { dossier, everyPart, nextPick, refusal } from "../reports.js";
+import { dossier, everyPart, nextPick, readerOf, refusal } from "../reports.js";
 import { go } from "../router.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { shelfOf } from "../shelf.js";
@@ -311,8 +311,6 @@ const Row = memo(function Row({ row, held, failed, task, mode, number, to, close
   );
 });
 
-const ENDED = ["done", "failed", "dropped"];
-
 /** Every thread of the report by its id. */
 const threadsOf = (rows) => new Map([...rows.values()].flatMap((row) => row.threads.map((thread) => [thread.id, thread])));
 
@@ -356,8 +354,8 @@ const Report = memo(function Report({ read, tasks }) {
   const name = runner || task ? taskLabel(runner ? key : task.key) : `task ${model.task}`;
   // Every row of the report, whatever the search and chips show: a draft whose row is not here is gone.
   const rows = useMemo(() => new Map(everyPart(dossier(read, { now: 0 })).map((row) => [row.id, row])), [read]);
-  const closed = !runner && ENDED.includes(task?.state) ? task.state : null;
-  const to = read.report.writer?.abbot?.name ?? "the agent";
+  const { closed, abbot, to } = readerOf(read.report, runner ? undefined : task?.state);
+  const taskLink = runner ? taskHref(null, key, runner) : `/tasks/${model.task}`;
   const sending = useMemo(() => ({ task: String(model.task), revision: read.report.revision, rows, to, runner: runner ?? null }), [model.task, read.report.revision, rows, to, runner]);
   const threads = useMemo(() => threadsOf(rows), [rows]);
   useReaderKeys({ closed, offline: failed, report: sending });
@@ -384,11 +382,11 @@ const Report = memo(function Report({ read, tasks }) {
           <input id="report-query" type="search" data-search="" placeholder="Search this report" value={held.query} autoComplete="off" autoFocus onChange={(event) => set({ query: event.target.value })} />
           {model.found == null ? null : <span className="num" role="status">{`${model.found} found`}</span>}</div>
       )}
-      <Band to={to} offline={failed} /><LiveBar threads={threads} />
+      <Band to={to} abbot={abbot} offline={failed} /><LiveBar threads={threads} />
       <div className="scroll" data-sections="" ref={scroller}>
-        <header className="rhead">{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
+        <header className="rhead">{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={taskLink} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
-          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} rows={rows} />
+          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} abbot={abbot} task={taskLink} rows={rows} />
           <Gone threads={model.gone} held={held} failed={failed} task={model.task} to={to} closed={closed} /></header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
           <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}

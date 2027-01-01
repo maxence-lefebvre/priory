@@ -507,9 +507,8 @@ pub(super) fn route(
             listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
         }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
-            Ok(Some(
-                sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
-            ))
+            let shown = sections::show(db, None)?.map(|report| read_by(db, served, report));
+            Ok(Some(shown.transpose()?.unwrap_or(serde_json::Value::Null)))
         }),
         "/api/runbooks" => match runbooks::asked(query) {
             Ok(asked) => {
@@ -574,7 +573,10 @@ pub(super) fn route(
                 Ok(Some(task))
             })
             .and_then(|task| crate::diff::attach(db, home, id, task)),
-            (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
+            (_, Some(task)) => listing::revised(db, "report", |db| {
+                let shown = sections::show(db, Some(&task))?;
+                shown.map(|report| read_by(db, served, report)).transpose()
+            }),
             _ => return Reply::error(404, "no such path"),
         },
     };
@@ -584,6 +586,18 @@ pub(super) fn route(
         Ok(None) => Reply::error(404, "no such task"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
+}
+
+/// `report` with `reader`, who reads a new comment on it, and of an abbot what its panel shows.
+fn read_by(
+    db: &Connection,
+    served: &Served,
+    report: serde_json::Value,
+) -> rusqlite::Result<serde_json::Value> {
+    let takes = |id: &str| served.messages.get(id).map(Option::is_some);
+    let now = intake::now().unwrap_or_else(|_| jiff::Timestamp::now());
+    let abbot = |id: &str| served.abbots.state(db, id, now);
+    sections::readers::attach(db, report, &takes, &abbot)
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.

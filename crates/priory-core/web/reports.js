@@ -308,3 +308,37 @@ export function refusal(sent, fresh, error) {
 
 /** Every part of the report that takes a comment: the headline, then each section's rows or block parts. @param {ReturnType<typeof dossier>} view */
 export const everyPart = (view) => [view.headline, ...view.sections.flatMap((section) => (section.block ? section.parts : section.rows))];
+
+const ENDED = ["done", "failed", "dropped"];
+
+/**
+ * Who reads a new comment on `report`, as its `reader` says, or, from a server before it, as the
+ * task's `state` on this machine says: `closed` with the task's state and why once nobody does,
+ * else `abbot` once its task ended, and `to`, the name the page gives the receiver.
+ * @param {any} report @param {string | undefined} state the task's state, for this machine's report
+ * @returns {{ closed: { task: string, why: string | null } | null, abbot: { name: string, task: string, state: string | null, until: string | null } | null, to: string }}
+ */
+export function readerOf(report, state) {
+  const reader = report.reader;
+  const named = report.writer?.abbot?.name ?? "the agent";
+  if (reader?.kind === "nobody") return { closed: { task: reader.task, why: reader.why ?? null }, abbot: null, to: named };
+  if (reader?.kind === "abbot") {
+    const { name, state: now, until } = reader.abbot;
+    const abbotName = name ?? reader.abbot.id;
+    return { closed: null, abbot: { name: abbotName, task: reader.task, state: now ?? null, until: until ?? null }, to: abbotName };
+  }
+  if (!reader && !report.runner && ENDED.includes(state ?? "")) return { closed: { task: state ?? "", why: null }, abbot: null, to: named };
+  return { closed: null, abbot: null, to: named };
+}
+
+/**
+ * What the page says of an abbot's state when it reads comments later, or null when it reads them now.
+ * @param {{ name: string, state: string | null, until: string | null }} abbot @param {(at: string) => string} at a time of day
+ */
+export function abbotLater({ name, state, until }, at) {
+  const by = until ? ` until ${at(until)}` : "";
+  if (state === "paused") return `${name} is paused by its breaker: it reads them once a person answers its ask.`;
+  if (state === "capped") return `${name} is at its day cap: it reads them${by ? ` after${by.slice(" until".length)}` : " once the next budget day starts"}.`;
+  if (state === "retired") return `${name} is retired. Its message wakes still read them.`;
+  return null;
+}

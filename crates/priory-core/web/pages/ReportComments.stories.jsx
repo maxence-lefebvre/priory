@@ -452,6 +452,90 @@ export const Closed = {
   },
 };
 
+// A done task's report as the read says it: Lark reads new comments, in `state`.
+const DONE = (state = "asleep", until = null) => {
+  const read = READ();
+  read.report.reader = { kind: "abbot", task: "done", abbot: { id: "lark", name: "Lark", state, until } };
+  return read;
+};
+const doneRoutes = (extra = {}) => routes({
+  "GET /api/tasks": { tasks: [{ id: 21, key: "schedule:morning", state: "done" }], older: 0 },
+  "GET /api/reports/21": DONE(),
+  ...extra,
+});
+
+/** A done task's report: before anyone types, the note and the band name Lark, and the drafts go to it in one send. */
+export const DoneGoesToItsAbbot = {
+  beforeEach: [keepDrafts(THREE.slice(0, 2)), holdTimers],
+  parameters: { server: doneRoutes({ "POST /api/reports/comments": late({ ok: "comments 50, 51 on task 21's report at revision 4, for abbot lark" }) }) },
+  play: async ({ canvasElement, server }) => {
+    await drawn(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelector(".rnote")?.textContent).toBe("This report's task is done. Comments and replies go to Lark, the abbot that wrote it."));
+    await expect(canvasElement.querySelector(".rclosed")).toBeNull();
+    await tap(within(canvasElement).getByRole("button", { name: /^Comment/ }));
+    await waitFor(() => expect(canvasElement.querySelector(".rband")?.textContent).toContain("This task is done: your comments go to Lark, the abbot that wrote it, as one message."));
+    await tap(within(canvasElement).getByRole("button", { name: "Send 2" }));
+    await later(5000);
+    await waitFor(() => expect(posted(server)).toHaveLength(1));
+    server.release();
+    await waitFor(() => expect(canvasElement.querySelector(".rlive")?.textContent).toContain("Lark is reading your 2 comments."));
+  },
+};
+
+/** A done task whose abbot is at its day cap: the note says when Lark reads the comments. */
+export const DoneAbbotCapped = {
+  parameters: { server: doneRoutes({ "GET /api/reports/21": DONE("capped", "2026-11-21T08:00:00Z") }) },
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelector(".rnote small")?.textContent).toMatch(/^Lark is at its day cap: it reads them after \d\d:\d\d\.$/));
+  },
+};
+
+/** A send the daemon refuses once nobody reads it: the drafts come back, with its reason. */
+export const DoneRefusedAsClosed = {
+  beforeEach: [keepDrafts(THREE.slice(0, 1)), holdTimers],
+  parameters: { server: doneRoutes({ "POST /api/reports/comments": fail(422, { error: "comments are closed: task 21 is done, and its abbot lark is no longer in the factory" }) }) },
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await tap(await within(canvasElement).findByRole("button", { name: "Send 1" }));
+    await later(5000);
+    await waitFor(() => expect(canvasElement.querySelector(".rnote.warn")?.textContent).toContain("its abbot lark is no longer in the factory"));
+    await expect(JSON.parse(localStorage.getItem(draftsKey("21")))).toHaveLength(1);
+  },
+};
+
+/** Nobody reads the comments: the read says why, Comment gives way to "Comments closed", and the note opens the task. */
+export const ClosedWithNoAbbot = {
+  parameters: { server: routes({ "GET /api/reports/21": (() => {
+    const read = READ();
+    read.report.reader = { kind: "nobody", task: "done", why: "task 21 is done, and no abbot wrote its report" };
+    return read;
+  })() }) },
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelector(".rclosed")?.textContent).toBe("Comments closed"));
+    await expect(canvasElement.querySelector(".rnote").textContent).toContain("Comments are closed. Task 21 is done, and no abbot wrote its report. The report stays readable.");
+    await expect(within(canvasElement).getByRole("link", { name: "Open its task" }).getAttribute("href")).toBe("/tasks/21");
+    await expect(canvasElement.querySelector(".report button[id^='reply-']")).toBeNull();
+  },
+};
+
+/** Another runner's report from a release before `reader`: it stays open, as it did. */
+export const OlderRunnerStaysOpen = {
+  args: { href: "/reports/b%3A21" },
+  parameters: { server: routes({ "GET /api/reports/b:21": (() => {
+    const read = READ();
+    Object.assign(read.report, { task: "b:21", runner: "b", key: "schedule:morning" });
+    return read;
+  })(), "GET /api/tasks": { tasks: [], older: 0 } }) },
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await expect(canvasElement.querySelector(".rclosed")).toBeNull();
+    await expect(within(canvasElement).getByRole("button", { name: /^Comment/ })).not.toBeNull();
+  },
+};
+
 /** Leaving with 3 drafts: the sheet lists them, Keep keeps them, and Discard takes a second tap. */
 export const LeaveSheet = {
   beforeEach: keepDrafts(THREE),

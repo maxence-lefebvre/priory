@@ -7,15 +7,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod abbot;
 pub mod anchors;
 pub mod blocks;
 pub mod comments;
 mod heads;
 mod missing;
+pub mod readers;
 pub mod remote;
 mod threads;
 
 pub use heads::{Dated, Filter};
+use readers::Reader;
 
 /// A report a workflow writes for its task: ordered sections of rows. The latest one per task is
 /// kept, with a revision that each write and each pick raises.
@@ -771,11 +774,12 @@ pub(crate) fn comment(
     factory: &priory_factory::factory::Factory,
 ) -> rusqlite::Result<Result<String, String>> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let done = comment_in(&tx, comment, run, factory)?;
-    if done.is_ok() {
-        tx.commit()?;
-    }
-    Ok(done)
+    let done = match comment_in(&tx, comment, run, factory)? {
+        Ok(done) => done,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    tx.commit()?;
+    Ok(Ok(done))
 }
 
 /// Applies a comment line in `tx` and returns the line that says so. A refusal may leave writes in
@@ -861,19 +865,17 @@ pub(crate) fn comment_in(
             "task {task}'s report is at revision {revision}, not {expected}"
         )));
     }
-    if let Some(session) = run {
-        let own: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs WHERE task = ?1 AND ended IS NULL AND session = ?2)",
-            params![task, session],
-            |row| row.get(0),
-        )?;
-        let remark = matches!(comment.comment, Remark::Comment | Remark::Reply);
-        if !own || !remark {
-            return Ok(Err(format!(
-                "comment: a run comments or replies only on its own task's report, and run {session} \
-                 is no live run of task {task}. Priory changed nothing."
-            )));
-        }
+    if let Some(session) = run
+        && let Some(refused) = readers::run_refused(tx, factory, comment.comment, session, task)?
+    {
+        return Ok(Err(refused));
+    }
+    let reader = readers::local(tx, factory, task, &state)?;
+    // Resolve and Reopen stay: they store the thread's state and wake nobody.
+    if let (None, Reader::Nobody(why), Remark::Comment | Remark::Reply) =
+        (run, &reader, comment.comment)
+    {
+        return Ok(Err(format!("comments are closed: {why}")));
     }
     let revised = revision + 1;
     let done = match (comment.comment, root) {
@@ -884,7 +886,15 @@ pub(crate) fn comment_in(
                 params![root, resolve],
             )?;
             let now = if resolve { "resolved" } else { "open" };
-            format!("thread {root} is {now} at revision {revised}")
+            let mut to = String::new();
+            if let (Reader::Abbot(id), false) = (&reader, resolve) {
+                let (kind, place, quote) = threads::part_of(tx, root, &row)?;
+                let named = abbot::named(tx, task, &state)?;
+                let line = threads::reopen_line(kind, &place, quote.as_deref(), root, &named);
+                abbot::queue(tx, id, &line)?;
+                to = format!(", for abbot {id}");
+            }
+            format!("thread {root} is {now} at revision {revised}{to}")
         }
         (Remark::Resolve | Remark::Reopen, None) => unreachable!("a new thread is a comment"),
         (_, root) => {
@@ -947,20 +957,36 @@ pub(crate) fn comment_in(
                 Some(located) => (located.kind, located.place(), Some(located.quote.clone())),
                 None => threads::part_of(tx, thread, &row)?,
             };
+            let mut to = String::new();
             if !agent {
                 let wrote = match root {
                     None => "commented".to_owned(),
                     Some(root) => format!("replied in thread {root}"),
                 };
-                let line = threads::wake_line(&wrote, kind, &place, quote.as_deref(), thread, text);
-                if let Err(error) = crate::tools::say(tx, task, &line, &state, &factory.workflows)?
-                {
-                    return Ok(Err(format!("{place}: {error}")));
+                let quote = quote.as_deref();
+                if let Reader::Abbot(abbot) = &reader {
+                    let named = abbot::named(tx, task, &state)?;
+                    let line =
+                        threads::wake_line(&wrote, kind, &place, quote, (thread, &named), text);
+                    if let Some(why) = abbot::refused(line.len()) {
+                        return Ok(Err(format!("{place}: {why}")));
+                    }
+                    abbot::queue(tx, abbot, &line)?;
+                    to = format!(", for abbot {abbot}");
+                } else {
+                    let yours = threads::Named::yours();
+                    let line =
+                        threads::wake_line(&wrote, kind, &place, quote, (thread, &yours), text);
+                    if let Err(error) =
+                        crate::tools::say(tx, task, &line, &state, &factory.workflows)?
+                    {
+                        return Ok(Err(format!("{place}: {error}")));
+                    }
                 }
             }
             match root {
-                None => format!("comment {id} on {place} at revision {revised}"),
-                Some(root) => format!("reply {id} in thread {root} at revision {revised}"),
+                None => format!("comment {id} on {place} at revision {revised}{to}"),
+                Some(root) => format!("reply {id} in thread {root} at revision {revised}{to}"),
             }
         }
     };
@@ -995,8 +1021,8 @@ fn abbot_label(
     })
 }
 
-/// Publishes the pending dispatch of `only`, or every one, under its pick's id, so publishing one
-/// twice adds nothing. The daemon publishes those a crash or a failed publish left at its start and
+/// Publishes the pending dispatch of `only`, or every one and every queued message to an abbot,
+/// under its pick's id or its key, so publishing one twice adds nothing. The daemon publishes those a crash or a failed publish left at its start and
 /// after each good try on its log. Returns why each one that failed is not published.
 pub(crate) fn dispatch(
     db: &Connection,
@@ -1021,6 +1047,9 @@ pub(crate) fn dispatch(
             }
             Err(error) => failed.push(format!("pick {pick}'s request is not published: {error}")),
         }
+    }
+    if only.is_none() {
+        failed.extend(abbot::publish(db, factory)?);
     }
     Ok(failed)
 }

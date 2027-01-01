@@ -191,6 +191,10 @@ and does not end with `-compact`.
   `waits: abbot <id> paused by its breaker; the message starts a wake once a person answers its
   ask`. Once a person answers, even `stay paused until`, it starts. The abbot's `wake` and `day`
   caps still hold it.
+- **Comments on its reports.** Once the task that wrote a report of the abbot ended, a person's
+  comments, replies and reopens on it reach the abbot as one message, under a key, as above. The
+  abbot's runs reply in the threads of every report it wrote with `priory report reply`
+  ([reports.md](../daemon/reports.md#comments-after-its-task-ends)).
 
 ## Retiring
 
