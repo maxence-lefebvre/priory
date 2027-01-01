@@ -88,6 +88,16 @@ export default {
 
 const drawn = (canvasElement) => waitFor(() => expect(canvasElement.querySelector(".report .rhead")).not.toBeNull());
 const since = (canvasElement) => canvasElement.querySelector(".rsince")?.textContent ?? null;
+/** The New and Gone tags in Compare share their type, height and padding, and differ only in colour. */
+const sameTags = (canvasElement) => {
+  const looks = [".rcgroup .tag.rnew:not(.rcgone)", ".rcgroup .tag.rnew.rcgone"].map((selector) => {
+    const tag = canvasElement.querySelector(selector);
+    const style = getComputedStyle(tag);
+    return [style.font, style.padding, tag.getBoundingClientRect().height];
+  });
+  return expect(looks[1]).toEqual(looks[0]);
+};
+
 const tags = (canvasElement) => [...canvasElement.querySelectorAll(".report .rrow .rnew")].map((tag) => tag.closest(".rrow").querySelector(".mono").textContent);
 const sideways = () => document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth;
 
@@ -180,6 +190,7 @@ export const CompareWide = {
     await expect(numbers).toEqual([["Open PRs", "35", "41", "+6"], ["CI median, min", "12", "9", "-3"], ["Refunds", "2", "2", "same"]]);
     await expect([...canvasElement.querySelectorAll(".rcgroup .sh")].map((head) => head.textContent)).toEqual(["New2", "Gone1", "Still here2"]);
     await expect(canvasElement.querySelector(".rcbody .rcmpnote").textContent).toMatch(/3 rows have neither/);
+    await sameTags(canvasElement);
     await tap([...canvasElement.querySelectorAll(".rcagainst .sdays a")].find((day) => day.getAttribute("href").endsWith("against=19")));
     await waitFor(() => expect(location.search).toBe("?against=19"));
     await waitFor(() => expect(canvasElement.querySelector(".rcagainst a[aria-current=true]")?.getAttribute("href")).toBe("/reports/21?against=19"));
@@ -203,6 +214,7 @@ export const ComparePhone = {
     await expect(canvasElement.querySelectorAll(".rcnum thead th")).toHaveLength(4);
     await expect(sideways()).toBe(false);
     await expect(canvasElement.querySelector('a[href="/reports/21"]')).not.toBeNull();
+    await sameTags(canvasElement);
   },
 };
 

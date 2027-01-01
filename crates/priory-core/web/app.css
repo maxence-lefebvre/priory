@@ -1358,7 +1358,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 
 /* What changed since the report before, and Compare (DESIGN.md, Reports, Since the report before). */
 .tag.rnew { flex: none; align-self: flex-start; margin-top: 2px; border-color: transparent; background: var(--action-soft); color: var(--action-text); }
-.tag.rnew.gone { background: var(--raised); color: var(--text-2); }
+.tag.rnew.rcgone { background: var(--raised); color: var(--text-2); }
 .sh .meta.rnewcount { margin-left: 0; }
 .rsince { font: 400 var(--type-small) var(--font-ui); }
 .rsince a, .rrest section > a, .rcmpnote a { color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; }
@@ -1382,7 +1382,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rcnum .rtable th.n { text-align: right; }
 .rcnum .rtable tbody th { position: sticky; left: 0; background: var(--bg); }
 .rcnum .none { color: var(--text-3); }
-.rcgroup .rrow.gone .rtext { color: var(--text-2); }
+.rcgroup .rrow.rcgone .rtext { color: var(--text-2); }
 @container (min-width: 720px) {
   .rrail { display: block; position: sticky; top: 0; align-self: start; border-right: 1px solid var(--line); }
   .report .rbody .rrail .jump { position: static; border-right: 0; }

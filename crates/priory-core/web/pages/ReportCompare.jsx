@@ -60,8 +60,8 @@ const Group = memo(function Group({ group }) {
     <section className="sect rcgroup" aria-labelledby={`compare-${group.id}`}>
       <h2 className="sh" id={`compare-${group.id}`}>{group.title}<span className="meta num">{group.rows.length}</span></h2>
       <ol className="rrows">{group.rows.map((row) => (
-        <li key={`${row.section}:${row.index}`} className={group.id === "gone" ? "rrow gone" : "rrow"}>
-          <div className="rmain"><div className="rl1">{row.state ? <Tile state={row.state} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text ?? ""} inline /></div>{tag ? <span className={`tag rnew ${group.id}`}>{tag}</span> : null}</div>
+        <li key={`${row.section}:${row.index}`} className={group.id === "gone" ? "rrow rcgone" : "rrow"}>
+          <div className="rmain"><div className="rl1">{row.state ? <Tile state={row.state} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text ?? ""} inline /></div>{tag ? <span className={group.id === "gone" ? "tag rnew rcgone" : "tag rnew"}>{tag}</span> : null}</div>
             <p className="rl2"><span>{row.section_title}</span></p></div></li>
       ))}</ol>
     </section>

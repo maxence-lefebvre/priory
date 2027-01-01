@@ -625,7 +625,6 @@ fn read_by(
     Ok(report)
 }
 
-/// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.
 /// Two reports of one series side by side, `report=A&against=B`: `404` names a report no machine
 /// here holds, and `422` refuses two series or a one-off report.
 fn compare(db: &Connection, query: &str) -> Reply {
@@ -661,6 +660,7 @@ fn compare(db: &Connection, query: &str) -> Reply {
     }
 }
 
+/// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.
 fn search(db: &Connection, served: &Served, query: &str) -> Reply {
     use crate::search::http::{self, Asked, Names, Refused};
     let asked = match Asked::of(query) {
