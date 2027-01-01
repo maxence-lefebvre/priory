@@ -31,7 +31,7 @@ pub struct Runner {
 }
 
 /// One of a runner's other Claude accounts.
-#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Account {
     /// The account's name, such as `second`, the same on every runner that has the account.
@@ -42,37 +42,9 @@ pub struct Account {
 }
 
 impl Runner {
-    /// Why `accounts` is refused, if it is: an entry named `main`, two entries with one name or
-    /// one folder, or a folder that is empty or relative.
+    /// Why its `accounts` is refused, if it is, as [`account_problems`] says.
     pub fn account_problems(&self) -> Vec<String> {
-        let mut problems = Vec::new();
-        let mut names = std::collections::BTreeSet::new();
-        let mut dirs: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
-        for Account { name, dir } in &self.accounts {
-            if name == "main" {
-                problems.push(
-                    "`accounts` names `main`, which is the daemon's own account and needs no entry"
-                        .to_owned(),
-                );
-            }
-            if !names.insert(name) {
-                problems.push(format!(
-                    "`accounts` names `{name}` twice: give each account its own name"
-                ));
-            }
-            if !(dir.starts_with("~/") || dir.starts_with('/')) {
-                problems.push(format!(
-                    "`accounts` gives `{name}` the folder {dir:?}: give `~/` and a path, or an absolute path"
-                ));
-                continue;
-            }
-            if let Some(first) = dirs.insert(folder_path(dir), name) {
-                problems.push(format!(
-                    "`accounts` gives `{first}` and `{name}` one folder, {dir}: give each account its own"
-                ));
-            }
-        }
-        problems
+        account_problems(&self.accounts)
     }
 
     /// The names of the entries of `accounts` whose folder is `main`, the main account's.
@@ -85,12 +57,77 @@ impl Runner {
     }
 }
 
+/// Why `accounts` is refused, if it is: an entry named `main`, two entries with one name or one
+/// folder, or a folder that is empty or relative.
+pub fn account_problems(accounts: &[Account]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut names = std::collections::BTreeSet::new();
+    let mut dirs: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
+    for Account { name, dir } in accounts {
+        if name == "main" {
+            problems.push(
+                "`accounts` names `main`, which is the daemon's own account and needs no entry"
+                    .to_owned(),
+            );
+        }
+        if !names.insert(name) {
+            problems.push(format!(
+                "`accounts` names `{name}` twice: give each account its own name"
+            ));
+        }
+        if !(dir.starts_with("~/") || dir.starts_with('/')) {
+            problems.push(format!(
+                "`accounts` gives `{name}` the folder {dir:?}: give `~/` and a path, or an absolute path"
+            ));
+            continue;
+        }
+        if let Some(first) = dirs.insert(folder_path(dir), name) {
+            problems.push(format!(
+                "`accounts` gives `{first}` and `{name}` one folder, {dir}: give each account its own"
+            ));
+        }
+    }
+    problems
+}
+
 /// The main account's config folder in this process: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
 pub fn main_folder() -> String {
     std::env::var("CLAUDE_CONFIG_DIR")
         .ok()
         .filter(|dir| !dir.is_empty())
         .unwrap_or_else(|| "~/.claude".to_owned())
+}
+
+/// `text`, a runner file's TOML, with `account` added at the end of its `accounts`. It appends an
+/// `[[accounts]]` table, so every comment stays. It refuses a file that gives `accounts` another way.
+pub fn with_account(text: &str, account: &Account) -> Result<String, String> {
+    #[derive(serde::Serialize)]
+    struct Added<'a> {
+        accounts: [&'a Account; 1],
+    }
+    let before = toml::from_str::<toml::Table>(text).map_err(|error| error.to_string())?;
+    let table = toml::to_string(&Added {
+        accounts: [account],
+    })
+    .map_err(|error| error.to_string())?;
+    let separator = match text.is_empty() || text.ends_with("\n\n") {
+        true => "",
+        false if text.ends_with('\n') => "\n",
+        false => "\n\n",
+    };
+    let added = format!("{text}{separator}{table}");
+    let count = |table: &toml::Table| {
+        table
+            .get("accounts")
+            .and_then(toml::Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    match toml::from_str::<toml::Table>(&added) {
+        Ok(after) if count(&after) == count(&before) + 1 => Ok(added),
+        _ => Err(
+            "it gives `accounts` as an inline list: add the entry to that list by hand".to_owned(),
+        ),
+    }
 }
 
 /// An account's folder as a path: `~/` stands for `$HOME`, and a trailing `/` is dropped.
@@ -200,6 +237,32 @@ fn dollars<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_added_account_keeps_the_file_s_comments_and_follows_its_accounts() {
+        let second = Account {
+            name: "second".to_owned(),
+            dir: "~/.claude-second".to_owned(),
+        };
+        let text =
+            "# This desktop.\nplatform = { os = \"linux\" }\n\n[memory]\ngive_up_after = \"30m\"\n";
+        let added = with_account(text, &second).unwrap();
+        assert!(added.starts_with(text), "{added}");
+        let runner: Runner = toml::from_str(&added).unwrap();
+        assert_eq!(runner.accounts, [second.clone()]);
+        let third = Account {
+            name: "third".to_owned(),
+            dir: "/srv/claude \"third\"".to_owned(),
+        };
+        let runner: Runner = toml::from_str(&with_account(&added, &third).unwrap()).unwrap();
+        assert_eq!(runner.accounts, [second.clone(), third]);
+        let inline = "platform = { os = \"linux\" }\naccounts = [{ name = \"a\", dir = \"/a\" }]\n";
+        assert!(
+            with_account(inline, &second)
+                .unwrap_err()
+                .contains("inline list")
+        );
+    }
 
     #[test]
     fn a_price_without_a_1_hour_write_prices_those_writes_as_any_other() {

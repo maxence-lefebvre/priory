@@ -5,6 +5,7 @@
 use super::kept::{self, Counted, Note, Notes, Origin, Pending, Reset, Taken};
 use super::{Reading, Snapshot, parse};
 use jiff::{SignedDuration, Timestamp};
+use priory_factory::factory::folder_path;
 use priory_factory::usage::PlanWindow;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
@@ -22,7 +23,8 @@ const DEFAULT: &str = "default";
 /// How far past now a reading's `at` may be, for clocks that differ a little.
 const SKEW: SignedDuration = SignedDuration::from_secs(120);
 
-/// A run's status line reading: `{"usage": {"session": "...", "reading": {"at": ..., ...}}}`.
+/// A run's status line reading: `{"usage": {"session": "...", "config_dir": "...", "reading":
+/// {"at": ..., ...}}}`, with the `CLAUDE_CONFIG_DIR` it ran under, or none.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Line {
@@ -33,13 +35,17 @@ pub(crate) struct Line {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Sent {
     session: String,
+    #[serde(default)]
+    config_dir: Option<String>,
     reading: Value,
 }
 
-/// The socket line that carries `snapshot`, a reading the run of `session` took.
-pub fn line(session: &str, snapshot: &Snapshot) -> Option<String> {
+/// The socket line that carries `snapshot`, a reading the run of `session` took in the config
+/// folder `config_dir`, its `CLAUDE_CONFIG_DIR`.
+pub fn line(session: &str, config_dir: Option<&str>, snapshot: &Snapshot) -> Option<String> {
     let reading = to_json(snapshot)?;
-    Some(json!({ "usage": { "session": session, "reading": reading } }).to_string())
+    let sent = json!({ "session": session, "config_dir": config_dir, "reading": reading });
+    Some(json!({ "usage": sent }).to_string())
 }
 
 /// The snapshot file's JSON of a plan reading; none for an account billed by use.
@@ -303,6 +309,18 @@ pub(crate) fn sent(
         .optional()?;
     if live.is_none() {
         return Ok(Err("its session is no live run".to_owned()));
+    }
+    let main = super::accounts::Daemon::own().main_folder();
+    let from = line
+        .usage
+        .config_dir
+        .as_deref()
+        .filter(|dir| !dir.is_empty());
+    let from = from.unwrap_or("~/.claude");
+    if folder_path(from) != folder_path(&main) {
+        return Ok(Err(format!(
+            "it comes from {from}, not the main account's folder, {main}"
+        )));
     }
     Ok(parse(&line.usage.reading.to_string())
         .and_then(|snapshot| keep(home, &account(), &snapshot, Origin::Run, now)))
