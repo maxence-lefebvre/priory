@@ -54,6 +54,18 @@ fn early_warnings(factory: &Factory) -> Vec<Problem> {
             warnings.push(problem(agent, agent.lines.field("freshAfterIdle"), message));
         }
     }
+    let main = crate::factory::main_folder();
+    for runner in factory.runners.values() {
+        for name in runner
+            .value
+            .main_folder_entries(&crate::factory::folder_path(&main))
+        {
+            let message = format!(
+                "`accounts` gives `{name}` the main account's folder, {main}: it shows the main account's readings, and the main account needs no entry"
+            );
+            warnings.push(problem(runner, runner.lines.field("accounts"), message));
+        }
+    }
     if let Some(settings) = &factory.settings {
         for message in settings.value.private.warnings() {
             warnings.push(problem(settings, settings.lines.field("private"), message));

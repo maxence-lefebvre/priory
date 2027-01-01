@@ -320,6 +320,47 @@ pub fn claude_finds(
     }
 }
 
+/// Whether the config folder of `env` is signed in: `loggedIn` of `claude auth status --json`.
+/// The rest of its answer, which names the account's email and organization, is dropped unread.
+/// Past `timeout`, it is killed with its children.
+pub fn claude_signed_in(env: &crate::script::Env, timeout: Duration) -> Result<bool, String> {
+    let child = headless_claude(env)
+        .args(["auth", "status", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|error| format!("cannot start claude: {error}"))?;
+    let pid = child.id();
+    let (sender, receiver) = mpsc::channel();
+    crate::clock::spawn(move || sender.send(child.wait_with_output()));
+    let output = match receiver.recv_timeout(timeout) {
+        Ok(output) => output.map_err(|error| error.to_string())?,
+        Err(_) => {
+            crate::script::kill(pid);
+            return Err(format!(
+                "claude auth status did not answer within {}s",
+                timeout.as_secs()
+            ));
+        }
+    };
+    logged_in(&output.stdout)
+        .ok_or_else(|| format!("claude auth status gave no loggedIn ({})", output.status))
+}
+
+/// `loggedIn` of what `claude auth status --json` printed, and nothing else of it.
+fn logged_in(printed: &[u8]) -> Option<bool> {
+    #[derive(serde::Deserialize)]
+    struct Status {
+        #[serde(rename = "loggedIn")]
+        logged_in: bool,
+    }
+    serde_json::from_slice::<Status>(printed)
+        .ok()
+        .map(|status| status.logged_in)
+}
+
 /// What `claude mcp get` printed, when it says it has no such server. Claude Code 2.1.358 ends
 /// that line with `Configured servers: a, b`, sorted, of which it shows 8 and then
 /// `(and N more`, or with no list when it has none.
@@ -418,6 +459,14 @@ mod tests {
         fn any_output_returns_without_panicking(printed in ".*", name in ".*") {
             let _ = missing(&printed);
             let _ = missing(&format!("No MCP server named \"{name}\". Configured servers: {printed}"));
+        }
+
+        #[test]
+        fn any_auth_status_returns_without_panicking(printed in ".*", logged in any::<bool>()) {
+            let _ = logged_in(printed.as_bytes());
+            let email = serde_json::to_string(&printed).unwrap();
+            let status = format!(r#"{{"loggedIn": {logged}, "email": {email}}}"#);
+            prop_assert_eq!(logged_in(status.as_bytes()), Some(logged));
         }
     }
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod abbot;
+mod accounts;
 mod answer;
 mod budget;
 mod bulk;
@@ -231,6 +232,9 @@ fn main() -> ExitCode {
         ),
         Some("unsay") => unsay(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("quiet") => quiet(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
+        Some("accounts") => {
+            accounts::accounts(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
+        }
         Some("budget") => {
             budget::budget(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }

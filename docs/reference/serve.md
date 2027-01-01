@@ -1270,11 +1270,14 @@ the account's kept reading and the snapshot file, as the cap reads it. The body 
 other secret of the account. It takes no parameter, and a `POST` gets `405`.
 
 `accounts` is empty when the account has no reading and the factory has no usage cap. Otherwise it
-holds one account:
+holds one account. When this runner's runner file names other
+[`accounts`](runners.md#accounts), it holds each one with a reading or a cap, `main` first, and
+each entry has a `name`. Another account's windows come from its kept reading alone:
 
 | Field | Value |
 | ----- | ----- |
 | `account` | The account's `oauthAccount.accountUuid`, or `default`. See [Where the reading comes from](../daemon/spend.md#where-the-reading-comes-from) |
+| `name` | The account's name, such as `main` or `second`. Present only when the runner file names other accounts |
 | `api` | `true` when the newest reading of every window says the account is billed by use: it has no plan windows, and `windows` is empty |
 | `windows` | One [window](#usage-window) per window that has a reading or a cap, `five_hour` first |
 
