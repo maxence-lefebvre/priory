@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import fixture from "../fixtures/report.json";
 import { Framed } from "../.storybook/framed.jsx";
@@ -71,6 +71,13 @@ const Reader = ({ href }) => {
     };
   }, [href]);
   return <Framed href={href}><Reports /></Framed>;
+};
+
+// The reader at the address the page moves to, as the app's router follows it.
+const Following = ({ href }) => {
+  const [at, setAt] = useState(href);
+  useLayoutEffect(() => address.subscribe(() => setAt(`${address.location.pathname}${address.location.search}`)), []);
+  return <Reader href={at} />;
 };
 
 export default {
@@ -400,3 +407,56 @@ const linePlay = async ({ canvasElement }) => {
 export const LineWithLastValues = { parameters: { server: routes({ "GET /api/reports/21": LINE() }) }, play: linePlay };
 /** The same line at 390 px. */
 export const LineWithLastValuesOnAPhone = { globals: { viewport: { value: "phone" } }, parameters: { server: routes({ "GET /api/reports/21": LINE() }) }, play: linePlay };
+
+// Today's report with its chart cut to its first two points, as the agent writes it again.
+const FEWER = (task = 21) => {
+  const read = READ();
+  read.report.task = task;
+  if (task !== 21) read.report.headline = "One fix ships today";
+  const { chart: drawn } = read.report.sections[7];
+  read.report.sections[7].chart = { ...drawn, labels: drawn.labels.slice(0, 2), values: drawn.values.slice(0, 2), previous: drawn.previous.slice(0, 2) };
+  read.report.sections[7].rows = read.report.sections[7].rows.slice(0, 2);
+  return read;
+};
+// A tip held on the last point, Wed, by a tap.
+const holdLastTip = async (canvasElement) => {
+  await drawn(canvasElement);
+  const points = [...chart(canvasElement).querySelectorAll(".rtipb")];
+  await tapIn(points[2]);
+  await waitFor(() => expect(tipText(canvasElement)).toBe("Wed: 9 min. Last report: 10 min"));
+};
+// The chart after its points went down to two: no tip, and one tab stop on a point that exists.
+const twoPointsLeft = async (canvasElement) => {
+  await waitFor(() => expect(chart(canvasElement)?.querySelectorAll(".rtipb")).toHaveLength(2));
+  await expect(canvasElement.querySelector(".report .rdate")).not.toBeNull();
+  await expect(tipText(canvasElement)).toBeNull();
+  await expect([...chart(canvasElement).querySelectorAll(".rtipb")].map((point) => point.tabIndex).filter((tab) => tab === 0)).toHaveLength(1);
+};
+
+/** The report read again with fewer points while a tip is held on its last one: the tip goes, and the chart keeps one tab stop. */
+export const TipWhenThePointsShrink = {
+  parameters: { server: routes({ "GET /api/reports/21": [READ(), FEWER()] }) },
+  play: async ({ canvasElement, server }) => {
+    await holdLastTip(canvasElement);
+    server.refresh();
+    await twoPointsLeft(canvasElement);
+  },
+};
+
+/** J opens the next report, whose chart of the same name has fewer points: the held tip goes, and the chart keeps one tab stop. */
+export const TipWhenJOpensAnotherReport = {
+  render: ({ href }) => <Following href={href} />,
+  parameters: { server: routes({
+    "GET /api/reports": { reports: [...SHELF, { ...SHELF[0], task: 22, put: new Date(Date.now() - 60_000).toISOString(), headline: "One fix ships today" }] },
+    "GET /api/reports/22": FEWER(22),
+  }) },
+  play: async ({ canvasElement }) => {
+    await holdLastTip(canvasElement);
+    await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href="/reports/22"]')).not.toBeNull());
+    const rows = [...canvasElement.querySelectorAll(".shelf .srow")].map((row) => row.getAttribute("href"));
+    await expect(rows.indexOf("/reports/22")).toBe(rows.indexOf("/reports/21") + 1);
+    await pressKey("j");
+    await waitFor(() => expect(canvasElement.querySelector(".rhead h1")?.textContent).toBe("One fix ships today"), { timeout: 3000 });
+    await twoPointsLeft(canvasElement);
+  },
+};

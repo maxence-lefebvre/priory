@@ -73,14 +73,19 @@ const Chart = memo(function Chart({ block, numbers, slot, title }) {
   const top = niceTop(block.most);
   const ticks = [0, top / 2, top];
   const dense = points.length > DENSE;
-  const [at, setAt] = useState(0);
+  // The tab stop, the point under a mouse and the point a focus or a tap holds, by their part's id:
+  // a report read again, or another report, may hold fewer points, and a gone one shows no tip.
+  const [stop, setStop] = useState(null);
   const [hover, setHover] = useState(null);
   const [held, setHeld] = useState(null);
+  const place = new Map(points.map((point, index) => [point.part.id, index]));
+  const indexOf = (id) => (id == null ? null : place.get(id) ?? null);
+  const at = indexOf(stop) ?? 0;
   const plot = useRef(null);
   const last = points.length - 1;
   const high = points.reduce((best, point, index) => (point.value > points[best].value ? index : best), 0);
   const opened = mode ? points.findIndex((point) => point.part.id === open?.row.id) : -1;
-  const tip = hover ?? held ?? (opened < 0 ? null : opened);
+  const tip = indexOf(hover) ?? indexOf(held) ?? (opened < 0 ? null : opened);
   // A tap outside the chart hides a tip that a tap or a focus showed, where a tap moves no focus.
   useEffect(() => {
     if (held == null) return undefined;
@@ -96,7 +101,7 @@ const Chart = memo(function Chart({ block, numbers, slot, title }) {
     if (!drawn) return undefined;
     const over = (event) => {
       const column = event.pointerType === "mouse" ? event.target.closest?.(".rcol") : null;
-      if (column) setHover([...drawn.querySelectorAll(".rcol")].indexOf(column));
+      if (column) setHover(column.dataset.point);
     };
     const leave = (event) => event.pointerType === "mouse" && setHover(null);
     const out = (event) => !drawn.contains(event.relatedTarget) && setHeld(null);
@@ -110,8 +115,8 @@ const Chart = memo(function Chart({ block, numbers, slot, title }) {
     };
   }, []);
   const reach = (index) => {
-    setAt(index);
-    setHeld(index);
+    setStop(points[index].part.id);
+    setHeld(points[index].part.id);
     plot.current?.querySelectorAll(".rcol")[index]?.querySelector("button")?.focus();
   };
   const keys = (event) => {
@@ -130,8 +135,8 @@ const Chart = memo(function Chart({ block, numbers, slot, title }) {
     reach(next);
   };
   const shown = (index) => {
-    setAt(index);
-    setHeld(index);
+    setStop(points[index].part.id);
+    setHeld(points[index].part.id);
   };
   const previous = points.some((point) => point.previous != null);
   const caption = [note && (/[.!?]$/.test(note) ? note : `${note}.`), unit && `Values in ${unit}.`].filter(Boolean).join(" ");
@@ -156,7 +161,7 @@ const Chart = memo(function Chart({ block, numbers, slot, title }) {
             const labelled = index === last || index === high;
             const above = bottom(Math.max(point.value, form === "line" ? 0 : point.previous ?? 0));
             return (
-              <div key={point.part.id} className={`rp rcol${index === last ? " now" : ""}${pin ? " has" : ""}${tip === index ? " tipped" : ""}`}>
+              <div key={point.part.id} className={`rp rcol${index === last ? " now" : ""}${pin ? " has" : ""}${tip === index ? " tipped" : ""}`} data-point={point.part.id}>
                 {mode ? <Part row={point.part} number={pin} tab={index === at ? 0 : -1} keys={keys} focused={() => shown(index)} />
                   : <>{pin ? <span className="rpin" aria-hidden="true">{pin}</span> : null}<button type="button" className="rtipb" tabIndex={index === at ? 0 : -1} aria-label={tipOf(point, unit)} onKeyDown={keys} onFocus={() => shown(index)} onClick={() => shown(index)} /></>}
                 {form === "line" ? null : <i className="rbarp" style={{ height }} />}
