@@ -2,6 +2,7 @@
 // band, each row's draft, the drafts list, the bar that sends them together, and the leave sheet.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HOLD_MS, commentWords, draftWords, holdWords } from "../reportdrafts.js";
+import { abbotLater } from "../reports.js";
 import { Countdown } from "../components/Countdown.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { SendKbd } from "../components/SendKey.jsx";
@@ -92,13 +93,18 @@ export const CommentButton = memo(function CommentButton({ closed }) {
   );
 });
 
+const clock = (at) => new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 /** The band under the toolbar while the mode is on: who gets the drafts, and Done. */
-export const Band = memo(function Band({ to, offline }) {
+export const Band = memo(function Band({ to, abbot, offline }) {
   const { mode } = useStore(commenting);
   if (!mode) return null;
+  const words = abbot
+    ? ` This task is ${abbot.task}: your comments go to ${abbot.name}, the abbot that wrote it, as one message.`
+    : ` Tap anything in the report to write a draft. Your drafts go to ${to} together, and wake it once.`;
   return (
     <div className="rband" role="region" aria-label="Comment mode"><Icon name="message-text" size="s20" />
-      <p><b>Comment mode.</b>{` Tap anything in the report to write a draft. Your drafts go to ${to} together, and wake it once.`}<small>{`Picks wait until you leave.${offline ? " You are offline: drafts stay on this device." : ""}`}</small></p>
+      <p><b>Comment mode.</b>{words}<small>{`Picks wait until you leave.${offline ? " You are offline: drafts stay on this device." : ""}`}</small></p>
       <button type="button" className="btn secondary" onClick={leave}>Done</button></div>
   );
 });
@@ -131,13 +137,28 @@ export const Waiting = memo(function Waiting({ thread }) {
   return <p className="rwait"><span className="rdot" aria-hidden="true" />{`${live.to} is working on it`}</p>;
 });
 
-/** The notes above the sections: comments closed, a refused send, drafts whose row is gone, drafts kept from an earlier visit. */
-export const Notes = memo(function Notes({ closed, rows }) {
+const sentence = (text) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
+/**
+ * The notes above the sections: who reads comments once the task ended, or that nobody does, a
+ * refused send, drafts whose row is gone, drafts kept from an earlier visit.
+ */
+export const Notes = memo(function Notes({ closed, abbot, task, rows }) {
   const { drafts, restored, mode, hold, sending, refused } = useStore(commenting);
   const gone = drafts.map((draft, at) => ({ draft, number: at + 1 })).filter(({ draft }) => !rows.has(draft.row));
+  const later = abbot ? abbotLater(abbot, clock) : null;
   return (
     <>
-      {closed ? <div className="rnote"><Icon name="lock" size="s15" /><p><b>Comments are closed.</b>{` This report's task is ${closed}, so no agent reads new comments or replies. The report stays readable.`}</p></div> : null}
+      {closed ? (
+        <div className="rnote"><Icon name="lock" size="s15" /><p><b>Comments are closed.</b>{closed.why
+          ? ` ${sentence(closed.why)} The report stays readable.`
+          : ` This report's task is ${closed.task}, so no agent reads new comments or replies. The report stays readable.`}
+          {closed.why ? <span className="racts"><a className="btn secondary" href={task}>Open its task</a></span> : null}</p></div>
+      ) : null}
+      {abbot && !mode ? (
+        <div className="rnote"><Icon name="message-text" size="s15" /><p>{`This report's task is ${abbot.task}. Comments and replies go to `}<b>{abbot.name}</b>, the abbot that wrote it.{later ? <small>{later}</small> : null}</p></div>
+      ) : null}
+      {abbot && mode && later ? <div className="rnote"><Icon name="clock" size="s15" /><p>{later}</p></div> : null}
       {refused ? <div className="rnote warn" role="alert"><Icon name="triangle-alert" size="s15" /><p>{refused.words}</p></div> : null}
       {gone.length ? (
         <div className="rnote warn"><Icon name="triangle-alert" size="s15" /><div><p><b>This report was written again.</b>{gone.length === 1

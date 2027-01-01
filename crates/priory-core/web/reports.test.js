@@ -145,3 +145,18 @@ test("a row without an id shows its threads by its section and place", () => {
   const reading = rows(dossier(report, { now })).filter((row) => row.section === "reading");
   assert.deepEqual(reading.map((row) => row.threads.map((each) => each.id)), [[], [4]], "a gone thread shows on no row");
 });
+
+test("a finished report's comments go to its abbot, and with nobody to read them they are closed", async () => {
+  const { readerOf, abbotLater } = await import("./reports.js");
+  const writer = { abbot: { id: "lark", name: "Lark" } };
+  const lark = { kind: "abbot", task: "done", abbot: { id: "lark", name: "Lark", state: "capped", until: "2026-11-21T08:00:00Z" } };
+  assert.deepEqual(readerOf({ writer, reader: lark }, "done"), { closed: null, abbot: { name: "Lark", task: "done", state: "capped", until: "2026-11-21T08:00:00Z" }, to: "Lark" });
+  assert.deepEqual(readerOf({ writer, reader: { kind: "nobody", task: "failed", why: "task 7 is failed, and no abbot wrote its report" } }, "running").closed,
+    { task: "failed", why: "task 7 is failed, and no abbot wrote its report" });
+  assert.deepEqual(readerOf({ writer, reader: { kind: "task" } }, "done"), { closed: null, abbot: null, to: "Lark" });
+  // A server before `reader`: this machine's ended task closes, another runner's stays open.
+  assert.deepEqual(readerOf({ writer }, "dropped").closed, { task: "dropped", why: null });
+  assert.equal(readerOf({ writer, runner: "b" }, undefined).closed, null);
+  assert.equal(abbotLater(readerOf({ writer, reader: lark }).abbot, () => "08:00"), "Lark is at its day cap: it reads them after 08:00.");
+  assert.equal(abbotLater({ name: "Lark", state: "asleep", until: null }, () => ""), null);
+});
