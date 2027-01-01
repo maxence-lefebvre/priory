@@ -1,0 +1,518 @@
+//! Whether a nested repository is a downloaded copy, such as a package manager's clone of a
+//! dependency, whose every commit a remote holds.
+
+use crate::runtime::{git, soon, soon_raw};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The entries a clone's `.git` holds when no operation is under way and nothing refers elsewhere.
+const LAYOUT: [&str; 15] = [
+    "HEAD",
+    "ORIG_HEAD",
+    "FETCH_HEAD",
+    "COMMIT_EDITMSG",
+    "config",
+    "description",
+    "branches",
+    "hooks",
+    "info",
+    "logs",
+    "objects",
+    "refs",
+    "packed-refs",
+    "index",
+    "shallow",
+];
+
+/// The `core` keys a clone's configuration may hold, none of which names a program.
+const CORE: [&str; 9] = [
+    "repositoryformatversion",
+    "bare",
+    "filemode",
+    "logallrefupdates",
+    "ignorecase",
+    "precomposeunicode",
+    "symlinks",
+    "sparsecheckout",
+    "sparsecheckoutcone",
+];
+
+/// The most bytes of refs and reflogs copied to the scratch git folder.
+const COPIED: u64 = 64 << 20;
+
+/// Why the repository of the work tree `folder` may hold the only copy of a commit or a file, or
+/// `Ok` when it has nothing to lose: nothing changed, untracked or under way, and every commit its
+/// refs, `HEAD` and reflogs name is on a remote that is not a local path. Its configuration is read
+/// as data, and git runs on a scratch git folder of Priory's own, so no program it names runs.
+pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
+    let gitdir = folder.join(".git");
+    let unread =
+        |path: &Path, error: std::io::Error| format!("cannot read {}: {error}", path.display());
+    let meta = fs::symlink_metadata(&gitdir).map_err(|error| unread(&gitdir, error))?;
+    if !meta.is_dir() {
+        return Err("its .git is not a folder".to_owned());
+    }
+    for entry in fs::read_dir(&gitdir).map_err(|error| unread(&gitdir, error))? {
+        let name = entry.map_err(|error| unread(&gitdir, error))?.file_name();
+        if !LAYOUT.iter().any(|known| name == *known) {
+            return Err(format!("its .git holds {}", name.to_string_lossy()));
+        }
+    }
+    let hooks = fs::read_dir(gitdir.join("hooks")).into_iter().flatten();
+    if hooks
+        .flatten()
+        .any(|hook| !hook.file_name().to_string_lossy().ends_with(".sample"))
+    {
+        return Err("it has a hook".to_owned());
+    }
+    let present = |path: &str| fs::symlink_metadata(gitdir.join(path)).is_ok();
+    if present("objects/info/alternates") {
+        return Err("it borrows objects from another repository".to_owned());
+    }
+    if present("refs/stash") || present("logs/refs/stash") {
+        return Err("it has a stash".to_owned());
+    }
+    let scratch = Scratch::new(&gitdir)?;
+    let mut listed = scratch.git(folder);
+    listed.args(["config", "--no-includes", "-z", "--list", "--file"]);
+    let remotes = remotes(listed.arg(gitdir.join("config")))?;
+    if remotes.is_empty() {
+        return Err("it has no remote".to_owned());
+    }
+    let status = soon_raw(scratch.git(folder).args([
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+    ]))?;
+    if !status.is_empty() {
+        return Err("it has uncommitted changes or untracked files".to_owned());
+    }
+    let mut unpushed = scratch.git(folder);
+    unpushed.args(["rev-list", "--all", "--reflog"]);
+    if present("ORIG_HEAD") {
+        unpushed.arg("ORIG_HEAD");
+    }
+    unpushed.arg("--not");
+    for (name, _) in &remotes {
+        unpushed.arg(format!("--glob=refs/remotes/{name}/*"));
+    }
+    unpushed.args(fetched(&gitdir, &remotes));
+    if !soon(unpushed.arg("--"))?.trim().is_empty() {
+        return Err("a commit of it is on no remote".to_owned());
+    }
+    Ok(())
+}
+
+/// The remotes a clone's configuration `listed` names, each with its URL, when every key is one a
+/// clone holds: any other, such as a filter, a hook path or an include, fails. A remote at a local
+/// path is left out, since that path can be in the folder that goes.
+fn remotes(listed: &mut Command) -> Result<Vec<(String, String)>, String> {
+    let listed = soon_raw(listed)?;
+    let mut remotes = Vec::new();
+    for entry in listed
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+    {
+        let entry = String::from_utf8_lossy(entry);
+        let (key, value) = entry.split_once('\n').unwrap_or((&entry, ""));
+        let (section, rest) = key.split_once('.').unwrap_or((key, ""));
+        let (subsection, name) = rest.rsplit_once('.').unwrap_or(("", rest));
+        let allowed = match (section, name) {
+            ("core", "repositoryformatversion") => value == "0",
+            ("core", "bare") => value == "false",
+            ("core", name) => subsection.is_empty() && CORE.contains(&name),
+            ("remote", "url") => {
+                if remote_name(subsection) && network(value) {
+                    remotes.push((subsection.to_owned(), value.to_owned()));
+                }
+                true
+            }
+            ("remote", "fetch" | "tagopt") | ("branch", "remote" | "merge" | "rebase") => {
+                !subsection.is_empty()
+            }
+            _ => false,
+        };
+        if !allowed {
+            return Err(format!("its configuration sets {key}"));
+        }
+    }
+    Ok(remotes)
+}
+
+fn remote_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+/// Whether git reaches `url` over the network, as a URL or an scp-like `host:path`, not a path.
+fn network(url: &str) -> bool {
+    if let Some((scheme, _)) = url.split_once("://") {
+        return ["https", "http", "ssh", "git", "git+ssh", "ssh+git"].contains(&scheme);
+    }
+    let Some((host, _)) = url.split_once(':') else {
+        return false;
+    };
+    !host.is_empty() && !host.contains('/')
+}
+
+/// `url` as git writes it in `FETCH_HEAD`: without a user or password, a trailing `/` or `.git`.
+fn as_fetched(url: &str) -> String {
+    let mut url = url.to_owned();
+    if let Some(start) = url.find("://").map(|at| at + 3) {
+        let host_end = url[start..].find('/').map_or(url.len(), |at| start + at);
+        if let Some(at) = url[start..host_end].rfind('@') {
+            url.replace_range(start..=start + at, "");
+        }
+    }
+    let url = url.trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url).to_owned()
+}
+
+/// The commits `FETCH_HEAD` says the last fetch took from the URL of one of `remotes`. A package
+/// manager that fetches one commit by its id, as mix does, leaves no remote-tracking ref.
+fn fetched(gitdir: &Path, remotes: &[(String, String)]) -> Vec<String> {
+    let urls: Vec<String> = remotes.iter().map(|(_, url)| as_fetched(url)).collect();
+    let text = fs::read_to_string(gitdir.join("FETCH_HEAD")).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let (id, _, what) = (fields.next()?, fields.next()?, fields.next()?);
+            let (_, from) = what.rsplit_once(" of ")?;
+            let id_like = matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit());
+            (id_like && urls.iter().any(|url| url == from)).then(|| id.to_owned())
+        })
+        .collect()
+}
+
+/// A git folder of Priory's own, with copies of a clone's refs and reflogs, whose objects and
+/// index git reads in place. Its configuration is empty, so git runs no filter, hook or monitor
+/// that the clone's configuration names.
+struct Scratch {
+    path: PathBuf,
+    of: PathBuf,
+}
+
+impl Scratch {
+    fn new(gitdir: &Path) -> Result<Scratch, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let name = format!(
+            "priory-copy-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = std::env::temp_dir().join(name);
+        let shown = path.display().to_string();
+        let made = |error: std::io::Error| format!("cannot make {shown}: {error}");
+        fs::create_dir(&path).map_err(made)?;
+        let scratch = Scratch {
+            path,
+            of: gitdir.to_path_buf(),
+        };
+        let config = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n";
+        fs::write(scratch.path.join("config"), config).map_err(made)?;
+        let mut budget = COPIED;
+        for name in [
+            "HEAD",
+            "ORIG_HEAD",
+            "packed-refs",
+            "shallow",
+            "refs",
+            "logs",
+            "info/exclude",
+            "info/sparse-checkout",
+        ] {
+            copy(&gitdir.join(name), &scratch.path.join(name), &mut budget)?;
+        }
+        Ok(scratch)
+    }
+
+    /// Git on the work tree `folder`, with this folder as its git folder, and no system or global
+    /// configuration, whose filters a clone's attributes could name.
+    fn git(&self, folder: &Path) -> Command {
+        let mut command = git(&self.path);
+        for name in ["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG"] {
+            command.env_remove(name);
+        }
+        command
+            .env("GIT_DIR", &self.path)
+            .env("GIT_WORK_TREE", folder)
+            .env("GIT_OBJECT_DIRECTORY", self.of.join("objects"))
+            .env("GIT_INDEX_FILE", self.of.join("index"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_PAGER", "cat")
+            .env("LC_ALL", "C");
+        command
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Copies the file or folder `from`, if it exists, to `to`, within `budget` bytes. A symbolic link
+/// or any other kind of file fails, since it can lead out of the clone.
+fn copy(from: &Path, to: &Path, budget: &mut u64) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("cannot copy {}: {error}", from.display());
+    let meta = match fs::symlink_metadata(from) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        meta => meta.map_err(failed)?,
+    };
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent).map_err(failed)?;
+    }
+    if meta.is_dir() {
+        fs::create_dir(to).map_err(failed)?;
+        for entry in fs::read_dir(from).map_err(failed)? {
+            let name = entry.map_err(failed)?.file_name();
+            copy(&from.join(&name), &to.join(&name), budget)?;
+        }
+        return Ok(());
+    }
+    if !meta.is_file() {
+        return Err(format!("{} is not a file", from.display()));
+    }
+    *budget = budget
+        .checked_sub(meta.len())
+        .ok_or_else(|| format!("its refs and reflogs take over {COPIED} bytes"))?;
+    fs::copy(from, to).map(drop).map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::run;
+    use crate::worktrees::tests::{Home, detached, in_trash, sh};
+    use crate::worktrees::{Found, build_output, dispose, held, retire};
+    use std::collections::HashSet;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn source(home: &Home, name: &str) -> PathBuf {
+        let source = home.0.join("sources").join(name);
+        fs::create_dir_all(&source).unwrap();
+        sh(&source, &["init", "-q"]);
+        fs::write(source.join("lib.ex"), "a\n").unwrap();
+        sh(&source, &["add", "."]);
+        sh(&source, &["commit", "-q", "-m", "a"]);
+        source
+    }
+
+    fn url(name: &str) -> String {
+        format!("https://example.invalid/{name}.git")
+    }
+
+    /// A clone in the ignored `target/<name>`, whose origin is a URL no test reaches.
+    fn clone(home: &Home, found: &Found, name: &str) -> PathBuf {
+        let source = source(home, name);
+        let dep = found.path.join("target").join(name);
+        let (from, to) = (source.to_str().unwrap(), dep.to_str().unwrap());
+        sh(&home.0, &["clone", "-q", from, to]);
+        sh(&dep, &["remote", "set-url", "origin", &url(name)]);
+        dep
+    }
+
+    /// As mix leaves a dependency: one commit fetched by its id and checked out detached, with no
+    /// branch and no remote-tracking ref.
+    fn fetched_by_id(home: &Home, found: &Found, name: &str, from: &str) -> PathBuf {
+        let source = source(home, name);
+        let dep = found.path.join("target").join(name);
+        fs::create_dir_all(&dep).unwrap();
+        sh(&dep, &["init", "-q"]);
+        sh(&dep, &["remote", "add", "origin", &url(name)]);
+        sh(&dep, &["fetch", "-q", source.to_str().unwrap(), "HEAD"]);
+        sh(&dep, &["checkout", "-q", "--detach", "FETCH_HEAD"]);
+        let id = run(git(&dep).args(["rev-parse", "HEAD"])).unwrap();
+        let id = id.trim();
+        let line = format!("{id}\t\t'{id}' of {from}\n");
+        fs::write(dep.join(".git/FETCH_HEAD"), line).unwrap();
+        dep
+    }
+
+    fn holds(dep: &Path) -> String {
+        format!("{} holds a git repository", dep.display())
+    }
+
+    #[test]
+    fn a_worktree_whose_nested_repositories_are_downloaded_copies_goes() {
+        let (home, found) = Home::new("copies");
+        let dep = clone(&home, &found, "plain");
+        let mix = fetched_by_id(&home, &found, "mix", "https://example.invalid/mix");
+        assert_eq!(downloaded(&dep), Ok(()));
+        assert_eq!(downloaded(&mix), Ok(()));
+
+        retire(&home.0, &found).unwrap();
+
+        assert!(!found.path.exists());
+    }
+
+    #[test]
+    fn a_clone_that_can_hold_the_only_copy_of_something_keeps_its_worktree() {
+        let on_no_remote = "a commit of it is on no remote";
+        let unclean = "it has uncommitted changes or untracked files";
+        let cases: [(&str, &str, fn(&Path)); 7] = [
+            ("commit", on_no_remote, |dep| {
+                sh(dep, &["commit", "-q", "--allow-empty", "-m", "b"]);
+            }),
+            ("reflog", on_no_remote, |dep| {
+                sh(dep, &["commit", "-q", "--allow-empty", "-m", "b"]);
+                sh(dep, &["reset", "-q", "--hard", "HEAD~1"]);
+            }),
+            ("stash", "it has a stash", |dep| {
+                fs::write(dep.join("lib.ex"), "b\n").unwrap();
+                sh(dep, &["stash", "-q"]);
+            }),
+            ("untracked", unclean, |dep| {
+                fs::write(dep.join("new.ex"), "b\n").unwrap();
+            }),
+            ("changed", unclean, |dep| {
+                fs::write(dep.join("lib.ex"), "b\n").unwrap();
+            }),
+            ("merge", "its .git holds MERGE_HEAD", |dep| {
+                fs::copy(dep.join(".git/HEAD"), dep.join(".git/MERGE_HEAD")).unwrap();
+            }),
+            ("inside", "it has no remote", |dep| {
+                let inside = dep.parent().unwrap().join("server.git");
+                sh(
+                    dep,
+                    &["remote", "set-url", "origin", inside.to_str().unwrap()],
+                );
+            }),
+        ];
+        for (name, reason, change) in cases {
+            let (home, found) = Home::new(&format!("kept-{name}"));
+            let dep = clone(&home, &found, name);
+            change(&dep);
+
+            assert_eq!(downloaded(&dep), Err(reason.to_owned()), "{name}");
+            assert_eq!(retire(&home.0, &found), Err(holds(&dep)), "{name}");
+        }
+
+        let (home, found) = Home::new("kept-elsewhere");
+        let mix = fetched_by_id(&home, &found, "mix", "https://example.invalid/other");
+        assert_eq!(downloaded(&mix), Err(on_no_remote.to_owned()));
+        assert_eq!(retire(&home.0, &found), Err(holds(&mix)));
+    }
+
+    /// A script that leaves the file `ran` in `home` when it runs.
+    fn marker(home: &Home) -> (PathBuf, PathBuf) {
+        let (script, ran) = (home.0.join("program"), home.0.join("ran"));
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\ncat\n", ran.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        (script, ran)
+    }
+
+    #[test]
+    fn a_clone_whose_configuration_names_a_program_keeps_its_worktree_and_never_runs_it() {
+        for (key, listed) in [
+            ("core.fsmonitor", "core.fsmonitor"),
+            ("filter.x.clean", "filter.x.clean"),
+            ("core.hooksPath", "core.hookspath"),
+            ("include.path", "include.path"),
+        ] {
+            let (home, found) = Home::new(&format!("program-{listed}"));
+            let (script, ran) = marker(&home);
+            let dep = clone(&home, &found, "dep");
+            sh(&dep, &["config", key, script.to_str().unwrap()]);
+            fs::write(dep.join(".git/info/attributes"), "* filter=x\n").unwrap();
+            // A new stat makes status read the file again, through a clean filter if it had one.
+            fs::write(dep.join("lib.ex"), "a\n").unwrap();
+
+            let refused = downloaded(&dep);
+
+            assert_eq!(refused, Err(format!("its configuration sets {listed}")));
+            assert_eq!(retire(&home.0, &found), Err(holds(&dep)));
+            assert!(!ran.exists(), "{key} ran");
+        }
+
+        let (home, found) = Home::new("program-hook");
+        let (script, ran) = marker(&home);
+        let dep = clone(&home, &found, "dep");
+        fs::copy(&script, dep.join(".git/hooks/post-checkout")).unwrap();
+        assert_eq!(downloaded(&dep), Err("it has a hook".to_owned()));
+        assert!(!ran.exists());
+    }
+
+    #[test]
+    fn the_scratch_git_folder_runs_no_program_the_clone_names() {
+        let (home, found) = Home::new("scratch");
+        let (script, ran) = marker(&home);
+        let dep = clone(&home, &found, "dep");
+        let script = script.to_str().unwrap();
+        sh(&dep, &["config", "filter.x.clean", script]);
+        sh(&dep, &["config", "filter.x.required", "true"]);
+        sh(&dep, &["config", "core.fsmonitor", script]);
+        fs::write(dep.join(".git/info/attributes"), "* filter=x\n").unwrap();
+        fs::write(dep.join("lib.ex"), "b\n").unwrap();
+        let status = ["--no-optional-locks", "status", "--porcelain"];
+
+        let scratch = Scratch::new(&dep.join(".git")).unwrap();
+        let seen = run(scratch.git(&dep).args(status)).unwrap();
+
+        assert_eq!(seen.trim(), "M lib.ex");
+        assert!(!ran.exists());
+        run(git(&dep).args(status)).unwrap();
+        assert!(ran.exists(), "git in the clone itself runs its filter");
+    }
+
+    #[test]
+    fn a_clone_that_changed_after_the_move_goes_to_the_trash() {
+        let (home, found) = Home::new("copy-late");
+        clone(&home, &found, "dep");
+        let taken = detached(&home.0, &found, None, false).unwrap();
+        let moved = taken.aside.join("target/dep");
+        sh(&moved, &["commit", "-q", "--allow-empty", "-m", "late"]);
+
+        let refused = dispose(&home.0, &taken).unwrap_err();
+
+        assert!(refused.contains(&holds(&moved)), "{refused}");
+        assert!(in_trash(&home.0, "target/dep/.git"));
+    }
+
+    #[test]
+    fn the_build_reclaim_takes_an_ignored_folder_that_holds_only_downloaded_copies() {
+        let (home, found) = Home::new("copy-build");
+        let dep = clone(&home, &found, "dep");
+        let build = ["target".to_owned()];
+        let reclaimed = || build_output(&home.0, &found, &build, &HashSet::new()).unwrap();
+        let taken: Vec<_> = reclaimed().into_iter().map(|(path, _)| path).collect();
+        assert_eq!(taken, [found.path.join("target")]);
+
+        sh(&dep, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        assert!(reclaimed().is_empty());
+    }
+
+    #[test]
+    #[ignore = "a measurement: run it with --ignored"]
+    fn held_checks_a_worktree_with_100_downloaded_copies() {
+        let (home, found) = Home::new("copies-100");
+        let source = source(&home, "dep");
+        for index in 0..100 {
+            let dep = found.path.join(format!("target/dep-{index}"));
+            let (from, to) = (source.to_str().unwrap(), dep.to_str().unwrap());
+            sh(&home.0, &["clone", "-q", from, to]);
+            sh(&dep, &["remote", "set-url", "origin", &url("dep")]);
+        }
+
+        let start = std::time::Instant::now();
+        let held = held(&found);
+        let took = start.elapsed();
+
+        assert_eq!(held, Ok(None));
+        eprintln!("held took {took:?} for 100 downloaded copies");
+    }
+}

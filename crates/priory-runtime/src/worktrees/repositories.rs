@@ -1,6 +1,6 @@
 //! The walk that finds a repository a worktree would lose, and its cache.
 
-use super::{Found, Mounts, occupied, scratch, unmounted};
+use super::{Found, Mounts, downloaded, occupied, scratch, unmounted};
 #[cfg(not(target_os = "linux"))]
 use crate::room::{TOOL, tool};
 #[cfg(not(target_os = "linux"))]
@@ -39,8 +39,9 @@ pub(super) fn no_repository(
     path: &Path,
     root: Option<&Path>,
     deadline: Option<Instant>,
+    copies: bool,
 ) -> Result<(), String> {
-    match repository_in(path, root, deadline)? {
+    match repository_in(path, root, deadline, copies)? {
         Some(folder) => Err(holds_repository(&folder)),
         None => Ok(()),
     }
@@ -150,22 +151,31 @@ fn entries<'a>(
 }
 
 /// The first folder at or under `path` with a `.git` entry or a bare repository in it, except in a
-/// cargo target's `tmp` (see `scratch`, with the worktree `root`). It looks past a folder it cannot
-/// read, and fails when it finds none.
+/// cargo target's `tmp` (see `scratch`, with the worktree `root`). With `copies`, a downloaded copy
+/// (see `downloaded`) does not count, and the walk goes on in its work tree. It looks past a folder
+/// it cannot read, and fails when it finds none.
 fn repository_in(
     path: &Path,
     root: Option<&Path>,
     deadline: Option<Instant>,
+    copies: bool,
 ) -> Result<Option<PathBuf>, String> {
     let mut failed = None;
     let mut folders = vec![path.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let scratch = scratch(root, &folder);
+        let mut copy = None;
         for (entry, is_folder) in entries(&folder, &mut failed) {
             if deadline.is_some_and(|deadline| crate::clock::stopwatch() >= deadline) {
                 return Err(slow_walk(path));
             }
-            if entry.file_name() == ".git" || entry.file_name() == "HEAD" && bare(&folder) {
+            if entry.file_name() == ".git" {
+                if !*copy.get_or_insert_with(|| copies && downloaded(&folder).is_ok()) {
+                    return Ok(Some(folder.clone()));
+                }
+                continue;
+            }
+            if entry.file_name() == "HEAD" && bare(&folder) {
                 return Ok(Some(folder.clone()));
             }
             if is_folder && Some(entry.path()) != scratch {
@@ -249,7 +259,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
         let held = fs::symlink_metadata(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))
             .and_then(|meta| match meta.is_dir() {
-                true => repository_in(&path, Some(worktree), None),
+                true => repository_in(&path, Some(worktree), None, true),
                 false => Ok(None),
             });
         match held {
@@ -270,6 +280,7 @@ fn unsaved_repository(worktree: &Path, files: &Files) -> Result<Option<PathBuf>,
 }
 
 /// As `unsaved_repository`, in every folder, so it also finds what appeared after `files` was read.
+/// A downloaded copy counts when no ignored file holds it.
 pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<PathBuf>, String> {
     let ignored: HashSet<&Path> = files.ignored.iter().map(PathBuf::as_path).collect();
     let tracked: HashSet<&Path> = files
@@ -293,10 +304,18 @@ pub(super) fn repository_left(root: &Path, files: &Files) -> Result<Option<PathB
             .any(|part| ignored.contains(part))
             .then(|| scratch(Some(root), &folder))
             .flatten();
+        let copy =
+            || at.ancestors().any(|part| ignored.contains(part)) && downloaded(&folder).is_ok();
         for entry in fs::read_dir(&folder).map_err(unread)? {
             let entry = entry.map_err(unread)?;
             let name = entry.file_name();
-            if name == ".git" || name == "HEAD" && bare(&folder) && !on_branch() {
+            if name == ".git" {
+                if !copy() {
+                    return Ok(Some(folder));
+                }
+                continue;
+            }
+            if name == "HEAD" && bare(&folder) && !on_branch() {
                 return Ok(Some(folder));
             }
             if entry.file_type().map_err(unread)?.is_dir() && Some(entry.path()) != scratch {
@@ -341,14 +360,16 @@ fn mark(worktree: &Path, folder: &Path) -> Result<u64, String> {
     Ok(hasher.finish())
 }
 
-/// The repository the last walk found, while what kept the worktree did not change.
+/// The repository the last walk found, while what kept the worktree did not change. A clone that
+/// became a downloaded copy, such as by a push, calls for the walk again.
 pub(super) fn known(worktree: &Path) -> Option<PathBuf> {
     let known = walks()
         .as_ref()
         .and_then(|walks| walks.get(worktree))
         .map(|walk| (walk.of, walk.folder.clone()));
     let (of, folder) = known?;
-    (repository(&folder) && mark(worktree, &folder) == Ok(of)).then_some(folder)
+    let copy = || fs::symlink_metadata(folder.join(".git")).is_ok() && downloaded(&folder).is_ok();
+    (repository(&folder) && mark(worktree, &folder) == Ok(of) && !copy()).then_some(folder)
 }
 
 /// What `unsaved_repository` says, kept for `known`.
