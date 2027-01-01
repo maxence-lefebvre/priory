@@ -31,7 +31,7 @@ pub struct Runner {
 }
 
 /// One of a runner's other Claude accounts.
-#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Account {
     /// The account's name, such as `second`, the same on every runner that has the account.
@@ -102,14 +102,20 @@ pub fn main_folder() -> String {
 /// `[[accounts]]` table, so every comment stays. It refuses a file that gives `accounts` another way.
 pub fn with_account(text: &str, account: &Account) -> Result<String, String> {
     #[derive(serde::Serialize)]
+    struct Entry<'a> {
+        name: &'a str,
+        dir: &'a str,
+    }
+    #[derive(serde::Serialize)]
     struct Added<'a> {
-        accounts: [&'a Account; 1],
+        accounts: [Entry<'a>; 1],
     }
     let before = toml::from_str::<toml::Table>(text).map_err(|error| error.to_string())?;
-    let table = toml::to_string(&Added {
-        accounts: [account],
-    })
-    .map_err(|error| error.to_string())?;
+    let entry = Entry {
+        name: &account.name,
+        dir: &account.dir,
+    };
+    let table = toml::to_string(&Added { accounts: [entry] }).map_err(|error| error.to_string())?;
     let separator = match text.is_empty() || text.ends_with("\n\n") {
         true => "",
         false if text.ends_with('\n') => "\n",

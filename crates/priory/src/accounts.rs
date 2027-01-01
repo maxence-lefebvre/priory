@@ -179,7 +179,7 @@ fn added(factory: &factory::Factory, name: &str, folder: &str) -> Result<String,
             "this machine has no runner file: create runners/{host}.toml with its platform first"
         )
     })?;
-    let file = &runner.file;
+    let file = &factory.dir.join(&runner.file);
     if file.extension().and_then(|ext| ext.to_str()) != Some("toml") {
         return Err(format!(
             "{}: add the entry by hand, since priory accounts add writes TOML only",
