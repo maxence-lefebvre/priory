@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MOST, REMOTE_BYTES, commentOf, draftsOf, keepDraft, partsOf, placeDrafts, placeOf, stoppedWords, storedOf, unsureOf } from "./reportdrafts.js";
 
-const withId = { id: '["sentry","eng-2413"]', target: "eng-2413", section: "sentry", index: 1, quote: "ENG-2413 Private fonts show" };
-const bare = { id: '["reading",0]', target: null, section: "reading", index: 0, quote: "OpenTelemetry GenAI" };
+const rowPart = (section, index, target, quote) => ({ id: JSON.stringify([section, target ?? index]), kind: "row", target, section, index, quote, anchor: { kind: "row", section, index } });
+const withId = rowPart("sentry", 1, "eng-2413", "ENG-2413 Private fonts show");
+const bare = rowPart("reading", 0, null, "OpenTelemetry GenAI");
 const rows = new Map([withId, bare].map((row) => [row.id, row]));
 
 test("a draft is kept per row, added last, edited in place, and dropped once blank", () => {
@@ -50,8 +51,8 @@ test("a stopped send says how many went and that the rest are kept", () => {
 });
 
 test("a draft on a row without an id follows its quote when a rewrite moves the row, and is gone when no one row reads as it", () => {
-  const added = { id: '["reading",0]', target: null, section: "reading", index: 0, quote: "A new link" };
-  const shifted = { ...bare, id: '["reading",1]', index: 1 };
+  const added = rowPart("reading", 0, null, "A new link");
+  const shifted = { ...rowPart("reading", 1, null, bare.quote) };
   const after = new Map([withId, added, shifted].map((row) => [row.id, row]));
   const drafts = [{ row: withId.id, quote: withId.quote, text: "Why?" }, { row: bare.id, quote: bare.quote, text: "Read it" }];
   const placed = placeDrafts(drafts, after);
@@ -59,7 +60,7 @@ test("a draft on a row without an id follows its quote when a rewrite moves the 
   assert.deepEqual(commentOf(placed[1], after), { anchor: { kind: "row", section: "reading", index: 1 }, text: "Read it" });
   assert.equal(placeDrafts(placed, after), placed, "drafts already on their rows stay the same list");
   // Two rows read as the quote: the draft cannot tell which, so it is gone.
-  const twice = new Map([added, shifted, { ...shifted, id: '["reading",2]', index: 2 }].map((row) => [row.id, row]));
+  const twice = new Map([added, shifted, rowPart("reading", 2, null, bare.quote)].map((row) => [row.id, row]));
   const gone = placeOf(drafts[1], twice);
   assert.equal(twice.has(gone), false);
   assert.equal(commentOf({ ...drafts[1], row: gone }, twice).anchor.kind, "headline");
@@ -74,4 +75,27 @@ test("an unconfirmed send keeps its body as it went, call id included, or is not
   assert.deepEqual(unsureOf({ body, drafts: [{ row: withId.id, quote: withId.quote, text: "Why?" }] }), { body, drafts: [{ row: withId.id, quote: withId.quote, text: "Why?" }] });
   assert.equal(unsureOf({ body: { ...body, call: undefined } }), null);
   assert.equal(unsureOf(null), null);
+});
+
+const blockPart = (kind, section, key, quote) => ({ id: JSON.stringify([kind, section, key]), kind, target: null, section, index: typeof key === "number" ? key : null, quote,
+  anchor: { kind, section, ...(typeof key === "number" ? { index: key } : { label: key }) } });
+
+test("a draft on a number or a chart point follows its label, and one on a paragraph or a table row its quote", () => {
+  const stat = blockPart("stat", "numbers", "Orders", "Orders: 41 (was 35)");
+  const paragraph = blockPart("prose", "notes", 0, "Thursday was the last day.");
+  const cells = blockPart("table", "stock", 0, "Mug · 4");
+  const drafts = [stat, paragraph, cells].map((part) => ({ row: part.id, quote: part.quote, text: "Why?" }));
+  // The agent wrote again: the number reads 44, a paragraph came first, and the table lost its row.
+  const after = new Map([
+    { ...stat, quote: "Orders: 44 (was 35)" }, blockPart("prose", "notes", 0, "A new first paragraph."), blockPart("prose", "notes", 1, paragraph.quote), blockPart("table", "stock", 0, "Bowl · 18"),
+  ].map((part) => [part.id, part]));
+  const placed = placeDrafts(drafts, after);
+  assert.deepEqual(placed.map((draft) => draft.row), [stat.id, '["prose","notes",1]', '["table","stock",null,0]']);
+  assert.deepEqual(placed.map((draft) => commentOf(draft, after)), [
+    { anchor: { kind: "stat", section: "numbers", label: "Orders" }, text: "Why?" },
+    { anchor: { kind: "prose", section: "notes", index: 1 }, text: "Why?" },
+    { anchor: { kind: "headline" }, text: "On “Mug · 4”, which this report no longer shows:\nWhy?" },
+  ]);
+  // A number whose label is gone keeps its id, and comes back with its label.
+  assert.equal(placeOf(drafts[0], new Map()), stat.id);
 });

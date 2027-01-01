@@ -52,7 +52,7 @@ test("a report draws its bar, its head, its section chips and its rows", (t) => 
   const html = draw(t);
   assert.match(html, /<div class="rread"><div class="panel report" role="region" aria-label="Report"><div class="rbar"><span class="rdate">Nov 20<\/span><span class="sp">/);
   assert.match(html, /<span class="sp"><\/span><button type="button" class="btn secondary">Next pick<\/button><button type="button" class="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="\/" aria-pressed="false">/);
-  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="greet">Bonjour, Sam<\/p><p class="meta"><a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
+  assert.match(html, /<div class="scroll" data-sections=""><header class="rhead"><p class="rgreet">Bonjour, Sam<\/p><div class="rp rhl"><h1 class="greet">Two fixes ship today, one pick waits<\/h1><\/div><p class="meta"><a class="mono" href="\/tasks\/1" title="task 1">[^<]+<\/a>\. Since /);
   assert.equal(html.match(/>Nov 20</g).length, 1, "the bar says the report's date, and the head does not say it again");
   assert.match(html, /<p class="prog"><progress max="4" value="2" aria-label="Picks agreed"><\/progress><span class="num">2 of 4 agreed<\/span><\/p><\/header>/);
   assert.match(html, /<nav class="jump" aria-label="Sections"><a href="#report-0" aria-current="true">Reading<span class="num">2<\/span><\/a><a href="#report-1" aria-current="false">/);

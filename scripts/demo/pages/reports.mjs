@@ -99,6 +99,32 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     const earlier = await evaluate('document.querySelectorAll("#app .wstrip li").length === 7 && Boolean(document.querySelector("#app .wstrip [data-step=later]"))');
     return reopened && kept && reached && older && earlier ? true : { reopened, kept, reached, older, earlier };
   });
+  await hooked("a page reloaded while its comments post sends them again first, with the same call id", "/reports/21", READY, { hang: "/api/reports/comments" }, async () => {
+    await sleep(1500);
+    await taking("running");
+    await evaluate('document.querySelector("#app .rcmt").click()');
+    await until('document.querySelector("#app .rhl .rpart")', "comment mode");
+    await evaluate('document.querySelector("#app .rhl .rpart").click()');
+    await until('document.activeElement?.id === "report-draft"', "the draft box");
+    await page("Input.insertText", { text: "stored once" });
+    await evaluate('document.querySelector("#app .rbox .btn.primary").click()');
+    await until('document.querySelector("#app .rdock")?.innerText.startsWith("1 draft")', "the saved draft");
+    await evaluate(CLICK("Send 1"));
+    await until("posts.length === 1", "the comments");
+    const first = await evaluate("posts[0][1]");
+    // The page reloads with the post unanswered; the daemon takes the next one.
+    await evaluate(`sessionStorage.setItem("hook", ${JSON.stringify(JSON.stringify({ accept: true }))})`);
+    await page("Page.reload");
+    await until(`${READY} && document.querySelector("#app .rcmt")`, "the reloaded report");
+    await evaluate('document.querySelector("#app .rcmt").click()');
+    await until('[...document.querySelectorAll("#app .rdock button")].some((each) => each.textContent === "Send 1")', "the kept draft");
+    await evaluate('[...document.querySelectorAll("#app .rdock button")].find((each) => each.textContent === "Send 1").click()');
+    await sleep(6000);
+    await until('!localStorage.getItem("priory.report.unsure.21") && !localStorage.getItem("priory.report.drafts.21")', "the send's outcome");
+    const again = await evaluate("posts.map(([path, body]) => [path, body])");
+    await taking("done");
+    return JSON.stringify(again) === JSON.stringify([["/api/reports/comments", first]]) ? true : { first, again };
+  });
   await hooked("comments sent together, a reply, a resolve and a reopen each send their verb", "/reports/21", READY, { reply: refused }, async () => {
     await sleep(1500);
     await taking("running");

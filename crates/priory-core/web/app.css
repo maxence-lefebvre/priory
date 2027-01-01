@@ -1185,6 +1185,66 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
   .report.commenting .rlistbtn, .report.commenting .rgone { display: none; }
 }
 
+/* A report's headline and blocks (DESIGN.md, Reports, Blocks); in comment mode each part is a button under its words. */
+.rgreet { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rhead h1.greet { margin: 0; max-width: 28ch; }
+.rp { position: relative; isolation: isolate; min-width: 0; }
+.commenting .rp:not(tr, .rcol) > :not(.rpart, .rpin) { position: relative; z-index: 1; pointer-events: none; }
+.commenting .rcol > :not(.rpart, .rpin) { z-index: 1; pointer-events: none; }
+.rp.has > .rpart, .rp.has > td > .rpart { background: color-mix(in srgb, var(--you-soft) 60%, transparent); }
+.rblock { display: grid; gap: 10px; margin-top: 8px; }
+.rstats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.rstat { display: grid; align-content: start; gap: 2px; padding: 12px 14px; box-shadow: 1px 0 0 var(--line); }
+.rstat > .rpart, .rcol > .rpart { inset: 2px; }
+.rsl { font: 400 13px/1.3 var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.rsv { font: 640 22px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
+.rsv small { font: 500 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rsc { font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rstat.good .rsc b { color: var(--ok-text); }
+.rstat.bad .rsv, .rstat.bad .rsc b { color: var(--danger-text); }
+.rchart { position: relative; display: flex; align-items: stretch; gap: 14px; height: 170px; padding: 18px 4px 0; border-bottom: 1px solid var(--line); }
+.rchart.dense { gap: 0; }
+.rcol { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: flex-end; }
+.rcol > i { position: absolute; bottom: 0; left: 50%; translate: -50% 0; width: min(24px, 70%); border-radius: 4px 4px 0 0; pointer-events: none; }
+.rbarp { background: var(--tile-muted); }
+.rcol.now .rbarp, .rcol.now .rdotp { background: var(--action); }
+.rcol > .rprev { height: 2px; width: min(32px, 90%); border-radius: 1px; background: var(--text-3); translate: -50% 50%; }
+.dense .rcol > i { width: max(2px, 60%); border-radius: 1px 1px 0 0; }
+.rdotp { width: 8px; height: 8px; border-radius: 50%; translate: -50% 50%; background: var(--tile-muted); }
+.rline { position: absolute; inset: 18px 4px 0; width: calc(100% - 8px); height: calc(100% - 18px); pointer-events: none; }
+.rline polyline { fill: none; stroke: var(--tile-muted); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.rcv { position: absolute; left: 0; right: 0; margin-bottom: 2px; text-align: center; font: 600 12px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
+.rxs { display: flex; gap: 14px; padding: 0 4px; }
+.rxs.dense { gap: 0; }
+.rxs span { flex: 1; min-width: 0; text-align: center; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); white-space: nowrap; overflow: visible; }
+.rcnote { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+/* A dense chart's points show their outline only under the pointer or the focus. */
+.rchart.dense .rpart { outline-color: transparent; }
+.rchart.dense .rpart:hover { outline: 1px solid var(--you-line); }
+.rchart.dense .rpart:focus-visible { outline: 2px solid var(--action-text); }
+.rchart.dense .rpart[aria-expanded="true"] { outline: 2px solid var(--you-line); background: var(--you-soft); }
+.rtable .rpart { outline-offset: -2px; }
+.rtablewrap { overflow-x: auto; }
+.rtable { width: 100%; border-collapse: collapse; font: 400 var(--type-small) var(--font-ui); }
+.rtable th { text-align: left; padding: 6px 10px; font: 500 var(--type-caption) var(--font-ui); color: var(--text-3); border-bottom: 1px solid var(--line); }
+.rtable td { padding: 9px 10px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rtable tr.rp > td { position: static; }
+.rtable .rpart { inset: 0; border-radius: 0; background: transparent; }
+.commenting .rtable tr.rp > td { pointer-events: none; }
+.commenting .rtable .rpart { pointer-events: auto; }
+.rtable tr.has { background: color-mix(in srgb, var(--you-soft) 60%, transparent); }
+.rtable tr:has(> td > .rpart[aria-expanded="true"]) { background: var(--you-soft); }
+.rtable .rpin { top: 4px; right: 4px; }
+.rprose { display: grid; gap: 8px; }
+.rprose .rsay { font-size: var(--type-body); color: var(--text-2); max-width: var(--measure); }
+.rprose + .rprose { margin-top: 4px; }
+.rwas { font: 400 var(--type-caption) var(--font-ui); color: var(--warn-text); }
+.rthread .rquote { margin-bottom: 4px; }
+.rgonethreads .rthreads { margin-top: 6px; }
+.rnear { justify-content: flex-end; }
+.rnear .rhint { flex-basis: 100%; }
+@media (pointer: coarse) { .rnear .btn { min-height: var(--control); } }
+
 /* Reports (DESIGN.md, Reports): the shelf beside the reader, from 600 px. */
 .reports { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(272px, 30vw, 368px) minmax(0, 1fr); }
 .reports > .list { min-width: 0; }

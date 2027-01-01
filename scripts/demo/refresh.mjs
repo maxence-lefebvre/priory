@@ -113,6 +113,11 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
       views.views.default.layout = hook.layout;
       return new Response(JSON.stringify(views));
     }
+    // \`hang\` never answers a POST to its path, as a page closed while it posts.
+    if (options?.method === "POST" && hook.hang === path) {
+      posts.push([path, JSON.parse(options.body)]);
+      return new Promise(() => {});
+    }
     // \`reply\` refuses a POST and \`accept\` takes it, as a daemon would, each after \`postMs\`.
     if (options?.method === "POST" && (hook.reply || hook.accept) && path !== "/api/seen") {
       posts.push([path, JSON.parse(options.body)]);
