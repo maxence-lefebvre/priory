@@ -89,8 +89,9 @@ fn due(trigger: &Trigger, scheduled: &serde_json::Value) -> Option<String> {
     Some(scheduled.to_zoned(zone).datetime().to_string())
 }
 
-/// The latest time at or before `now` that the trigger fires.
-fn latest(trigger: &Trigger, now: Timestamp) -> Option<Timestamp> {
+/// The latest time at or before `now` that the trigger fires, in the last 7 days; none when it
+/// did not fire then.
+pub fn latest(trigger: &Trigger, now: Timestamp) -> Option<Timestamp> {
     days(trigger, now, -7..=0).rev().find_map(|(first, end)| {
         let last = end.min(now);
         if last < first {

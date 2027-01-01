@@ -3,12 +3,12 @@
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const pad = (/** @type {number} */ value) => String(value).padStart(2, "0");
-const dayText = (/** @type {Date} */ at) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+export const dayText = (/** @type {Date} */ at) => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
 const dateOf = (/** @type {string} */ day) => {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date);
 };
-const shift = (/** @type {string} */ day, /** @type {number} */ days) => {
+export const shift = (/** @type {string} */ day, /** @type {number} */ days) => {
   const at = dateOf(day);
   at.setDate(at.getDate() + days);
   return dayText(at);
@@ -17,7 +17,7 @@ const daysBetween = (/** @type {string} */ from, /** @type {string} */ to) => Ma
 const real = (/** @type {string | null | undefined} */ day) => (day && DAY.test(day) && dayText(dateOf(day)) === day ? day : null);
 
 /** The day a report is for: its `date` when it is one, else the day it was written. */
-const dayOf = (report) => real(report.date) ?? dayText(new Date(report.put));
+export const dayOf = (report) => real(report.date) ?? dayText(new Date(report.put));
 
 // One formatter each, made at its first use: a new one per row costs most of a 300-report shelf.
 const formats = new Map();
@@ -26,13 +26,13 @@ const DAY_WORDS = ["en-GB", { weekday: "short", day: "numeric", month: "short" }
 const DAY_YEAR_WORDS = ["en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }];
 const WEEKDAY = ["en-GB", { weekday: "short" }];
 const MONTH = ["en-GB", { month: "short" }];
-const formatted = (kind, at) => {
+export const formatted = (kind, at) => {
   if (!formats.has(kind)) formats.set(kind, new Intl.DateTimeFormat(...kind));
   return formats.get(kind).format(at);
 };
-const clock = (/** @type {string} */ iso) => formatted(TIME, new Date(iso));
+export const clock = (/** @type {string} */ iso) => formatted(TIME, new Date(iso));
 /** "Tue 29 Dec", with its year when that is not this year's. */
-const dayWords = (/** @type {string} */ day, /** @type {string} */ today) => formatted(day.slice(0, 4) === today.slice(0, 4) ? DAY_WORDS : DAY_YEAR_WORDS, dateOf(day)).replace(",", "");
+export const dayWords = (/** @type {string} */ day, /** @type {string} */ today) => formatted(day.slice(0, 4) === today.slice(0, 4) ? DAY_WORDS : DAY_YEAR_WORDS, dateOf(day)).replace(",", "");
 
 /** When a report is for and was written, "Tue 29 Dec, 07:02", as its shelf row and day say it. */
 export function writtenWords(report, now) {
@@ -77,7 +77,7 @@ const writerWords = (writer) => {
 const plural = (count, one) => `${count} ${count === 1 ? one : `${one}s`}`;
 
 /** A report as a shelf row: the series' name over its headline, or its headline over its line. */
-function rowOf(report) {
+export function rowOf(report) {
   const headline = report.headline || report.greeting || "Report";
   const series = seriesName(report.series);
   const line = series ? headline : report.line && report.line !== headline ? report.line : null;
@@ -168,7 +168,7 @@ export function shelfOf(reports, { now, day = null, week = null, show = null, by
   const days = [...byDay].map(([each, list]) => ({ day: each, title: each === today ? `Today, ${dayWords(each, today)}` : dayWords(each, today), rows: list }));
   const grouped = by === "series" ? seriesOf(rows, shown, today) : { series: null, loose: null };
   return {
-    days, strip, picked, total: rows.length, ranks,
+    days, strip, picked, total: rows.length, ranks, today,
     filter, by: grouped.series ? "series" : "day",
     counts: { all: inDay.length, unread: unread.length, pick: toPick.length },
     ...grouped,

@@ -151,7 +151,7 @@ fn day(due: Option<&str>, key: &str, fallback: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn joined(what: &str, why: Option<&str>) -> String {
+pub(super) fn joined(what: &str, why: Option<&str>) -> String {
     match why.filter(|why| !why.is_empty()) {
         Some(why) => format!("{what}: {why}"),
         None => what.to_owned(),
