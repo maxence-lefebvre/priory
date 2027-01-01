@@ -23,6 +23,16 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await until('!document.querySelector(".conn")', "the session to reconnect");
     return found.reads === "/api/desk /api/reports /api/reports/21 /api/tasks" && found.note && !found.alerts ? true : found;
   });
+  // The demo's report tasks are done, so comments are closed until a check reopens one.
+  const taking = async (state) => {
+    change(`UPDATE tasks SET state = '${state}' WHERE id = 21;`);
+    await until(state === "done" ? 'document.querySelector("#app .rclosed")' : 'document.querySelector("#app .rcmt")', `the report's task ${state}`);
+  };
+  await hooked("a report whose task is done says comments are closed before anyone types", "/reports/21", READY, {}, async () => {
+    await sleep(1500);
+    const found = await evaluate('({ button: document.querySelector("#app .rclosed")?.innerText, note: [...document.querySelectorAll("#app .rnote")].some((note) => note.innerText.startsWith("Comments are closed.")) })');
+    return found.button === "Comments closed" && found.note ? true : found;
+  });
   const refresh = async () => {
     await evaluate("reads.length = 0");
     change();
@@ -39,13 +49,18 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await refresh();
     const search = await evaluate('document.getElementById("report-query") === field && document.activeElement === field && field.value === "cache" && document.querySelectorAll("#app .rrow").length === 1');
     await evaluate('document.querySelector("[aria-label=\\"Search this report\\"]").click()');
-    await evaluate(CLICK("Comment", ".rrow .racts"));
-    await until('document.activeElement?.id === "report-draft"', "the comment field's focus");
+    await taking("running");
+    await evaluate('document.querySelector("#app .rcmt").click()');
+    await until(`${ROW("ENG-250")}.querySelector(".rpart")`, "comment mode");
+    await evaluate(`${ROW("ENG-250")}.querySelector(".rpart").click()`);
+    await until('document.activeElement?.id === "report-draft"', "the draft box's focus");
     await page("Input.insertText", { text: "a draft" });
     await evaluate('globalThis.field = document.getElementById("report-draft"); true');
     await refresh();
     const draft = await evaluate('document.getElementById("report-draft") === field && document.activeElement === field && field.value === "a draft"');
     await evaluate(CLICK("Cancel"));
+    await evaluate(CLICK("Done"));
+    await taking("done");
     return search && draft ? true : { search, draft };
   });
   await hooked("a pick waits out its Undo and Undo sends nothing; a refused pick says why under its row", "/reports/21", READY, { reply: refused }, async () => {
@@ -84,22 +99,29 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     const earlier = await evaluate('document.querySelectorAll("#app .wstrip li").length === 7 && Boolean(document.querySelector("#app .wstrip [data-step=later]"))');
     return reopened && kept && reached && older && earlier ? true : { reopened, kept, reached, older, earlier };
   });
-  await hooked("a comment, a reply, a resolve and a reopen each send their verb", "/reports/21", READY, { reply: refused }, async () => {
+  await hooked("comments sent together, a reply, a resolve and a reopen each send their verb", "/reports/21", READY, { reply: refused }, async () => {
     await sleep(1500);
-    // The row's thread folds behind its disclosure, with the row's Comment button after it.
-    await evaluate(`${ROW("ENG-250")}.querySelector("details.rthreads").open = true`);
-    await evaluate(`[...${ROW("ENG-250")}.querySelectorAll("button")].find((each) => each.textContent === "Comment").click()`);
-    await until('document.activeElement?.id === "report-draft"', "the comment field");
+    await taking("running");
+    await evaluate('document.querySelector("#app .rcmt").click()');
+    await until(`${ROW("ENG-250")}.querySelector(".rpart")`, "comment mode");
+    await evaluate(`${ROW("ENG-250")}.querySelector(".rpart").click()`);
+    await until('document.activeElement?.id === "report-draft"', "the draft box");
     await page("Input.insertText", { text: "hello" });
-    await evaluate(CLICK("Comment", ".rcompose"));
-    await until("posts.length === 1", "the comment");
+    await evaluate('document.querySelector("#app .rbox .btn.primary").click()');
+    await until('document.querySelector("#app .rdock")?.innerText.startsWith("1 draft")', "the saved draft");
+    await evaluate(CLICK("Send 1"));
+    // The send waits out its 5 s Undo, then goes once; the refusal keeps the draft.
+    await until("posts.length === 1", "the comments");
     await sleep(800);
-    const kept = await evaluate('document.getElementById("report-draft")?.value');
-    await evaluate(CLICK("Cancel"));
+    const kept = await evaluate('[...document.querySelectorAll("#app .rdraft .rsay")].map((draft) => draft.innerText).join()');
+    const alert = await evaluate('document.querySelector("#app [role=alert]")?.innerText');
+    await evaluate(CLICK("Done"));
+    await evaluate('[...document.querySelectorAll("dialog .btn")].find((each) => each.textContent.startsWith("Keep as drafts")).click()');
+    await evaluate(`${ROW("ENG-250")}.querySelector("details.rthreads").open = true`);
     await evaluate('document.getElementById("reply-1").click()');
-    await until('document.activeElement?.id === "report-draft"', "the reply field");
+    await until('document.activeElement?.id === "report-reply"', "the reply field");
     await page("Input.insertText", { text: "re" });
-    await evaluate(CLICK("Reply", ".rcompose"));
+    await evaluate('document.querySelector("#app .rcompose [type=submit]").click()');
     await until("posts.length === 2", "the reply");
     await sleep(800);
     await evaluate(CLICK("Cancel"));
@@ -109,8 +131,10 @@ export async function check({ hooked, page, evaluate, until, sleep, change, scre
     await evaluate('document.getElementById("reopen-3").click()');
     await until("posts.length === 4", "the reopen");
     await sleep(800);
-    const found = await evaluate(`({ posts, notes: [...document.querySelectorAll("#app .rrow .warnline")].map((note) => note.innerText) })`);
-    const wanted = [["/api/reports/comment", { row: "eng-250", text: "hello", revision: 2, report: "21" }], ["/api/reports/reply", { comment: 1, text: "re", report: "21" }], ["/api/reports/resolve", { comment: 1, report: "21" }], ["/api/reports/reopen", { comment: 3, report: "21" }]];
-    return JSON.stringify(found.posts) === JSON.stringify(wanted) && kept === "hello" && found.notes.length === 2 ? true : { kept, ...found };
+    const found = await evaluate(`({ posts: posts.map(([path, { call, ...body }]) => [path, body, typeof call]), notes: [...document.querySelectorAll("#app .rrow .warnline")].map((note) => note.innerText) })`);
+    const wanted = [["/api/reports/comments", { report: "21", revision: 2, comments: [{ row: "eng-250", text: "hello" }] }, "string"], ["/api/reports/reply", { comment: 1, text: "re", report: "21" }, "undefined"], ["/api/reports/resolve", { comment: 1, report: "21" }, "undefined"], ["/api/reports/reopen", { comment: 3, report: "21" }, "undefined"]];
+    const stale = alert?.includes("The report changed while you wrote.");
+    await taking("done");
+    return JSON.stringify(found.posts) === JSON.stringify(wanted) && kept === "hello" && stale && found.notes.length >= 1 ? true : { kept, alert, ...found };
   });
 }

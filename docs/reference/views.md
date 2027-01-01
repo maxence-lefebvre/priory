@@ -190,8 +190,11 @@ place of its own, after Abbots. It lists every report on a shelf by day, under a
 opens one in the reader beside it, at `/reports/<task>`. Pick a day in the strip, `?day=YYYY-MM-DD`,
 to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its
 last day. `j` and `k` open the next and previous report, and `/` searches the one open. On a phone
-the shelf and the reader are pages of their own. The reader takes picks and row comments as
-`priory report pick` and `priory report comment` do. The old `/history?report=<task>` and
+the shelf and the reader are pages of their own. The reader takes picks as `priory report pick`
+does. Its Comment button, or `c`, turns on comment mode: tap a row, with or without an id, to
+write a draft, and Send sends every draft together after 5 s with Undo, as
+`priory report comment --batch` does, so the agent wakes once. Drafts stay in the browser until
+they are sent. A report whose task is done, failed or dropped says comments are closed. The old `/history?report=<task>` and
 `/history?kind=report` addresses redirect to Reports. See [docs/daemon/reports.md](../daemon/reports.md).
 
 History's Costs tab opens on the week's total against last week, then a column per day from Monday,

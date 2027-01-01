@@ -2600,7 +2600,7 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   A row keeps the day and week, so the shelf never moves while the person reads.
 - **Reader**: with no report named, it shows the shelf's newest. On a phone the shelf is a page of
   its own and a report pushes over it, with a back link, "Reports", to the same day and week.
-- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, and a `search` button.
+- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, and the Comment button of [comment mode](#comment-mode-on-a-report).
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
@@ -2638,9 +2638,9 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   Resolve are ghost buttons in the card. A resolved thread folds to one `--text-3` caption line, a
   `check` in `--ok-text`, "Resolved: " and its text, with Reopen. A
   row's threads fold behind a disclosure, `message-text` and "2 comments", which opens them with
-  the row's Comment button after them; an open comment field keeps it open. A row with an id and
-  no thread ends with a Comment ghost button, on the newest report only: an older one takes replies. It opens the comment field under the row, with
-  Cancel and Comment. Reply opens the same field, with "Replying in thread 3" above it.
+  an open reply field keeps it open. Reply opens a field under the thread, with "Replying in thread
+  3" above it, "Goes to Lark now, on its own." beside Cancel and Reply: a reply goes at once, in
+  comment mode and out of it. A row takes a new comment only in comment mode.
 
 | State | What shows |
 | ----- | ---------- |
@@ -2648,10 +2648,81 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
 | empty day | "No report is for this day." |
 | no such report | "No report has this address. See every report.", the link going to `/reports` |
 | loading | The page's loading state, then the report |
-| offline | The stale strip. Picks and comment buttons are disabled, and each open pick says "Reconnect to pick." |
+| offline | The stale strip. Picks and Reply are disabled, and each open pick says "Reconnect to pick." |
 | picking | The chosen option solid, `Picking "Take"` with Undo under it for 4 s, then `Sending "Take"…` while it sends. Other rows stay pickable |
 | refused pick | The report redraws, and the row says why in `--warn-text`, naming the option: "Take: Already picked Later." or "Take: The report changed to revision 5. Read it and pick again." |
-| refused comment | The row says why in `--warn-text`, and the field keeps its text |
+| refused reply | The row says why in `--warn-text`, and the field keeps its text |
+
+#### Comment mode on a report
+
+A person comments on a report's rows in one mode, and sends the drafts together, so the agent wakes
+once. It opens on every report, on Reports and on an abbot's page. The headline, numbers, charts,
+paragraphs and tables take no comment yet, and neither do the rows that stand in for them.
+
+- **Comment button**: the toolbar's last control, a secondary button with `message-text`,
+  "Comment", the draft count in a `--you` pill, and `C`. While the mode is on it is solid `--emph`
+  and reads "Commenting". `c` turns the mode on and off. A report whose task is done, failed or
+  dropped shows `lock` and "Comments closed" in `--text-3` instead, and a note above the sections:
+  "Comments are closed. This report's task is done, so no agent reads new comments or replies. The
+  report stays readable." Reply goes too; Resolve and Reopen stay.
+- **Band**: under the toolbar while the mode is on, on `--you-soft` with a `--you-line` rule:
+  "Comment mode. Tap a row to write a draft. Your drafts go to Lark together, and wake it once.",
+  Lark being the report's abbot or "the agent", then "Picks wait until you leave." in `--text-2`,
+  and a Done button.
+- **Rows**: in the mode each row is a button under its words, named "Comment on row:" and its
+  quote, with a 1 px dashed `--you-line` outline at 30 %, solid on hover and 2 px `--action-text`
+  on focus, light enough for a dense report. `j` and `k` move between rows, and Enter writes on
+  one. A row with a draft is tinted `--you-soft` and carries a numbered `--you` pin at its top
+  right, in or out of the mode.
+- **Draft box**: a tap opens it under the row, on `--surface` with a `--you-line` edge: the row's
+  quote behind a 3 px `--you-line` bar, the field, "Stays a draft until you send them all.",
+  Cancel and Save draft with `Ctrl Enter`. Esc saves too. A saved draft is a `--you-soft` card:
+  "Draft 1 on" and its quote, its words, Edit and Delete.
+- **Picks in the mode**: an option is disabled, and a tap on it opens the row's draft; "Leave
+  comment mode to pick." sits under the control. A pick already waiting out its Undo keeps it. Pick
+  all recommended is disabled.
+- **Drafts list**: with 900 px of panel width, a 280 px card beside the sections lists the drafts,
+  numbered, each with its quote, words, Show and Delete, then the mode's keys; the section chips go
+  back to their strip above. Narrower, the bar's Drafts opens the same list in a sheet.
+- **Drafts bar**: at the panel's foot in the mode, on `--you-soft`: "3 drafts for Lark" over "Sent
+  together, Lark wakes once.", Drafts, and a primary Send 3, also `Ctrl Enter` outside a field.
+  With none it says "No draft yet".
+- **Leave sheet**: Done, `c` or Esc with drafts opens it: "You have 3 drafts", who wakes, the
+  drafts themselves when there are 3 or fewer, then Send 3 comments ("Starts Lark now. 5 s to
+  undo."), Keep as drafts, Discard, which takes a second tap and turns danger, and Back to
+  commenting. Send, Keep as drafts and Discard carry `send`, `message-text` and `trash-2`, and the
+  bar's Send carries `send`.
+- **Hold**: Send turns the bar `--emph`: a draining ring, "Sending 3 comments to Lark in 4 s." and
+  Undo with `Z`, for 5 s; nothing leaves before. Undo brings the mode and every draft back. Leaving
+  the report during the hold sends nothing, and keeps the drafts.
+- **Live bar**: after a send, a `--raised` strip under the toolbar: "Lark is reading your 3
+  comments." with a pulsing `--tile-live` dot, and "Lark is working on it" in each new thread. Once
+  every thread has a reply: "Lark replied to your 3 comments, in their threads." with Next reply,
+  which walks them.
+- **Drafts on this device**: they stay in this browser per report until sent, and another tab
+  sees them. Out of the mode a note says "2 drafts from your last visit are kept on this device.
+  Nothing was sent." with Open comment mode.
+- **A send in parts**: more than 20 drafts, or more than another runner's report takes, go in
+  several sends the person sees as one. When a later one fails, the alert says "20 of 22 sent. The
+  other 2 are kept as drafts." and why.
+- **A send Priory never confirmed**: when the connection drops or the server answers 5xx, the part
+  may be stored. This device keeps it beside the drafts, as it went, with its call id and revision,
+  through a reload too. The next Send sends it first, as the same bytes, so Priory stores it once,
+  then the rest at the report's new revision. A 409 to it means it was never stored, so its drafts
+  go again with the rest. A draft of that part edited meanwhile goes as a new comment after it; a
+  deleted one may already be stored, so deleting it does not take it back.
+- **A report written again**: a draft on a row without an id follows its quote. When the row at its
+  place reads differently, it moves to the one row of its section that reads as its quote, and the
+  open box does the same; with none or several, it is gone. A row with an id keeps its drafts by it.
+
+| State | What shows |
+| ----- | ---------- |
+| no draft | The band, the bar's "No draft yet", and "None yet. Tap a row to write one." in the list |
+| gone row | A `--warn-text` note: "This report was written again. The row of 1 draft is gone. It stays a draft, and if you send it, it goes as a comment on the report with its quote." With the list beside, the note leaves out the card, so the draft shows once |
+| refused send | An alert: "Not sent. Your 3 drafts are kept, as you wrote them." and why; the draft the daemon names shows its reason in `--warn-text` |
+| stale send | The same alert with "The report changed while you wrote. Read what changed, then send again." |
+| offline | Send is disabled: "Offline. Reconnect to send.", and the band adds "You are offline: drafts stay on this device." |
+| another runner's report | After a send, "Sent to laptop. Your 3 comments show here once laptop applies them." |
 
 ### Flows panel
 

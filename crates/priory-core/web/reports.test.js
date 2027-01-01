@@ -100,3 +100,16 @@ test("a filter a section no longer offers keeps every row, so no section empties
   // Take is recommended only on a picked row, so the open chip lists no Take chip to clear.
   assert.deepEqual(shown({ sentry: { state: "open", recommends: ["Take"] } }, "sentry"), ['["sentry","eng-2413"]']);
 });
+
+test("a row without an id shows its threads by its section and place, and a block section's rows take no comment yet", () => {
+  const report = structuredClone(read);
+  const thread = { id: 4, author: "person", text: "Worth it?", created: "2026-11-20T08:05:00Z", resolved: false, replies: [], quote: "x" };
+  report.report.comments = [
+    { ...thread, anchor: { kind: "row", section: "reading", index: 1 }, part: "here" },
+    { ...thread, id: 5, anchor: { kind: "row", section: "reading", index: 0 }, part: "gone" },
+  ];
+  const shown = rows(dossier(report, { now }));
+  const reading = shown.filter((row) => row.section === "reading");
+  assert.deepEqual(reading.map((row) => row.threads.map((each) => each.id)), [[], [4]], "a gone thread shows on no row");
+  assert.deepEqual([...new Set(shown.filter((row) => row.commentable).map((row) => row.section))], ["reading", "slack", "sentry", "agree", "blocked", "moved"]);
+});

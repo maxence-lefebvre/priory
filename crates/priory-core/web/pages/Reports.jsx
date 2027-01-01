@@ -1,5 +1,5 @@
 // Reports (DESIGN.md, Reports): the shelf, and the reader of one report: its sections in its own
-// order, picks with an Undo, and threads on rows through the report endpoints.
+// order, picks with an Undo, threads on rows, and comment mode through the report endpoints.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { askFor, asked, cache, refresh } from "../data.js";
 import { sectionInView } from "../desk.js";
@@ -23,11 +23,15 @@ import { usePlace } from "./place.js";
 import { Shelf, shelfQuery } from "./ReportShelf.jsx";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
+import { useOtherTab } from "../hooks/useOtherTab.js";
+import { draftsKey } from "../reportdrafts.js";
+import { commenting, leaveReport, placeAll, readDrafts, showReport, write } from "./commenting.js";
+import { Band, CommentButton, Dock, LiveBar, Notes, Part, RowDraft, Said, Sheets, Side, Waiting, commentKey, focusId, useReaderKeys } from "./ReportComments.jsx";
 
 // What the page holds beyond the reads, kept from one visit to the next: each row's pick waiting
 // out its Undo, then in flight; each row's last refusal; the search text, null while it is closed; the row
 // whose agreed pick Change reopened; a pick's or a comment's outcome once its row has left the report;
-// the comment field open on a row, with its text; whether a comment verb is in flight; the report's task;
+// the reply field open on a thread, with its text; whether a comment verb is in flight; the report's task;
 // each section's filter chips.
 const FRESH = () => ({ filters: {}, pending: new Map(), notices: new Map(), query: null, changing: null, flash: null, compose: null, remarking: false, task: undefined });
 const page = store(FRESH());
@@ -40,8 +44,6 @@ onSignOut(() => {
   page.set(FRESH());
 });
 
-// An id no other control's parts can spell, so focus finds the same button after a refresh.
-const focusId = (...parts) => encodeURIComponent(JSON.stringify(parts));
 const drawn = () => cache.getQueryData(keyOf("report", asked.get()));
 const rowOf = (read, id) => (read ? dossier(read, { now: Date.now() }).sections.flatMap((section) => section.rows).find((row) => row.id === id) : null);
 const offline = () => Boolean(session.get().failed);
@@ -139,22 +141,18 @@ async function remark(rowId, path, body, sent = () => {}) {
   set({ remarking: false });
 }
 
-const onNewest = (read, reports) => read?.report.task === reports?.[0]?.task;
-
-function submitRemark(reports) {
+function submitReply() {
   const read = drawn();
   const { compose: sent, remarking } = page.get();
   const row = sent?.task === read?.report.task && rowOf(read, sent.row);
   const text = sent?.text.trim();
-  if (!row?.target || !text || remarking || (sent.replyTo == null && !onNewest(read, reports))) return;
+  if (!row || !text || remarking) return;
   // Text typed while it was in flight stays as the next draft.
   const done = () => {
     const now = page.get().compose;
     if (now?.row === sent.row && now.task === sent.task && now.replyTo === sent.replyTo && now.text.trim() === text) set({ compose: null });
   };
-  remark(row.id, ...(sent.replyTo == null
-    ? ["/api/reports/comment", { row: row.target, text, revision: read.report.revision }]
-    : ["/api/reports/reply", { comment: sent.replyTo, text }]), done);
+  remark(row.id, "/api/reports/reply", { comment: sent.replyTo, text }, done);
 }
 
 function reachNextPick(model) {
@@ -171,7 +169,8 @@ const unless = (off, act) => () => {
   if (!off) act();
 };
 
-const Pick = memo(function Pick({ row, mine, changing, failed }) {
+// In comment mode a tap on an option opens the row's draft and never picks; a pick already held keeps its Undo.
+const Pick = memo(function Pick({ row, mine, changing, failed, commenting: paused }) {
   const { pick: choice } = row;
   const reopened = choice.state === "agreed" && changing === row.id;
   if (choice.state !== "open" && !reopened) {
@@ -179,18 +178,19 @@ const Pick = memo(function Pick({ row, mine, changing, failed }) {
       ? <button type="button" id={focusId("change", row.id)} className="ghost" onClick={() => set({ changing: row.id })}>Change</button> : null;
     return <p className="note rpicked"><Icon name="check" size="s15" /><span><b>{`Picked ${choice.chosen}.`}</b>{" "}<Markdown text={choice.note} inline /></span>{change}</p>;
   }
-  const off = Boolean(failed);
+  const off = Boolean(failed) || paused;
   let note = null;
   if (mine?.batch != null) note = <p className="note rpending" role="status"><span>{mine.sending ? `Sending "${mine.option}"…` : "With the batch"}</span></p>;
   else if (mine) note = <p className="note rpending" role="status"><span>{mine.sending ? `Sending "${mine.option}"…` : `Picking "${mine.option}"`}</span>{mine.sending ? null : <button type="button" id={focusId("undo", row.id)} className="ghost" onClick={() => picks.undo(row.id)}>Undo</button>}</p>;
   else if (failed) note = <p className="note"><Icon name="unplug" size="s15" /><span>Reconnect to pick.</span></p>;
+  else if (paused) note = <p className="note rpaused"><span>Leave comment mode to pick.</span></p>;
   else if (reopened) note = <p className="note"><span>{`Picked ${choice.chosen}. Pick another option to change it.`}</span>{mine ? null : <button type="button" className="ghost" onClick={() => set({ changing: null })}>{`Keep ${choice.chosen}`}</button>}</p>;
   else if (choice.note) note = <p className="note"><span><Markdown text={choice.note} inline /></span></p>;
   return (
     <><div className="rpick" role="group" aria-label={`Pick for ${row.key || row.text}`}>{choice.options.map((option) => {
       const chosen = mine ? mine.option === option.label : option.label === choice.chosen;
       const className = [chosen ? "chosen" : "", option.recommended ? "rec" : ""].filter(Boolean).join(" ");
-      return <button type="button" key={option.label} id={focusId("pick", choice.id, option.label)} className={className} aria-label={option.recommended ? `${option.label}, recommended` : undefined} aria-pressed={chosen ? "true" : "false"} aria-disabled={off || mine ? "true" : "false"} onClick={unless(off || mine, () => pick(row.id, option.label))}>{chosen ? <Icon name="check" size="s15" /> : null}{option.label}</button>;
+      return <button type="button" key={option.label} id={focusId("pick", choice.id, option.label)} className={className} aria-label={option.recommended ? `${option.label}, recommended` : undefined} aria-pressed={chosen ? "true" : "false"} aria-disabled={off || mine ? "true" : "false"} onClick={paused ? () => row.commentable && write(row) : unless(off || mine, () => pick(row.id, option.label))}>{chosen ? <Icon name="check" size="s15" /> : null}{option.label}</button>;
     })}</div>{note}</>
   );
 });
@@ -199,7 +199,7 @@ const STATES = [["all", "All"], ["open", "Open"], ["picked", "Picked"]];
 
 // A section's chips filter its rows; Pick all recommended picks the open rows they show that carry a
 // recommendation, behind one Undo.
-const Filter = memo(function Filter({ section, pending, failed }) {
+const Filter = memo(function Filter({ section, pending, failed, paused }) {
   const { chips, filter: on } = section;
   if (!chips) return null;
   const batch = [...pending.values()].filter((entry) => entry.batch === section.id);
@@ -213,7 +213,7 @@ const Filter = memo(function Filter({ section, pending, failed }) {
       {chips.recommends.length ? <div role="group" aria-label={`Recommends in ${section.title}`}><span className="cap">Recommends</span>{chips.recommends.map(({ option, count }) => (
         <button type="button" key={label(option)} aria-pressed={on.recommends.includes(option) ? "true" : "false"} onClick={() => toggle(option)}>{label(option)}<span className="num">{count}</span></button>
       ))}</div> : null}
-      <button type="button" className="btn primary" aria-disabled={failed || !left || batch.length ? "true" : "false"} onClick={unless(failed || !left || batch.length, () => pickAll(section.id))}>Pick all recommended<span className="num">{left}</span></button></div>
+      <button type="button" className="btn primary" aria-disabled={failed || paused || !left || batch.length ? "true" : "false"} onClick={unless(failed || paused || !left || batch.length, () => pickAll(section.id))}>Pick all recommended<span className="num">{left}</span></button></div>
       {batch.length ? <p className="rbatch" role="status"><Icon name="check" size="s15" /><span>{batch.some((entry) => entry.sending) ? `Sending ${batch.length} picks…` : `Picking the recommended option on ${batch.length} ${batch.length === 1 ? "row" : "rows"} in ${section.title}`}</span>{batch.some((entry) => entry.sending) ? null : <button type="button" className="btn secondary" onClick={() => picks.undo(batch[0].row)}>{`Undo all ${batch.length}`}</button>}</p> : null}</>
   );
 });
@@ -221,59 +221,62 @@ const Filter = memo(function Filter({ section, pending, failed }) {
 // An agent's comment is markdown. A person's shows as typed, since GFM would read `__init__.py` as bold.
 const Entry = ({ comment }) => <li><p className="rwho"><b>{comment.author}</b>{comment.when ? <> <span>{comment.when}</span></> : null}</p>{comment.author === "agent" ? <div className="rsay"><Markdown text={comment.text} /></div> : <p className="rsay typed"><Linked text={comment.text} /></p>}</li>;
 
-const Thread = memo(function Thread({ row, thread, off }) {
+const Thread = memo(function Thread({ row, thread, off, closed }) {
   const disabled = off ? "true" : "false";
   const verb = (action) => unless(off, () => remark(row.id, `/api/reports/${action}`, { comment: thread.id }));
   if (thread.resolved) {
     return <p className="note rresolved"><Icon name="check" size="s15" /><span>{`Resolved: ${thread.text}`}</span><button type="button" id={`reopen-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("reopen")}>Reopen</button></p>;
   }
   return (
-    <div className="rthread" aria-label={`Thread ${thread.id}`}><ol><Entry comment={thread} />{thread.replies.map((reply) => <Entry key={reply.id} comment={reply} />)}</ol>
-      <p className="racts"><button type="button" id={`reply-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={unless(off, () => compose(row.id, thread.id))}>Reply</button><button type="button" id={`resolve-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("resolve")}>Resolve</button></p></div>
+    <div className="rthread" aria-label={`Thread ${thread.id}`} data-thread={thread.id}><ol><Entry comment={thread} />{thread.replies.map((reply) => <Entry key={reply.id} comment={reply} />)}</ol><Waiting thread={thread} />
+      <p className="racts">{closed ? null : <button type="button" id={`reply-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={unless(off, () => compose(row.id, thread.id))}>Reply</button>}<button type="button" id={`resolve-${thread.id}`} className="ghost" aria-disabled={disabled} onClick={verb("resolve")}>Resolve</button></p></div>
   );
 });
 
-// A row without its own id takes no comments. Priory gives a row id's new thread to the newest
-// report holding it, so an older report takes replies only.
-const Compose = memo(function Compose({ row, open, newest, failed, remarking, reports }) {
-  if (!row.target) return null;
-  if (!open && !newest) return null;
-  if (!open) return <p className="racts"><button type="button" id={focusId("compose", row.id)} className="ghost" aria-disabled={failed ? "true" : "false"} onClick={unless(failed, () => compose(row.id, null))}><Icon name="message-text" size="s15" />Comment</button></p>;
-  const verb = open.replyTo == null ? "Comment" : "Reply";
+// Reply opens a field under its thread. A reply goes at once, on its own, in the mode and out of it.
+const Compose = memo(function Compose({ open, failed, remarking, to }) {
+  if (!open) return null;
   const submit = (event) => {
     event.preventDefault();
-    submitRemark(reports);
+    submitReply();
   };
   return (
-    <form className="writeform rcompose" onSubmit={submit}>{open.replyTo == null ? null : <p className="note">{`Replying in thread ${open.replyTo}`}</p>}
-      <label className="sr" htmlFor="report-draft">{`${verb} on this row`}</label>
+    <form className="writeform rcompose" onSubmit={submit}><p className="note">{`Replying in thread ${open.replyTo}`}</p>
+      <label className="sr" htmlFor="report-reply">Reply in this thread</label>
       {/* Opening the field puts the caret in it; a refresh keeps the element, so the caret stays. */}
       {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
-      <textarea id="report-draft" name="text" rows="2" autoFocus placeholder={open.replyTo == null ? "Comment on this row" : "Reply in this thread"} value={open.text} onKeyDown={sendKey} onChange={(event) => set({ compose: { ...page.get().compose, text: event.target.value } })} />
-      <p className="racts"><button type="button" className="btn secondary" onClick={() => set({ compose: null })}>Cancel</button><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={failed || remarking ? "true" : "false"}>{verb}<SendKbd /></button></p></form>
+      <textarea id="report-reply" name="text" rows="2" autoFocus placeholder="Reply in this thread" value={open.text} onKeyDown={sendKey} onChange={(event) => set({ compose: { ...page.get().compose, text: event.target.value } })} />
+      <p className="racts"><span className="rhint">{`Goes to ${to} now, on its own.`}</span><button type="button" className="btn secondary" onClick={() => set({ compose: null })}>Cancel</button><button type="submit" className="btn primary" {...SEND_KEY} aria-disabled={failed || remarking ? "true" : "false"}>Reply<SendKbd /></button></p></form>
   );
 });
 
-const Row = memo(function Row({ row, held, failed, newest, task, reports }) {
+const Row = memo(function Row({ row, held, failed, task, mode, number, to, closed }) {
   const facts = [row.meta, row.owner].filter(Boolean);
   const notice = held.notices.get(row.id);
   const open = held.compose?.row === row.id && held.compose.task === task ? held.compose : null;
   const count = row.threads.length;
-  const talk = <Compose row={row} open={open} newest={newest} failed={failed} remarking={held.remarking} reports={reports} />;
   return (
-    <li className="rrow" id={focusId("row", row.id)}>
-      <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} inline /></div></div>
-      {facts.length || row.time ? <p className="rl2">{facts.map((fact) => <span key={fact} className={fact === row.meta ? "rmeta" : undefined} title={fact === row.meta ? fact : undefined}>{fact}</span>)}{row.time ? <span>{row.time}</span> : null}</p> : null}
-      {row.pick ? <Pick row={row} mine={held.pending.get(row.id)} changing={held.changing} failed={failed} /> : null}
+    <li className={number ? "rrow has" : "rrow"} id={focusId("row", row.id)}>
+      <div className="rmain"><Part row={row} number={number} />
+        <div className="rl1">{row.tile ? <Tile state={row.tile} size="sm" /> : null}{row.key ? <span className="mono"><Linked text={row.key} /></span> : null}<div className="rtext"><Markdown text={row.text} inline /></div></div>
+        {facts.length || row.time ? <p className="rl2">{facts.map((fact) => <span key={fact} className={fact === row.meta ? "rmeta" : undefined} title={fact === row.meta ? fact : undefined}>{fact}</span>)}{row.time ? <span>{row.time}</span> : null}</p> : null}</div>
+      {row.pick ? <Pick row={row} mine={held.pending.get(row.id)} changing={held.changing} failed={failed} commenting={mode} /> : null}
       {notice ? <p className="warnline" role="status">{notice}</p> : null}
-      {/* Threads fold behind their count; an open comment field keeps them open. */}
+      <RowDraft row={row} to={to} closed={Boolean(closed)} />
+      {/* Threads fold behind their count; an open reply field keeps them open. */}
       {count ? <details className="rthreads" open={open ? true : undefined}><summary><Icon name="message-text" size="s15" />{`${count} ${count === 1 ? "comment" : "comments"}`}</summary>
-        {row.threads.map((thread) => <Thread key={thread.id} row={row} thread={thread} off={failed || held.remarking} />)}{talk}</details> : talk}</li>
+        {row.threads.map((thread) => <Thread key={thread.id} row={row} thread={thread} off={failed || held.remarking} closed={closed} />)}<Compose open={open} failed={failed} remarking={held.remarking} to={to} /></details> : null}</li>
   );
 });
 
-const Report = memo(function Report({ read, reports, tasks }) {
+const ENDED = ["done", "failed", "dropped"];
+
+/** Every thread of the report by its id. */
+const threadsOf = (rows) => new Map([...rows.values()].flatMap((row) => row.threads.map((thread) => [thread.id, thread])));
+
+const Report = memo(function Report({ read, tasks }) {
   const held = useStore(page);
+  const { mode, drafts } = useStore(commenting);
   const failed = Boolean(useStore(session).failed);
   const now = useMinute() * 60000;
   const scroller = useRef(null);
@@ -309,35 +312,49 @@ const Report = memo(function Report({ read, reports, tasks }) {
   // Another runner's report links to its task's page there, which the key names.
   const { runner, key, cut } = read.report;
   const name = runner || task ? taskLabel(runner ? key : task.key) : `task ${model.task}`;
-  const newest = onNewest(read, reports);
-  // Another report opens at its top.
+  // Every row of the report, whatever the search and chips show: a draft whose row is not here is gone.
+  const rows = useMemo(() => new Map(dossier(read, { now: 0 }).sections.flatMap((section) => section.rows).map((row) => [row.id, row])), [read]);
+  const closed = !runner && ENDED.includes(task?.state) ? task.state : null;
+  const to = read.report.writer?.abbot?.name ?? "the agent";
+  const sending = useMemo(() => ({ task: String(model.task), revision: read.report.revision, rows, to, runner: runner ?? null }), [model.task, read.report.revision, rows, to, runner]);
+  const threads = useMemo(() => threadsOf(rows), [rows]);
+  useReaderKeys({ closed, offline: failed, report: sending });
+  useOtherTab([draftsKey(sending.task)], readDrafts);
+  // Another report opens at its top, with its own drafts.
   useLayoutEffect(() => {
+    showReport(String(model.task));
     scroller.current?.scrollTo({ top: 0 });
   }, [model.task]);
+  // A report written again moves each draft on a row without an id to the row that reads as its quote.
+  useLayoutEffect(() => placeAll(rows), [rows, drafts]);
+  const numbers = new Map(drafts.map((draft, at) => [draft.row, at + 1]));
   return (
-    <Panel label="Report" kind="report">
+    <Panel label="Report" kind={mode ? "report commenting" : "report"}>
       <div className="rbar"><span className="rdate">{model.date}</span><span className="sp" />
         {model.views[1].count ? <button type="button" className="btn secondary" onClick={() => reachNextPick(model)}>Next pick</button> : null}
-        <button type="button" className="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="/" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button></div>
+        <button type="button" className="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="/" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button>
+        <CommentButton closed={closed} /></div>
       {held.query == null ? null : (
         <div className="rsearch"><label className="sr" htmlFor="report-query">Search this report</label>
           {/* oxlint-disable-next-line jsx-a11y/no-autofocus */}
           <input id="report-query" type="search" data-search="" placeholder="Search this report" value={held.query} autoComplete="off" autoFocus onChange={(event) => set({ query: event.target.value })} />
           {model.found == null ? null : <span className="num" role="status">{`${model.found} found`}</span>}</div>
       )}
+      <Band to={to} offline={failed} /><LiveBar threads={threads} />
       <div className="scroll" data-sections="" ref={scroller}>
         <header className="rhead"><p className="greet">{model.greeting}</p><p className="meta"><a className="mono" href={runner ? taskHref(null, key, runner) : `/tasks/${model.task}`} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
-          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /></header>
+          {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} rows={rows} /></header>
         <div className="rbody"><nav className="jump" aria-label="Sections" ref={strip}>{model.sections.map((section, i) => <a key={section.id} href={`#report-${i}`} aria-current={i === lit ? "true" : "false"}>{section.title}<span className="num">{section.count}</span></a>)}</nav>
           <div>{cut ? <p className="empty">{`This report is ${Math.ceil(cut / 1024)} KB, more than the log carries, so its sections are only on runner ${runner}.`}</p> : null}
             {model.found === 0 ? <p className="empty">{`Nothing in this report holds “${held.query.trim()}”.`}</p> : null}
             {model.sections.map((section, i) => (
               <section key={section.id} className="sect" id={`report-${i}`} aria-labelledby={`report-${i}-title`}>
                 <h2 className="sh" id={`report-${i}-title`}>{section.title}<span className="meta num">{section.count}</span></h2>
-                <Filter section={section} pending={held.pending} failed={failed} />
-                <ol className="rrows">{section.rows.map((row) => <Row key={row.id} row={row} held={held} failed={failed} newest={newest} task={model.task} reports={reports} />)}</ol></section>
-            ))}</div></div></div>
+                <Filter section={section} pending={held.pending} failed={failed} paused={mode} />
+                <ol className="rrows">{section.rows.map((row) => <Row key={row.id} row={row} held={held} failed={failed} task={model.task} mode={mode} number={numbers.get(row.id) ?? 0} to={to} closed={closed} />)}</ol></section>
+            ))}</div><Side rows={rows} /></div></div>
+      <Dock report={sending} offline={failed} /><Sheets report={sending} rows={rows} offline={failed} /><Said />
     </Panel>
   );
 });
@@ -346,7 +363,6 @@ const Report = memo(function Report({ read, reports, tasks }) {
 export const Reader = memo(function Reader({ id }) {
   const wanted = useStore(asked);
   const { data: read, error } = useReport({ ...wanted, reportShown: id });
-  const reports = useReports().data;
   const tasks = useTasks().data?.tasks;
   // The writes find the report on screen by the asked report.
   useEffect(() => {
@@ -357,10 +373,13 @@ export const Reader = memo(function Reader({ id }) {
   useEffect(() => {
     if (read !== undefined) accept(read);
   }, [read]);
-  // A pick still waiting out its Undo does not go once its page is left.
-  useEffect(() => () => picks.cancel(), []);
+  // A pick still waiting out its Undo does not go once its page is left, nor do comments: they stay drafts.
+  useEffect(() => () => {
+    picks.cancel();
+    leaveReport();
+  }, []);
   // `read` is undefined until the first read lands, and null once it found no report.
-  if (read) return <Report read={read} reports={reports} tasks={tasks} />;
+  if (read) return <Report read={read} tasks={tasks} />;
   if (read === null) return <Panel label="Report"><p className="empty">No report has this address. <a href="/reports">See every report</a>.</p></Panel>;
   return <Panel label="Report"><PageState what="the report" error={error} /></Panel>;
 });
@@ -392,6 +411,7 @@ export const Reports = memo(function Reports() {
 
 /** J and K open the shelf's next and previous report, and [ and ] show its earlier and later week. */
 export function reportsKey(event) {
+  if (commentKey(event)) return true;
   if (where(location.pathname).here !== "reports") return false;
   if (event.key === "[" || event.key === "]") {
     const link = document.querySelector(`.wstrip [data-step="${event.key === "[" ? "earlier" : "later"}"]`);
