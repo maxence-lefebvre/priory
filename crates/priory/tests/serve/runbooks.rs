@@ -80,6 +80,7 @@ fn the_runbooks_endpoint_lists_each_going_batch_with_its_stack_and_pull_request_
                     "title": "Add the quota model",
                     "state": "open",
                     "review": "approved",
+                    "draft": false,
                     "checks": [{ "name": "test", "conclusion": "success", "at": "2026-11-17T10:20:00Z", "explained": false }],
                 }],
             }],
@@ -461,7 +462,7 @@ fn each_pull_request_step_reads_its_status_from_the_inbox_and_a_merge_overrides_
         json!([{
             "pull_request": "github:owner/repo#11", "number": 11,
             "url": "https://github.com/owner/repo/pull/11", "title": "Split the model",
-            "state": "merged", "review": null, "checks": [],
+            "state": "merged", "review": null, "draft": false, "checks": [],
         }])
     );
 
@@ -546,13 +547,13 @@ fn runbook_new_reads_its_list_on_stdin_and_names_the_line_it_refuses() {
 }
 
 /// A served factory with no daemon running, and a way to fold what the server published.
-struct Served {
-    setup: Setup,
-    address: String,
+pub(super) struct Served {
+    pub(super) setup: Setup,
+    pub(super) address: String,
 }
 
 impl Served {
-    fn new(name: &str) -> Served {
+    pub(super) fn new(name: &str) -> Served {
         let mut setup = Setup::new(name, SERVE);
         succeeded(&setup.priory(&["daemon", &setup.factory(), "--once"]));
         let address = setup.start(&["serve", &setup.factory()]);
@@ -560,20 +561,20 @@ impl Served {
     }
 
     /// Posts `body` to `path` with the token, and says the status and the body read.
-    fn post(&self, path: &str, body: Value) -> (u16, Value) {
+    pub(super) fn post(&self, path: &str, body: Value) -> (u16, Value) {
         let (status, said) = post(&self.address, path, "", &body.to_string());
         (status, serde_json::from_str(&said).unwrap_or(json!(said)))
     }
 
     /// Posts a write the server must take, and folds the log.
-    fn wrote(&self, path: &str, body: Value) -> Value {
+    pub(super) fn wrote(&self, path: &str, body: Value) -> Value {
         let (status, said) = self.post(path, body);
         assert_eq!(status, 200, "{path}: {said}");
         self.fold();
         said
     }
 
-    fn fold(&self) {
+    pub(super) fn fold(&self) {
         succeeded(
             &self
                 .setup
@@ -581,13 +582,13 @@ impl Served {
         );
     }
 
-    fn show(&self, runbook: &str) -> Value {
+    pub(super) fn show(&self, runbook: &str) -> Value {
         let shown = self.setup.priory(&["runbook", "show", runbook, "--json"]);
         succeeded(&shown);
         serde_json::from_slice(&shown.stdout).unwrap()
     }
 
-    fn ids(&self, runbook: &str) -> Vec<String> {
+    pub(super) fn ids(&self, runbook: &str) -> Vec<String> {
         self.show(runbook)["steps"]
             .as_array()
             .unwrap()

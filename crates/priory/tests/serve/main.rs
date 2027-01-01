@@ -978,6 +978,7 @@ mod reports;
 mod requests;
 mod reviews;
 mod revisions;
+mod runbook_pulls;
 mod runbooks;
 mod schedules;
 mod search;

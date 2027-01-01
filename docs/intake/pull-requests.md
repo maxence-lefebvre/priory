@@ -284,7 +284,7 @@ check run publishes no snapshot of none, for up to 15 minutes after the pull req
 A repository where it stays `UNKNOWN` then finishes as before. An answer from an older query, with
 no `mergeable`, behaves as before too.
 
-A pull request that is closed publishes no conflict news, and a draft is treated as open.
+A pull request that is closed publishes no conflict news, and a draft is treated as open here.
 
 On a Postgres log whose intake connects as a role of its own, rerun the SQL that
 [`priory log intake-role ROLE`](../reference/factory.md#the-intakes-role) prints before the
@@ -299,6 +299,30 @@ the pull request, or sleeps on another wait or an ask, is not woken by them. A d
 them routes them as any event on the pull request. It wakes a task that subscribes to the pull
 request and sleeps with no gate of its own, once per event, so upgrade the runners before the
 intake (see [upgrades.md](../daemon/upgrades.md#limits)).
+
+### Drafts
+
+The same query reads each open pull request's `isDraft`, at no extra request: one more field of
+an answer it already fetches. The intake publishes `github.pull_request.draft_state` on a change of
+that state only:
+
+| `isDraft` at a poll | Published |
+| ------------------- | --------- |
+| true, for a pull request the intake never published about | `draft` true, so a pull request that opens as a draft says so on its first poll |
+| false, for a pull request the intake never published about | nothing: an open pull request is ready unless it says otherwise |
+| Different from the last one it published | `draft` with the new value, once |
+| The same as the last one it published | nothing |
+
+The intake reads its last draft news back at each start, as it reads the conflict news, and records
+it only once it is on the output. Each name holds the id of the news before it and the pull
+request's `updatedAt`. So a restart reads the same names, and a state that returns after the
+intake stopped reading that far back publishes again. A closed pull request publishes none.
+
+A change shows at the next poll, a minute at most, with webhooks too: the webhook publishes no
+draft news, since it cannot know the name's news before it. A runbook reads the state from the
+newest of these events (see [runbooks.md](../daemon/runbooks.md#pull-request-steps)). The daemon
+starts and wakes no task on one. A role that refuses this type leaves drafts read as ready, as
+before, and the intake goes on without them as it does for the conflict types.
 
 ### Check runs on the base branch
 
@@ -344,6 +368,7 @@ Each message id is the UUIDv5 of a name:
 | `github.pull_request.check_runs` | `github:{repo}:pulls/{pull_request}:check-runs:{head_sha}:{some or none}` |
 | `github.pull_request.conflicted` | `github:{repo}:pulls/{pull_request}:conflicts:{head_sha}:after:{id}`, where `id` is the id of the pull request's newest conflict news before it, or `none` |
 | `github.pull_request.conflict_ended` | `github:{repo}:pulls/{pull_request}:conflict-ended:{id}`, where `id` is the id of the conflict it ends |
+| `github.pull_request.draft_state` | `github:{repo}:pulls/{pull_request}:draft:{draft}:at:{updated_at}:after:{id}`, where `id` is the id of the pull request's newest draft news before it, or `none` |
 
 ## Limits
 

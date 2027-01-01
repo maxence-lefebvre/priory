@@ -568,7 +568,7 @@ And these objects:
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `spent_usd` | number | What the task's runs cost so far, in US dollars to 4 places, priced from `factory/prices.toml` as `/api/costs` prices them; `priory task ID --json` prices from the factory `PRIORY_FACTORY` names. `0` when no run has priced tokens |
 | `say_refusal` | string or null | Why a person's say to the task would be refused because no agent runs its step, as `task 7 is at step open-pr, which no agent runs`, else null. A step's open ask takes a say, so it is null then. The page then draws no Say. Null for a `done`, `failed` or `dropped` task, whose say is refused for other reasons |
-| `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
+| `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null), `draft` (true while it is open and the newest [`github.pull_request.draft_state`](events.md#githubpull_requestdraft_state) says it is a draft) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
 | `own_pull_request` | object or null | The newest of `pull_requests` whose branch is the task's own, shaped as `pull_request`. The task's diff, its description and the review page read it. Without one, the diff is the branch's, and there is no description and no review page |
 
@@ -1178,7 +1178,7 @@ person moved them. Operational steps go where a person put them.
 | `title` | The bottom entry's title, or the operational step's |
 | `status` | What the step waits on: see below |
 | `entries` | Each entry of the stack, bottom first: `entry`, `issue`, `title`, `task`, `key` and `stage`, as `/api/batches/{id}` shows them. `task` and `key` are null before the batch went |
-| `pull_requests` | Every pull request of the entries' tasks, bottom first: `entry`, `pull_request`, `number`, `url`, `title`, `state` (`open`, `merged` or `closed`), `review` (the latest review's state, or null) and `checks`, each check run on the latest head as `name`, `conclusion` (null while it runs) and `at` |
+| `pull_requests` | Every pull request of the entries' tasks, bottom first: `entry`, `pull_request`, `number`, `url`, `title`, `state` (`open`, `merged` or `closed`), `review` (the latest review's state, or null), `draft` (true for an open draft) and `checks`, each check run on the latest head as `name`, `conclusion` (null while it runs) and `at` |
 
 `status` comes from the lowest pull request still open, as the
 [pull request summary](../../DESIGN.md#pull-request-summary) reads its checks and review:
@@ -1190,6 +1190,8 @@ person moved them. Operational steps go where a person put them.
 | `CI running` | a check has no conclusion yet |
 | `ready to merge` | the latest review approves |
 | `ready to review` | none of the above |
+
+A draft reads `draft` before any of these, whatever its checks and review say.
 
 With no open pull request, the first entry not merged or dropped gives it: `in progress` for a
 started or waiting entry, `failed` for a failed one, and `to do` for one planned, queued or
@@ -1218,12 +1220,14 @@ when the step has none, else its name, such as `acme/shop#301`. Its `status`, fi
 | `merged`, `closed` | The newest `github.pull_request.closed` event, with `merged` true or false |
 | `done` | A person marked it done while it is open, or before the inbox saw it |
 | `waits on step N` | A gate on it holds: step N is neither `merged` nor `done` |
-| `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
+| `draft`, `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As for a stack step |
 | `repository read failing` | The inbox has no event of it, and the newest poll of its repository failed. The step's `error` holds that poll's error, such as `gh: Not Found (HTTP 404)` |
 | `not seen yet` | The inbox has no event of it yet |
 
-The intake publishes no event when a pull request reopens or is a draft. So a reopened pull request
-reads `closed` until it merges, and a draft reads as an open one, such as `ready to review`.
+The intake publishes no event when a pull request reopens. So a reopened pull request reads
+`closed` until it merges. A draft reads `draft` from the newest
+[`github.pull_request.draft_state`](events.md#githubpull_requestdraft_state) event, at the intake's
+next poll.
 
 ## Costs
 

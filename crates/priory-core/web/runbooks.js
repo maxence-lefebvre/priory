@@ -40,7 +40,7 @@ export function totals(runbooks) {
 /** A pull request's short name, `shop#212`, from `github:acme/shop#212`. */
 export const prName = (pull) => `${String(pull.pull_request).replace(/^github:/, "").replace(/#\d+$/, "").split("/").pop()}#${pull.number}`;
 
-/** What a pull request's row says after its name: "merged", "approved, 3/3", "2/3, running", "lint failing". */
+/** What a pull request's row says after its name: "merged", "approved, 3/3", "draft, 2/3, running", "lint failing". */
 export function prWords(pull) {
   if (!pull.state) return null;
   if (pull.state !== "open") return pull.state;
@@ -53,7 +53,7 @@ export function prWords(pull) {
   if (cancelled.length) return `${cancelled[1] ? `${cancelled.length} checks` : cancelled[0].name} cancelled`;
   const passed = checks.filter((check) => check.conclusion).length;
   const running = checks.length > passed;
-  const words = [pull.review ? stateWords(pull.review) : null, checks.length ? `${passed}/${checks.length}` : null, running ? "running" : null];
+  const words = [pull.draft ? "draft" : null, pull.review ? stateWords(pull.review) : null, checks.length ? `${passed}/${checks.length}` : null, running ? "running" : null];
   return words.filter(Boolean).join(", ") || "open";
 }
 

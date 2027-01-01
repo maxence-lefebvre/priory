@@ -123,7 +123,8 @@ impl<'a> Runbook<'a> {
     }
 
     /// Adds an operational step at `place`: `None` last, `Some(None)` first, or after a step. It
-    /// returns the new step's id, and what the CLI prints.
+    /// refuses a pull request the runbook already has. It returns the new step's id, and what the
+    /// CLI prints.
     pub fn add(
         &self,
         fields: Fields,
@@ -133,6 +134,9 @@ impl<'a> Runbook<'a> {
             return Err(invalid("a new step needs a title"));
         }
         let steps = self.steps()?;
+        if let Some(pull) = &fields.pull_request {
+            self.unlisted(&steps, pull)?;
+        }
         // Last after an operational step goes without `after`, so adds that race land in log order.
         let after = match place {
             None => steps
@@ -357,6 +361,28 @@ impl<'a> Runbook<'a> {
             "{} has no step {id} here: `priory runbook show {}` lists its steps",
             self.batch, self.batch
         ))
+    }
+
+    /// Refuses pull request `pull` when a step of `steps` already names it, in any case, as the
+    /// paste refuses a list that names one twice.
+    fn unlisted(&self, steps: &[Value], pull: &str) -> Result<(), Refused> {
+        let named = |step: &&Value| {
+            step["pull_requests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|named| named["pull_request"].as_str())
+                .any(|named| named.eq_ignore_ascii_case(pull))
+        };
+        match steps.iter().find(named) {
+            Some(step) => Err(invalid(format!(
+                "{} already has {}, at step {}",
+                self.batch,
+                pull.trim_start_matches("github:"),
+                step["position"]
+            ))),
+            None => Ok(()),
+        }
     }
 
     fn operational<'s>(&self, steps: &'s [Value], id: &str) -> Result<&'s Value, Refused> {
