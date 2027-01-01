@@ -92,12 +92,16 @@ pub(crate) fn call(
             Some(crate::debate::ENDS_WITH_POSITION.to_owned())
         }
         ("ask" | "consult", Some(ask), _) | ("result" | "compact" | "hand_over", Some(ask), _) => {
-            Some(format!("run {} already waits on ask {ask}", run.id))
+            Some(format!(
+                "run {} already waits on ask {ask}: end your turn; the answer or event arrives as your next prompt",
+                run.id
+            ))
         }
         ("wait" | "consult", _, Some(wait))
-        | ("result" | "compact" | "hand_over", _, Some(wait)) => {
-            Some(format!("run {} already waits on wait {wait}", run.id))
-        }
+        | ("result" | "compact" | "hand_over", _, Some(wait)) => Some(format!(
+            "run {} already waits on wait {wait}: end your turn; the answer or event arrives as your next prompt",
+            run.id
+        )),
         ("ask" | "wait" | "consult" | "hand_over", ..) if woken(&tx, &run)? => {
             Some("an answer or event for this run is queued: end your turn to read it".to_owned())
         }

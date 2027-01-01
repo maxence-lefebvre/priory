@@ -522,6 +522,50 @@ fn linear_done(issue: &str) -> serde_json::Value {
 }
 
 #[test]
+fn a_wait_whose_any_is_a_json_string_stores_the_array_forms_waits_and_a_result_after_it_is_told_to_end_the_turn()
+ {
+    let mut setup = Setup::new("any-as-string");
+    let conditions = json!([on_pull_7("pull_request"), linear_done("ENG-7")]);
+    setup.calls(&[json!([
+        json!({ "name": "wait", "arguments": { "any": "[{\"type\"" } }),
+        json!({ "name": "wait", "arguments": { "any": conditions.to_string() } }),
+        result("passed"),
+    ])]);
+    setup.publish(&requested(42));
+    setup.start();
+    setup.until("runs", |rows| {
+        rows.first().is_some_and(|row| row[7] == "asleep")
+    });
+
+    let replies: Vec<_> = setup.replies().iter().map(reply).collect();
+    assert_eq!(
+        replies,
+        [
+            (
+                "wait takes either on, one condition, or any, a non-empty list of conditions"
+                    .to_owned(),
+                true
+            ),
+            (
+                "waits 1, 2 stored: end your turn now; Priory wakes you with the first event that satisfies one of them"
+                    .to_owned(),
+                false
+            ),
+            (
+                "run 1 already waits on wait 1: end your turn; the answer or event arrives as your next prompt"
+                    .to_owned(),
+                true
+            ),
+        ]
+    );
+    let open = setup.rows("waits");
+    assert_eq!(
+        [&open[0][4], &open[1][4]],
+        ["github:owner/repo#7", "linear:ENG-7"]
+    );
+}
+
+#[test]
 fn a_wait_on_a_merge_or_a_linear_state_wakes_on_the_first_and_withdraws_the_other() {
     let mut setup = Setup::new("any-of");
     setup.calls(&[wait_any(&[on_pull_7("pull_request"), linear_done("ENG-7")])]);

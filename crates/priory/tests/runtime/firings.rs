@@ -155,7 +155,7 @@ fn a_woken_run_is_refused(name: &str, call: serde_json::Value) -> Setup {
     let replies = setup.replies();
     let (text, failed) = reply(replies.last().unwrap());
     assert!(
-        failed && text.ends_with("already waits on ask 1"),
+        failed && text.ends_with("already waits on ask 1: end your turn; the answer or event arrives as your next prompt"),
         "{replies:?}"
     );
     assert_eq!(withdrawn_reasons(&setup, "asks"), [serde_json::Value::Null]);

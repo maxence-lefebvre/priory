@@ -182,10 +182,13 @@ pub fn respond_tasks(
     call: &Call,
     tasks: Option<&Tasks>,
 ) -> Option<Value> {
-    let Ok(request) = serde_json::from_str::<Value>(line) else {
+    let Ok(mut request) = serde_json::from_str::<Value>(line) else {
         return Some(error(Value::Null, -32700, "parse error"));
     };
     let id = request.get("id")?.clone();
+    if request["method"] == "tools/call" {
+        decode(tools, &mut request["params"]);
+    }
     let params = &request["params"];
     let method = request["method"].as_str().unwrap_or_default();
     if revision::modern(params) || method == "server/discover" {
@@ -222,6 +225,30 @@ pub fn respond_tasks(
         method => return Some(error(id, -32601, &format!("unknown method {method}"))),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// Parses each argument of a `tools/call` that came as a JSON string where the tool's schema wants an
+/// object or an array, as some models send them. Any other string stays, for the tool to refuse.
+fn decode(tools: &Value, params: &mut Value) {
+    let properties = tools
+        .as_array()
+        .and_then(|tools| tools.iter().find(|tool| tool["name"] == params["name"]))
+        .and_then(|tool| tool["inputSchema"]["properties"].as_object());
+    let (Some(properties), Some(arguments)) = (properties, params["arguments"].as_object_mut())
+    else {
+        return;
+    };
+    for (key, value) in arguments.iter_mut() {
+        let wanted = properties
+            .get(key)
+            .and_then(|schema| schema["type"].as_str());
+        if let (Some(wanted @ ("object" | "array")), Value::String(text)) = (wanted, &*value)
+            && let Ok(parsed) = serde_json::from_str::<Value>(text)
+            && (wanted == "object" && parsed.is_object() || wanted == "array" && parsed.is_array())
+        {
+            *value = parsed;
+        }
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
@@ -1106,6 +1133,34 @@ pub(crate) fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_json_string_decodes_only_where_the_schema_wants_that_type() {
+        let call = |arguments: Value| {
+            let mut params = json!({ "name": "wait", "arguments": arguments });
+            decode(&tools(), &mut params);
+            params["arguments"].clone()
+        };
+        let condition = json!({ "type": "time", "until": "1 hour" });
+        assert_eq!(
+            call(json!({ "any": json!([condition]).to_string() })),
+            json!({ "any": [condition] })
+        );
+        assert_eq!(
+            call(json!({ "on": condition.to_string() })),
+            json!({ "on": condition })
+        );
+        for kept in ["[{\"type\"", "5", "[1]"] {
+            assert_eq!(call(json!({ "on": kept })), json!({ "on": kept }), "{kept}");
+        }
+        assert_eq!(call(json!({ "any": "{}" })), json!({ "any": "{}" }));
+        let mut params = json!({ "name": "check_later", "arguments": { "title": "[1]", "when": "{\"until\": \"2 days\"}" } });
+        decode(&tools(), &mut params);
+        assert_eq!(
+            params["arguments"],
+            json!({ "title": "[1]", "when": { "until": "2 days" } })
+        );
+    }
 
     #[test]
     fn the_batch_schema_lists_every_field_and_moment_the_plan_check_takes() {
