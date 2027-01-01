@@ -5,7 +5,7 @@
 use priory_factory::factory::folder_path;
 use serde_json::Value;
 use std::fs;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 /// The parts of the main account's folder that another account's folder links to. Claude Code
@@ -55,9 +55,12 @@ pub fn set_up(main: &Path, folder: &Path) -> Result<Made, String> {
         Ok(_) => return Err(format!("{shown} is not a folder")),
         Err(_) => false,
     };
+    if let Some(why) = exposed(folder).filter(|_| exists) {
+        return Err(why);
+    }
     if fs::symlink_metadata(folder.join(CREDENTIALS)).is_ok() {
         return Err(format!(
-            "{shown} holds a {CREDENTIALS}, so it is signed in already: give a new folder"
+            "{shown} holds a {CREDENTIALS}, so it is signed in already: give a new folder, or add its entry to the runner file by hand, and `priory accounts` then lists each part it lacks"
         ));
     }
     let parts: Vec<&'static str> = PARTS
@@ -94,6 +97,22 @@ pub fn set_up(main: &Path, folder: &Path) -> Result<Made, String> {
         made.links.push(link);
     }
     Ok(made)
+}
+
+/// Why the folder `folder` may not hold a login, if it may not: another user owns it, or its group
+/// or others can open it.
+pub fn exposed(folder: &Path) -> Option<String> {
+    let found = fs::metadata(folder).ok()?;
+    let shown = folder.display();
+    if found.uid() != priory_runtime::peer::own_uid() {
+        return Some(format!(
+            "{shown} belongs to another user: give a folder of your own"
+        ));
+    }
+    let mode = found.mode() & 0o777;
+    (mode & 0o077 != 0).then(|| {
+        format!("{shown} is open to its group or others (mode {mode:o}): run chmod 700 {shown}")
+    })
 }
 
 /// Each part of `PARTS` that `main` holds and `folder` no longer links to it, with what it is now.

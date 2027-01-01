@@ -249,7 +249,7 @@ mod tests {
         let added = with_account(text, &second).unwrap();
         assert!(added.starts_with(text), "{added}");
         let runner: Runner = toml::from_str(&added).unwrap();
-        assert_eq!(runner.accounts, [second.clone()]);
+        assert_eq!(runner.accounts, std::slice::from_ref(&second));
         let third = Account {
             name: "third".to_owned(),
             dir: "/srv/claude \"third\"".to_owned(),

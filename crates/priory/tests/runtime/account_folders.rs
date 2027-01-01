@@ -85,6 +85,14 @@ fn accounts_add_links_a_new_folder_to_the_main_one_and_reports_a_link_that_turne
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(listed["accounts"][1]["name"], "second");
     assert_eq!(listed["accounts"][1]["drift"], json!([]));
+    fs::set_permissions(&second, fs::Permissions::from_mode(0o750)).unwrap();
+    let printed = String::from_utf8(accounts(&setup, &[]).stdout).unwrap();
+    let open = format!(
+        "second: {0} is open to its group or others (mode 750): run chmod 700 {0}",
+        second.display()
+    );
+    assert!(printed.contains(&open), "{printed}");
+    fs::set_permissions(&second, fs::Permissions::from_mode(0o700)).unwrap();
 
     fs::remove_file(second.join("settings.json")).unwrap();
     fs::write(second.join("settings.json"), "{\"model\": \"mine\"}\n").unwrap();
@@ -106,10 +114,12 @@ fn accounts_add_links_a_new_folder_to_the_main_one_and_reports_a_link_that_turne
 fn accounts_add_refuses_a_signed_in_folder_a_file_it_would_replace_and_a_taken_name_and_changes_nothing()
  {
     let setup = folders("accounts-add-refusals");
-    let (signed, held) = (setup.dir.join("signed"), setup.dir.join("held"));
-    fs::create_dir_all(&signed).unwrap();
+    let [signed, held, open] = ["signed", "held", "open"].map(|name| setup.dir.join(name));
+    for (folder, mode) in [(&signed, 0o700), (&held, 0o700), (&open, 0o755)] {
+        fs::create_dir_all(folder).unwrap();
+        fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+    }
     fs::write(signed.join(".credentials.json"), "not read").unwrap();
-    fs::create_dir_all(&held).unwrap();
     fs::write(held.join("settings.json"), "{\"model\": \"mine\"}\n").unwrap();
     let second = setup.dir.join("second");
     assert!(
@@ -121,6 +131,12 @@ fn accounts_add_refuses_a_signed_in_folder_a_file_it_would_replace_and_a_taken_n
     let folders = tree(&setup.dir);
     for (name, folder, refusal) in [
         ("third", &signed, "holds a .credentials.json"),
+        ("third", &signed, "add its entry to the runner file by hand"),
+        (
+            "third",
+            &open,
+            "is open to its group or others (mode 755): run chmod 700",
+        ),
         ("third", &held, "holds settings.json"),
         ("second", &setup.dir.join("other"), "names `second` twice"),
         ("main", &setup.dir.join("other"), "names `main`"),
@@ -154,4 +170,21 @@ fn accounts_add_that_cannot_write_the_runner_file_leaves_no_folder_behind() {
         fs::read_to_string(runners.join("runner.toml")).unwrap(),
         RUNNER
     );
+}
+
+#[test]
+fn accounts_add_is_refused_inside_a_run() {
+    let setup = folders("accounts-add-in-run");
+    let second = setup.dir.join("second");
+    let out = setup
+        .command(env!("CARGO_BIN_EXE_priory"))
+        .env("HOME", setup.dir.join("home"))
+        .env("PRIORY_SESSION", "a-run")
+        .args(["accounts", "add", "second", second.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("only a person runs it"), "{error}");
+    assert!(fs::symlink_metadata(&second).is_err());
 }

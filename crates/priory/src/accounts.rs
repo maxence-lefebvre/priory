@@ -95,6 +95,9 @@ pub(crate) fn accounts(args: Vec<String>) -> ExitCode {
         println!("{}\t{}\t{signed}\t{readings}", account.name, account.folder);
     }
     for (account, entry) in all.iter().zip(&listed) {
+        if let Some(exposed) = entry["exposed"].as_str() {
+            println!("{}: {exposed}", account.name);
+        }
         for drift in entry["drift"].as_array().into_iter().flatten() {
             println!(
                 "{} drifted: {}",
@@ -133,11 +136,11 @@ fn listed(account: &Account, home: &Path, main: &Path, now: Timestamp) -> Value 
             })
         })
         .collect();
-    let drift = match &account.dir {
+    let (drift, exposed) = match &account.dir {
         Some(dir) if !account.main() && !account.main_folder && dir.is_dir() => {
-            folders::drift(main, dir)
+            (folders::drift(main, dir), folders::exposed(dir))
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), None),
     };
     json!({
         "name": account.name,
@@ -148,6 +151,7 @@ fn listed(account: &Account, home: &Path, main: &Path, now: Timestamp) -> Value 
         "error": signed_in.err(),
         "windows": windows,
         "drift": drift,
+        "exposed": exposed,
     })
 }
 

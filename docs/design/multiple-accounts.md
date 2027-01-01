@@ -254,12 +254,15 @@ keeps one copy of what the person configures and links the other folders to it:
 
 `priory accounts add NAME DIR` creates the folder for its owner only, links each part above that
 the main folder holds, and adds the runner file's entry as an `[[accounts]]` table, so the file's
-comments stay. A part the main folder lacks gets no link. It refuses a folder that holds a
-`.credentials.json` or any part it would link, a name or folder that `priory check` would refuse,
-and a runner file that gives `accounts` as an inline list. After a failure, it removes what it
-made. Then it prints the login command. `priory accounts` lists each account with its folder,
+comments stay. A part the main folder lacks gets no link. It refuses a folder that another user
+owns or that its group or others can open, since the login would land there. It also refuses a
+folder that holds a `.credentials.json` or any part it would link, a name or folder that
+`priory check` would refuse, and a runner file that gives `accounts` as an inline list. A folder
+signed in with another tool takes an entry added by hand instead. After a failure, it removes what
+it made. Then it prints the login command. Only a person runs it, since it writes the runner file
+and makes a folder that a run may later use. `priory accounts` lists each account with its folder,
 whether it is signed in, its readings, and each part above that has drifted, such as a
-`settings.json` that is a file and no longer a link. Drift is reported and never repaired by
+`settings.json` that is a file and no longer a link, and a folder that others can open. Drift is reported and never repaired by
 itself, since the person may have meant it.
 
 A linked `settings.json` runs the person's status line command in the other folder's sessions
