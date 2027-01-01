@@ -48,10 +48,18 @@ function choice(pick) {
   return { id: pick.id, state: "open", options, note: null, chosen: null, recommended: pick.recommended ?? null };
 }
 
+/** The longest quote of a row the web view shows, in characters, as the daemon cuts its own. */
+const QUOTE = 280;
+
 /**
- * @param {any} section @param {any} row @param {number} index @param {number} now
+ * @param {any} section @param {any} row @param {number} index @param {number} now @param {any[]} placed
+ *   the report's threads on rows without an id, each found by its section and place
  */
-function row(section, row, index, now) {
+function row(section, row, index, now, placed) {
+  const quote = [row.key, row.text].filter(Boolean).join(" ");
+  const own = row.id == null
+    ? placed.filter((thread) => thread.anchor.section === section.id && thread.anchor.index === index)
+    : row.comments ?? [];
   return {
     // A row without an id goes by its place: a number, which no row id (a string) equals.
     id: JSON.stringify([section.id, row.id ?? index]),
@@ -62,9 +70,14 @@ function row(section, row, index, now) {
     owner: row.owner ?? null,
     time: when(row.time, now),
     pick: row.pick ? choice(row.pick) : null,
-    // The row's own id, which a comment names; a row without one takes no comments.
+    // The row's own id, which a comment names; a row without one is named by its section and place.
     target: row.id ?? null,
-    threads: (row.comments ?? []).map((/** @type {any} */ thread) => ({
+    section: section.id,
+    index,
+    // A block section's rows stand in for its numbers, chart, table or paragraphs, which take no comment yet.
+    commentable: !section.kind,
+    quote: quote.length > QUOTE ? `${quote.slice(0, QUOTE)}…` : quote,
+    threads: own.map((/** @type {any} */ thread) => ({
       ...comment(thread, now),
       resolved: thread.resolved,
       replies: thread.replies.map((/** @type {any} */ reply) => comment(reply, now)),
@@ -83,6 +96,7 @@ const comment = (entry, now) => ({ id: entry.id, author: entry.author, when: whe
  */
 export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const { report } = read;
+  const placed = (report.comments ?? []).filter((/** @type {any} */ thread) => thread.anchor?.kind === "row" && thread.anchor.row == null && thread.part !== "gone");
   const needle = query.trim().toLowerCase();
   const picks = report.sections.flatMap((/** @type {any} */ section) => section.rows).map((/** @type {any} */ row) => row.pick).filter(Boolean);
   const agreed = picks.filter((/** @type {any} */ pick) => pick.chosen != null).length;
@@ -92,7 +106,7 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const left = !picks.length ? "" : open ? ` ${open} ${open === 1 ? "pick" : "picks"} to agree.` : " Every pick is agreed.";
   /** @type {Section[]} */
   const sections = report.sections.map((/** @type {any} */ section) => {
-    const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now))
+    const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, placed))
       .filter((/** @type {Row} */ candidate) => view !== "picks" || candidate.pick?.state === "open");
     // A filter kept from another report applies only through the chips this section still shows.
     const state = filters[section.id]?.state ?? "all";

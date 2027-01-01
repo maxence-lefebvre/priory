@@ -1027,7 +1027,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rbar .iconbtn { color: var(--text-2); }
 .rbar .iconbtn[aria-disabled="true"] { color: var(--text-3); opacity: 0.5; }
 .rbar .iconbtn[aria-pressed="true"] { background: var(--action-soft); color: var(--action-text); }
-.rdate { padding-right: 8px; font: 600 var(--type-small) var(--font-ui); font-variant-numeric: tabular-nums; }
+.rdate { padding-right: 8px; font: 600 var(--type-small) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .rbar .btn { margin-right: 4px; }
 .rsearch { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
 .rsearch input { flex: 1; min-width: 0; height: var(--control); padding: 0 12px; font: 400 16px/1 var(--font-ui); color: var(--text); background: var(--surface); border: 1px solid var(--control-line); border-radius: var(--radius-md); }
@@ -1086,8 +1086,8 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 @container (min-width: 720px) {
   .rrow { grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-5); }
   .rrow > * { grid-column: 1 / -1; }
-  .rrow > .rl1, .rrow > .rl2 { grid-column: 1; }
-  .rrow > .rpick { grid-column: 2; grid-row: 1 / span 2; justify-self: end; align-self: start; }
+  .rrow > .rmain { grid-column: 1; }
+  .rrow > .rpick { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; }
   .rrow > .rpick + .rpending { grid-column: 2; justify-self: end; }
 }
 /* Beside the shelf, the reader takes the sections' column once it has the room for it. */
@@ -1099,6 +1099,88 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 @media (pointer: coarse) {
   .rpick { gap: 8px; }
   .rpick button { min-height: var(--control); }
+}
+.rmain { position: relative; isolation: isolate; display: grid; gap: 8px; min-width: 0; }
+
+/* Comment mode on a report (DESIGN.md, Reports, Comment mode). */
+.btn.rcmt { gap: 6px; padding: 0 12px; }
+.btn.rcmt.on { background: var(--emph); color: var(--on-emph); }
+.btn.rcmt.on kbd { background: transparent; color: inherit; border-color: currentColor; }
+.btn.rcmt[aria-disabled="true"] { color: var(--text-3); }
+.rcount { min-width: 18px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--you); color: var(--on-you); font: 600 12px/18px var(--font-ui); text-align: center; }
+.rcmt.on .rcount { background: var(--on-emph); color: var(--emph); }
+.rclosed { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; font: 500 var(--type-small) var(--font-ui); color: var(--text-3); white-space: nowrap; }
+.rband, .rlive { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 10px var(--gutter); font: 400 var(--type-small) var(--font-ui); }
+.rband { background: var(--you-soft); border-bottom: 1px solid var(--you-line); }
+.rband > .ico { flex: none; margin-top: 1px; color: var(--you); }
+.rband p, .rlive p { flex: 1; min-width: 0; }
+.rband small { display: block; color: var(--text-2); font-size: 13px; }
+.rlive { align-items: center; background: var(--raised); border-bottom: 1px solid var(--line); }
+.rlive > .ico { flex: none; color: var(--ok-text); }
+.rdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tile-live); animation: rpulse 1.4s ease-in-out infinite; }
+@keyframes rpulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .rdot { animation: none; } }
+.rwait { display: flex; align-items: center; gap: 8px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rnote { display: flex; align-items: flex-start; gap: 8px; max-width: var(--measure); padding: 10px 12px; border-radius: var(--radius-md); background: var(--raised); font: 400 var(--type-small) var(--font-ui); }
+.rnote > .ico { flex: none; margin-top: 3px; color: var(--text-2); }
+.rnote > :not(.ico) { flex: 1; min-width: 0; }
+.rnote.warn { background: color-mix(in srgb, var(--warn-text) 12%, var(--surface)); }
+.rnote.warn > .ico { color: var(--warn-text); }
+.rnote .racts { margin-top: 6px; }
+.rgone { display: grid; gap: 8px; margin-top: 8px; }
+/* In the mode a row is a button under its words, so a tap anywhere on them opens its draft. */
+.rpart { position: absolute; inset: -6px; z-index: 0; border-radius: var(--radius-md); cursor: pointer; outline: 1px dashed color-mix(in srgb, var(--you-line) 30%, transparent); }
+.rpart:hover { outline: 1px solid var(--you-line); }
+.rpart:focus-visible { outline: 2px solid var(--action-text); outline-offset: 0; }
+.rrow.has .rpart { background: color-mix(in srgb, var(--you-soft) 60%, transparent); }
+.rpart[aria-expanded="true"] { background: var(--you-soft); outline: 2px solid var(--you-line); }
+.commenting .rmain > :is(.rl1, .rl2) { position: relative; z-index: 1; pointer-events: none; }
+.rpin { position: absolute; z-index: 2; top: -14px; right: -10px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--you); color: var(--on-you); font: 700 12px/20px var(--font-ui); text-align: center; pointer-events: none; }
+.rdraft { display: grid; gap: 2px; max-width: var(--measure); padding: 8px 12px 2px; border-radius: var(--radius-md); background: var(--you-soft); }
+.rdraft .rwho { overflow-wrap: anywhere; }
+.rdraft .rwho b { color: var(--text); }
+.rdraft .racts { margin-left: -12px; }
+.rbox { display: grid; gap: 8px; max-width: var(--measure); padding: 10px 12px; border: 1px solid var(--you-line); border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 4px 16px rgb(0 0 0 / 0.08); }
+.rquote { padding: 2px 0 2px 8px; border-left: 3px solid var(--you-line); font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.rbox textarea { min-height: 72px; padding: 8px 10px; }
+.rbox .racts, .rcompose .racts { justify-content: flex-end; }
+.rhint { flex: 1 1 160px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+.rside { display: none; }
+.rsh { font: 600 var(--type-small) var(--font-ui); }
+.rempty { font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rdlist { list-style: none; display: grid; gap: 8px; }
+.rdlist li { display: grid; gap: 2px; padding: 8px 10px 0; border-radius: var(--radius-md); background: var(--you-soft); }
+.rdlist li.gone { background: color-mix(in srgb, var(--warn-text) 12%, var(--surface)); }
+.rdlist .racts { margin-left: -12px; }
+.rq { display: flex; gap: 6px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); overflow-wrap: anywhere; }
+.rn { flex: none; font-weight: 700; color: var(--you); }
+.rkeys { display: grid; gap: 4px; margin-top: 4px; font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); }
+@media (hover: none) and (pointer: coarse) { .rkeys { display: none; } }
+@container (max-width: 480px) { .btn.rcmt kbd { display: none; } }
+.rdock { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--you-line); background: var(--you-soft); }
+.rdock p { flex: 1; min-width: 0; font: 400 var(--type-small) var(--font-ui); }
+.rdock small { display: block; font: 400 var(--type-caption) var(--font-ui); color: var(--text-2); }
+.rdock .btn[aria-disabled="true"] { background: var(--raised); color: var(--text-3); }
+.rdock.held { border-top-color: var(--emph); background: var(--emph); color: var(--on-emph); }
+.rdock.held .btn { background: var(--surface); color: var(--text); }
+.rdock.held .btn kbd { background: transparent; color: inherit; border-color: currentColor; }
+.rdock .drain { margin-left: 0; }
+.rsub { margin-top: 4px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rleft { list-style: none; display: grid; gap: 6px; margin-top: 12px; }
+.rleft li { display: flex; gap: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--you-soft); font: 400 var(--type-small) var(--font-ui); overflow-wrap: anywhere; }
+.rleft .rq { display: block; }
+.rstack { display: grid; gap: 8px; margin-top: 16px; }
+.sheet .rstack .btn { height: auto; min-height: 52px; padding: 10px 14px; justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.25; }
+.rstack .btn > span { display: block; }
+.rstack .btn small { display: block; margin-top: 2px; font: 400 var(--type-caption) var(--font-ui); opacity: 0.85; }
+.rstack .ghost { justify-content: center; }
+/* With room, the drafts sit beside the report in the mode, and the sections go back to their strip. */
+@container (min-width: 900px) {
+  .report.commenting .rbody { grid-template-columns: minmax(0, 1fr) 280px; column-gap: var(--space-5); }
+  .report.commenting .rbody .jump { grid-column: 1 / -1; flex-direction: row; border-top: 1px solid var(--line); border-right: 0; border-bottom: 1px solid var(--line); padding: 8px var(--gutter); overflow-x: auto; }
+  .report.commenting .rbody .jump a { border-radius: 0; }
+  .report.commenting .rside { display: grid; gap: 8px; position: sticky; top: 56px; align-self: start; margin: 12px var(--gutter) 24px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); max-height: calc(100dvh - 260px); overflow-y: auto; }
+  .report.commenting .rlistbtn, .report.commenting .rgone { display: none; }
 }
 
 /* Reports (DESIGN.md, Reports): the shelf beside the reader, from 600 px. */

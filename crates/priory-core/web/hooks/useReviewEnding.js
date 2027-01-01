@@ -21,7 +21,8 @@ export const readKept = (key) => {
     return null;
   }
 };
-const keep = (key, value) => (value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
+/** Keeps `value` on this device under `key`, or drops the key for null. */
+export const keep = (key, value) => (value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)));
 
 /**
  * The end's words for review `id`, a task's or a pull request's, on pull request `pull`

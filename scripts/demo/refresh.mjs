@@ -137,7 +137,8 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
 
 // Changes a task the page does not show, so the listings change and the page reads again.
 let changes = 0;
-const change = () => execFileSync("sqlite3", [join(dir, "state.db"), `UPDATE tasks SET tldr = 'Probe ${++changes}' WHERE id = 2; UPDATE revision SET value = value + 1;`]);
+// `sql` changes the state too, in the same write.
+const change = (sql = "") => execFileSync("sqlite3", [join(dir, "state.db"), `${sql} UPDATE tasks SET tldr = 'Probe ${++changes}' WHERE id = 2; UPDATE revision SET value = value + 1;`]);
 
 // Samples every frame until the page read again and a second passed, then returns what it saw.
 const SAMPLE = (probe) => `new Promise((done) => {

@@ -33,7 +33,7 @@ const NOW = Date.parse("2026-11-25T09:00:00Z");
 process.env.TZ = "UTC";
 const held = new WeakSet();
 
-function draw(t, { size = "wide", read = READ, reports = REPORTS, shown = "1", href = `/reports/${encodeURIComponent(shown)}`, pending = false, error = null } = {}) {
+function draw(t, { size = "wide", read = READ, reports = REPORTS, shown = "1", href = `/reports/${encodeURIComponent(shown)}`, pending = false, error = null, tasks = [{ id: 1, key: "cli:bonjour-1" }] } = {}) {
   const cache = client({ api: async () => ({}) });
   t.after(() => cache.clear());
   if (!held.has(t)) t.mock.timers.enable({ apis: ["Date"], now: NOW });
@@ -44,7 +44,7 @@ function draw(t, { size = "wide", read = READ, reports = REPORTS, shown = "1", h
   if (error) cache.getQueryCache().build(cache, { queryKey: key }).setState({ status: "error", error });
   else if (!pending) cache.setQueryData(key, read);
   cache.setQueryData(["reports"], reports);
-  cache.setQueryData(keyOf("tasks"), { tasks: [{ id: 1, key: "cli:bonjour-1" }] });
+  cache.setQueryData(keyOf("tasks"), { tasks });
   return renderToStaticMarkup(<QueryClientProvider client={cache}><Place.Provider value={{ size, href, at: where(href) }}><Reports /></Place.Provider></QueryClientProvider>);
 }
 
@@ -81,13 +81,21 @@ test("a person's comment in a thread shows as typed, and an agent's as markdown"
   assert.match(html, /<div class="rsay"><div class="md"><p>Fixed in <strong>one<\/strong> place\.<\/p><\/div><\/div>/);
 });
 
-test("a row's threads take a reply, a resolve or a reopen, and the newest report takes comments", (t) => {
+test("a row's threads take a reply, a resolve or a reopen, and the toolbar's one Comment button replaces each row's", (t) => {
   const html = draw(t);
-  assert.match(html, /<details class="rthreads"><summary><svg[^>]*>.*?<\/svg>2 comments<\/summary><div class="rthread" aria-label="Thread 5"><ol><li><p class="rwho"><b>person<\/b> <span>[^<]+<\/span><\/p><p class="rsay typed">why later\?<\/p><\/li><li><p class="rwho"><b>agent<\/b> <span>[^<]+<\/span><\/p><div class="rsay"><div class="md"><p>needs a &lt;b&gt;repro&lt;\/b&gt;<\/p><\/div><\/div><\/li><\/ol>/);
+  assert.match(html, /<details class="rthreads"><summary><svg[^>]*>.*?<\/svg>2 comments<\/summary><div class="rthread" aria-label="Thread 5" data-thread="5"><ol><li><p class="rwho"><b>person<\/b> <span>[^<]+<\/span><\/p><p class="rsay typed">why later\?<\/p><\/li><li><p class="rwho"><b>agent<\/b> <span>[^<]+<\/span><\/p><div class="rsay"><div class="md"><p>needs a &lt;b&gt;repro&lt;\/b&gt;<\/p><\/div><\/div><\/li><\/ol>/);
   assert.match(html, /<p class="racts"><button type="button" id="reply-5" class="ghost" aria-disabled="false">Reply<\/button><button type="button" id="resolve-5" class="ghost" aria-disabled="false">Resolve<\/button><\/p><\/div>/);
   assert.match(html, /<p class="note rresolved"><svg[^>]*>.*?<\/svg><span>Resolved: seen<\/span><button type="button" id="reopen-7" class="ghost" aria-disabled="false">Reopen<\/button><\/p>/);
-  assert.equal(html.match(/>Comment<\/button>/g).length, 2, "each row with its own id");
-  assert.ok(!draw(t, { shown: "0", read: { ...READ, report: { ...READ.report, task: 0 } } }).includes(">Comment</button>"), "an older report takes replies only");
+  assert.match(html, /<button type="button" class="btn secondary rcmt" aria-pressed="false" aria-keyshortcuts="C" aria-disabled="false"><svg[^>]*>.*?<\/svg>Comment<kbd aria-hidden="true">C<\/kbd><\/button><\/div>/);
+  assert.equal(html.match(/>Comment</g).length, 1, "no row has a Comment button of its own");
+});
+
+test("a report whose task ended says comments are closed before anyone types, and stays readable", (t) => {
+  const html = draw(t, { tasks: [{ id: 1, key: "cli:bonjour-1", state: "done" }] });
+  assert.match(html, /<span class="rclosed"><svg[^>]*>.*?<\/svg>Comments closed<\/span><\/div>/);
+  assert.match(html, /<div class="rnote"><svg[^>]*>.*?<\/svg><p><b>Comments are closed\.<\/b> This report&#x27;s task is done, so no agent reads new comments or replies\. The report stays readable\.<\/p><\/div>/);
+  assert.ok(!html.includes(">Reply</button>"), "a reply would be refused too");
+  assert.match(html, />Resolve<\/button>/, "resolving wakes no one, so it stays");
 });
 
 test("another runner's report links to its task there, and one cut on the log says where its sections are", (t) => {

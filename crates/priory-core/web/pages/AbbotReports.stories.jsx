@@ -121,6 +121,19 @@ export const ReportsBesideTalk = { args: { href: "/abbots/bonjour#talk" }, globa
 /** A report open at 1280 px: the reader in the main column, the directory and the side column kept. */
 export const ReportOpen = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes() } };
 
+/** A report open on the abbot's page takes comments the same way: its Comment button turns the mode on. */
+export const ReportInCommentMode = {
+  args: { href: "/abbots/bonjour?report=laptop%3A7#reports" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes() },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await tap(await view.findByRole("button", { name: "Comment" }));
+    await waitFor(() => expect(view.getByRole("region", { name: "Comment mode" })).not.toBeNull());
+    await expect(canvasElement.querySelectorAll(".report .rpart").length).toBeGreaterThan(0);
+  },
+};
+
 /** A report open on a phone: it takes the screen, under a back link named after the abbot. */
 export const ReportOpenOnAPhone = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "phone" } }, parameters: { server: routes() } };
 

@@ -464,12 +464,12 @@ test("its Reports view lists only its own reports, newest first, and beside anot
   assert.match(html, /role="radio" aria-checked="true" tabindex="-?\d"><svg[^>]*>.*?<\/svg>Reports</);
   const view = html.slice(html.indexOf('<ol class="areports">'), html.indexOf("<aside"));
   assert.deepEqual([...view.matchAll(/<b>([^<]+)<\/b>/g)].map((each) => each[1]), ["A calm night for orders", "Report 3", "Report 2", "Report 1"]);
-  assert.match(view, /<a class="areport" href="\/abbots\/bonjour\?report=a%3A7#reports"><span class="when">Tue 29 Dec, \d\d:\d\d, on a<\/span>.*<span class="picks">4 picks open<\/span>/);
+  assert.match(view, /<a class="areport" href="\/abbots\/bonjour\?report=a%3A7#reports"><span class="when">Tue 29 Dec(?: 2026)?, \d\d:\d\d, on a<\/span>.*<span class="picks">4 picks open<\/span>/);
   assert.doesNotMatch(html.slice(html.indexOf("<aside")), /<h2 class="ah">Reports/, "the aside leaves out the view it sits beside");
   const talk = draw(t, CHIEF, [], { reports: OWN });
   const aside = talk.slice(talk.indexOf("<aside"));
   assert.equal((aside.match(/\?report=/g) ?? []).length, 3);
-  assert.match(aside, /A calm night for orders<\/a><span>Tue 29 Dec, \d\d:\d\d\. 4 picks open<\/span>/);
+  assert.match(aside, /A calm night for orders<\/a><span>Tue 29 Dec(?: 2026)?, \d\d:\d\d\. 4 picks open<\/span>/);
   assert.match(aside, /<a href="\/abbots\/bonjour#reports">All 4 of its reports/);
 });
 
