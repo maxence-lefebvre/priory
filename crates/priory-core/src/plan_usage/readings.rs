@@ -108,28 +108,30 @@ pub fn probe_stream(stream: &str, at: Timestamp) -> Option<Snapshot> {
 /// The Claude account of this machine's config, `$CLAUDE_CONFIG_DIR/.claude.json` or else
 /// `~/.claude.json`: its `oauthAccount.accountUuid`, or `default` when it names none.
 pub fn account() -> String {
+    identity(&priory_runtime::servers::claude_config()).unwrap_or_else(|| DEFAULT.to_owned())
+}
+
+/// The `oauthAccount.accountUuid` of the Claude config file `path`, if it names one.
+pub fn identity(path: &Path) -> Option<String> {
     // The config can hold megabytes, so it is read again only once it changed.
-    static KNOWN: Mutex<Option<(PathBuf, SystemTime, String)>> = Mutex::new(None);
-    let path = priory_runtime::servers::claude_config();
-    let modified = std::fs::metadata(&path).and_then(|file| file.modified());
-    let Ok(modified) = modified else {
-        return DEFAULT.to_owned();
-    };
+    type Known = BTreeMap<PathBuf, (SystemTime, Option<String>)>;
+    static KNOWN: Mutex<Known> = Mutex::new(BTreeMap::new());
+    let modified = std::fs::metadata(path)
+        .and_then(|file| file.modified())
+        .ok()?;
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((known_path, at, account)) = known.as_ref()
-        && *known_path == path
+    if let Some((at, account)) = known.get(path)
         && *at == modified
     {
         return account.clone();
     }
-    let account = std::fs::read_to_string(&path)
+    let account = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|config| named(&config["oauthAccount"]["accountUuid"]))
-        .unwrap_or_else(|| DEFAULT.to_owned());
-    *known = Some((path, modified, account.clone()));
+        .and_then(|config| named(&config["oauthAccount"]["accountUuid"]));
+    known.insert(path.to_owned(), (modified, account.clone()));
     account
 }
 

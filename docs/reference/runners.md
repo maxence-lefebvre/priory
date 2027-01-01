@@ -29,6 +29,9 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `moves.offer` | boolean | no | `true` | Whether this machine offers its tasks. It takes other runners' offers either way | `false` |
 | `moves.offer_after` | duration | no | `"10m"` | How long a task that never started waits for room before this machine offers it | `"30m"` |
 | `moves.prefer_clones` | boolean | no | `true` | Whether a runner with a clone of the task's repository gets the offer first | `false` |
+| `accounts` | list of tables | no | none | This machine's other Claude accounts, in the order the daemon tries them after `main`. See [Accounts](#accounts) | `[{ name = "second", dir = "~/.claude-second" }]` |
+| `accounts.name` | string | yes | | The account's name, the same on every runner that has the account | `"second"` |
+| `accounts.dir` | string | yes | | The account's config folder: `~/` and a path, or an absolute path | `"~/.claude-second"` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 
@@ -61,6 +64,27 @@ with the reason `runner desktop's filter !project=oss holds it until 18:00`. The
 filter's timezone, with the weekday when it is not today, such as `Mon 08:00`. A filter with no
 window holds its tasks with no time. [runners.md](../daemon/runners.md#placing-tasks-with-filters)
 says when each runner checks them.
+
+## Accounts
+
+`accounts` names this machine's other Claude accounts, each by a name and its config folder. The
+main account, named `main`, is the one the daemon runs with: the folder of `$CLAUDE_CONFIG_DIR`,
+else `~/.claude`. It needs no entry and always comes first. The others follow in the file's order.
+
+```toml
+platform = { os = "linux" }
+accounts = [{ name = "second", dir = "~/.claude-second" }]
+```
+
+- `priory check` refuses an entry named `main`, two entries with one name or one folder, and a
+  folder that is empty or relative.
+- It warns for an entry whose folder is the main account's. That entry shows `main`'s readings.
+- Sign a folder in once with `CLAUDE_CONFIG_DIR=~/.claude-second claude auth login`. Priory never
+  signs a folder in or out, and never reads its credentials.
+
+[`priory accounts`](cli.md#priory-accounts) lists each account, whether it is signed in, and its
+readings. The daemon probes each account for them. No run uses an account other than `main` yet.
+See [spend.md](../daemon/spend.md#several-accounts).
 
 ## Several runners
 

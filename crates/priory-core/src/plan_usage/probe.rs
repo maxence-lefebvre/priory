@@ -39,8 +39,11 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 /// When each account was last probed.
 static LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 
-/// Keeps the reading of a probe that ended, or starts one when `due` says so and this machine's
-/// account was not probed for as long as it says.
+/// Keeps the reading of a probe that ended, or starts one of the first of this runner's accounts,
+/// `main` first, that `due` asks for and that was not probed for as long as it says, and at most
+/// once every `SLOW` for an account other than `main`. With a token in the daemon's environment,
+/// every folder reads one account, so only `main` is probed. It records the daemon's environment
+/// first, so a command from another shell names the same main account.
 pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
     let mut running = RUNNING
         .lock()
@@ -75,33 +78,58 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     if !claude {
         return Ok(());
     }
-    let account = readings::account();
     let caps = super::caps(factory);
     let now = priory_runtime::clock::wall();
-    let files: Vec<_> = caps
-        .iter()
-        .map(|(window, cap)| {
-            let file = match &cap.source {
-                Some(source) => super::read_source(source, *window),
-                None => super::read(),
-            };
-            (*window, file, cap.max_age())
-        })
-        .collect();
+    super::accounts::record(home);
+    for account in &super::accounts::here(factory) {
+        let Some(id) = account.readings() else {
+            continue;
+        };
+        if let Some(started) = start(db, factory, home, &caps, account, id, now)? {
+            *running = Some(started);
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// Starts a probe of `account`, whose readings are kept under `id`, when `due` says so and it was
+/// not probed for as long as it says. Only the main account dates its windows by the snapshot.
+fn start(
+    db: &Connection,
+    factory: &Factory,
+    home: &Path,
+    caps: &BTreeMap<PlanWindow, priory_factory::usage::UsageCap>,
+    account: &super::accounts::Account,
+    id: &str,
+    now: Timestamp,
+) -> rusqlite::Result<Option<Running>> {
     let recent = LAST
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(&account)
+        .get(id)
         .is_some_and(|at| priory_runtime::clock::since(*at) < EVERY);
-    date(home, &account, &files, recent, now);
-    let statuses = super::statuses(&caps, home, now, &TimeZone::system());
+    if account.main() {
+        let files: Vec<_> = caps
+            .iter()
+            .map(|(window, cap)| {
+                let file = match &cap.source {
+                    Some(source) => super::read_source(source, *window),
+                    None => super::read(),
+                };
+                (*window, file, cap.max_age())
+            })
+            .collect();
+        date(home, id, &files, recent, now);
+    }
+    let statuses = super::statuses_of(caps, home, id, account.main(), now, &TimeZone::system());
     for status in &statuses {
         if let Some(shown) = status
             .shown
             .as_ref()
             .filter(|shown| !shown.pending.is_empty())
         {
-            readings::ask(home, &account, status.window, &shown.pending);
+            readings::ask(home, id, status.window, &shown.pending);
         }
     }
     let waiting = || -> rusqlite::Result<bool> {
@@ -112,35 +140,40 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
         )?;
         Ok(queued || crate::keep_busy::could_pick(db, factory)?)
     };
-    let Some(every) = due(&statuses, waiting)? else {
-        return Ok(());
+    let Some(mut every) = due(&statuses, waiting)? else {
+        return Ok(None);
     };
+    // No run waits on another account's reading yet, and each probe spends a little of its plan.
+    if !account.main() {
+        every = every.max(SLOW);
+    }
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if last
-        .get(&account)
+        .get(id)
         .is_some_and(|at| priory_runtime::clock::since(*at) < every)
     {
-        return Ok(());
+        return Ok(None);
     }
-    last.insert(account.clone(), priory_runtime::clock::instant());
+    last.insert(id.to_owned(), priory_runtime::clock::instant());
     let dir = home.join("usage");
-    let stream = dir.join(format!("probe-{account}.jsonl"));
-    let env = crate::secrets::daemon_env(factory);
+    let stream = dir.join(format!("probe-{id}.jsonl"));
+    let mut env = crate::secrets::daemon_env(factory);
+    if let Some(folder) = &account.dir {
+        env = env.set("CLAUDE_CONFIG_DIR", folder);
+    }
     match runtime::probe_claude(&dir, &stream, &env, TIMEOUT) {
-        Ok(script) => {
-            *running = Some(Running {
-                script,
-                account,
-                stream,
-            });
-        }
+        Ok(script) => Ok(Some(Running {
+            script,
+            account: id.to_owned(),
+            stream,
+        })),
         Err(error) => {
             let why = format!("cannot start claude: {error}");
-            readings::failed(home, &account, &why, now);
+            readings::failed(home, id, &why, now);
             eprintln!("priory daemon: usage probe: {why}");
+            Ok(None)
         }
     }
-    Ok(())
 }
 
 /// How long after the last probe a new one may run, if the caps want one: a cap holds while a
