@@ -2,15 +2,16 @@
 //! that wrote it: queued in the write's transaction, then published on the log as `priory abbot
 //! say` publishes a message, under a key that makes a second publish the same message.
 
-use super::threads::{self, Woken};
+use super::threads::{self, Named, Woken};
 use priory_factory::factory::Factory;
 use rusqlite::{Connection, Transaction, params};
 
 /// The longest message to an abbot, in bytes, which keeps each of its log posts under 64 KB.
 pub const MESSAGE_BYTES: usize = 60 * 1024;
 
-/// What the message to the abbot calls task `task`'s report: its headline and date, and its task.
-pub(super) fn named(tx: &Transaction, task: i64, state: &str) -> rusqlite::Result<String> {
+/// How the message to the abbot names task `task`'s report: by what Priory knows, its date when it
+/// is one, its task and the task's state, with its headline to quote under them.
+pub(super) fn named(tx: &Transaction, task: i64, state: &str) -> rusqlite::Result<Named> {
     let (date, headline): (Option<String>, Option<String>) = tx.query_row(
         "SELECT json_extract(report, '$.date'),
            coalesce(json_extract(report, '$.headline'), json_extract(report, '$.greeting'))
@@ -18,16 +19,17 @@ pub(super) fn named(tx: &Transaction, task: i64, state: &str) -> rusqlite::Resul
         [task],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let headline = headline.unwrap_or_default().replace(['\n', '\r'], " ");
-    Ok(format!(
-        "your report \"{headline}\" of {}, from task {task}, which is {state}",
-        date.unwrap_or_default()
-    ))
+    let date = date.filter(|date| date.parse::<jiff::civil::Date>().is_ok());
+    let of = date.map(|date| format!(" of {date}")).unwrap_or_default();
+    Ok(Named {
+        words: format!("your report{of}, from task {task}, which is {state}"),
+        headline: headline.filter(|headline| !headline.is_empty()),
+    })
 }
 
 /// The number of the first comment of `woken` that takes the block for `report` past
 /// `MESSAGE_BYTES`, if one does.
-pub(super) fn too_long(woken: &[Woken], report: &str) -> Option<usize> {
+pub(super) fn too_long(woken: &[Woken], report: &Named) -> Option<usize> {
     (1..=woken.len())
         .find(|count| threads::wake_block(&woken[..*count], report).len() > MESSAGE_BYTES)
 }

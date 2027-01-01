@@ -971,8 +971,9 @@ pub(crate) fn comment_in(
                     abbot::queue(tx, abbot, &line)?;
                     to = format!(", for abbot {abbot}");
                 } else {
-                    let yours = (thread, threads::YOURS);
-                    let line = threads::wake_line(&wrote, kind, &place, quote, yours, text);
+                    let yours = threads::Named::yours();
+                    let line =
+                        threads::wake_line(&wrote, kind, &place, quote, (thread, &yours), text);
                     if let Err(error) =
                         crate::tools::say(tx, task, &line, &state, &factory.workflows)?
                     {

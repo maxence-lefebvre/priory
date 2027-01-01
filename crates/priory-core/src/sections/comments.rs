@@ -230,7 +230,7 @@ pub(crate) fn send_in(
         abbot::queue(tx, id, &threads::wake_block(&woken, &named))?;
         to = format!(", for abbot {id}");
     } else {
-        let block = threads::wake_block(&woken, threads::YOURS);
+        let block = threads::wake_block(&woken, &threads::Named::yours());
         if let Err(why) = crate::tools::say(tx, task, &block, &state, &factory.workflows)? {
             return Ok(Err(why));
         }

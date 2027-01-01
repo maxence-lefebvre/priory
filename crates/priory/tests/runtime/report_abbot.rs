@@ -60,9 +60,12 @@ fn two_comments_on_a_done_report_wake_its_abbot_once_and_its_reply_lands_in_the_
     let message = heard[0].as_str().unwrap();
     assert!(
         message.starts_with(
-            "The person sent 2 comments on your report \"Bonjour, Sam\" of 2026-11-20, from task 1, \
-             which is done."
+            "The person sent 2 comments on your report of 2026-11-20, from task 1, which is done."
         ),
+        "{message}"
+    );
+    assert!(
+        message.contains("\nIts headline:\n> Bonjour, Sam\n"),
         "{message}"
     );
     assert!(message.contains("Comment 1, thread 1, on a row:\n> row eng-2409\n> Release build pauses\n| Did the fix land?"));

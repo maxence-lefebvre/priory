@@ -459,11 +459,15 @@ the comments are stored once and the abbot wakes once. A message the log refused
 under the key it was given, and the daemon publishes it again after each good try on its log and
 at its start. The log holds one message per key, so a second publish adds nothing.
 
-The message names the report, then holds the same numbered block, with the report's text behind
-`>` and the person's behind `|`:
+The message names the report only by what Priory knows: its date, when it is one, its task and the
+task's state. The headline is the agent's text, so it follows on its own `>` lines, split at every
+line break. Then comes the same numbered block, with the report's text behind `>` and the person's
+behind `|`:
 
 ```text
-The person sent 2 comments on your report "Good morning" of 2026-12-29, from task 7, which is done. Reply to each in its thread with `priory report reply THREAD TEXT`. ...
+The person sent 2 comments on your report of 2026-12-29, from task 7, which is done. Reply to each in its thread with `priory report reply THREAD TEXT`. ...
+Its headline:
+> Good morning
 
 Comment 1, thread 12, on a row:
 > row err-101
@@ -473,7 +477,8 @@ Comment 1, thread 12, on a row:
 
 A message must stay under the 64 KB of a log post: past 60 KB, the comment that crosses it is
 refused by its number, and nothing is stored. A reopened thread also reaches the abbot, as
-`The person reopened thread 12, ...` with the part's quote. Resolve only marks the thread resolved
+`The person reopened thread 12, ...` with the headline and the part's quote behind `>`, and so
+does a single comment or reply. Resolve only marks the thread resolved
 and tells nobody, as it does on a task that runs.
 
 ### What the abbot's state does to them
