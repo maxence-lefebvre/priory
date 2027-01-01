@@ -1921,10 +1921,41 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .alatestreports { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 0 0 4px; padding: 0; font: 400 13px/1.5 var(--font-ui); color: var(--text-2); }
 .alatestreports li { display: flex; flex-direction: column; }
 .alatestreports a { font: 600 14px/1.45 var(--font-ui); color: var(--action-text); overflow-wrap: anywhere; }
-.alatestreports a[aria-current="page"] { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .abbot.v-report { flex: 1; }
 .abbot.v-report .amain > .top { padding-left: 0; background: var(--surface); }
 .aback { margin: 14px 0 0; } .aback a { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; color: var(--action-text); font-weight: 600; }
+/* A report one of its wakes wrote, as a card in the talk under that wake. */
+.th > .acard { list-style: none; }
+.acard article { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--control-line); border-radius: var(--radius-md); background: var(--surface); font: 400 14px/1.5 var(--font-ui); color: var(--text); }
+.acard-by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font: 400 13px var(--font-ui); color: var(--text-2); }
+.acard-by b { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.acard h2 { margin: 0; font: 600 17px/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.acard-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.acard-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.acard-foot .picks { padding: 1px 8px; border: 1px solid var(--action); border-radius: var(--radius-sm); font: 600 13px/20px var(--font-ui); color: var(--action-text); }
+.acard-foot a { display: inline-flex; align-items: center; min-height: 40px; margin-left: auto; font-weight: 600; color: var(--action-text); }
+@media (pointer: coarse) { .acard-foot a { min-height: 44px; } }
+/* A wide screen: the report in the main column, its abbot's talk beside it, one message box under the report. */
+.abbot.v-report.talking .abody { padding-top: 0; }
+.atalkside { display: flex; flex-direction: column; padding-bottom: 8px; border-left: 1px solid var(--line); padding-left: 20px; }
+.atalkside .ah { padding-top: 18px; font-size: 16px; }
+.atalkside .atalk-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.atalkside .th { padding: 0 0 12px; }
+.atalkside .acard article { padding: 12px; }
+.abbot.v-report.talking .amain > .tdock { border-radius: 0; box-shadow: none; }
+/* A phone that left a report for the talk: which report, and the way back to it. */
+.areading { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px var(--gutter); background: var(--action-soft); border-bottom: 1px solid var(--line); font: 400 14px/1.4 var(--font-ui); color: var(--text); }
+.areading > .ico { flex: none; color: var(--text-2); }
+.areading p { flex: 1; min-width: 0; margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.areading b { font-weight: 600; }
+.areading .btn { flex: none; }
+.rask { gap: 8px; padding: 0 14px; }
+.top > .back + .rask { margin-left: auto; margin-right: 12px; }
+/* A narrow reader keeps Ask as its icon, still named by its words, so the bar never scrolls sideways. */
+@container (max-width: 560px) {
+  .rbar .rask { min-width: var(--control); padding: 0; justify-content: center; }
+  .rbar .rask span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 /* Watching: the next wake large, each watch with its rule and latest reading, the wake log. */
 .anext { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin: 0; font: 400 15px var(--font-ui); }
 .anext b { font: 640 32px/1.1 var(--font-display); letter-spacing: -0.035em; }

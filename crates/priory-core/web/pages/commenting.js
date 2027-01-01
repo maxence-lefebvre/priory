@@ -161,9 +161,13 @@ function cancelHold() {
   holdTimer = null;
 }
 
-/** The reader closed: a held send goes nowhere, the drafts stay on this device, and the next visit reads them again. */
+/**
+ * The reader closed: a held send goes nowhere, the drafts stay on this device, the words of an open
+ * box among them, and the next visit reads them again.
+ */
 export function leaveReport() {
   cancelHold();
+  if (commenting.get().open?.text.trim()) closeBox();
   commenting.set(FRESH());
 }
 

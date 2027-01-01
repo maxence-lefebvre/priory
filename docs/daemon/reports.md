@@ -119,6 +119,13 @@ the command loaded, and never writes a writer into a stored report. So when a tr
 another abbot, its older reports with no writer move with it. The command reads the factory that
 `PRIORY_FACTORY` names; without one it keeps the `writer` rule only.
 
+A report belongs to its task, so a wake that wrote a report names it by its own task: each of the
+abbot's wakes in `/api/abbots/{id}` carries `report`, that task, or `null`. The web view matches it
+to a row of the abbot's list and draws the report as a card in its Talk, under that wake. The
+runner that runs the wake posts `report` as `<runner>:<number>`, the task every other machine lists
+the report under ([events.md](../reference/events.md#prioryabbotstatus)). A report written by hand
+or by a worker is no wake's, and shows in the Reports view only.
+
 ## Read one report of a series
 
 `priory report show --series SERIES` prints the newest report of the series, by `date` and then by

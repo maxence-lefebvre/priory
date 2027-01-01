@@ -260,10 +260,15 @@ before Menu, and a group on the rail under the view's panels. Each [abbot](abbot
 with the person, who writes to the abbot there and answers its asks. Reports lists the reports it
 wrote, newest first, each with its date, its headline and its open picks, from
 `/api/reports?abbot=<id>`, which also keeps its older reports with no writer, as
-[reports.md](../daemon/reports.md#an-abbots-reports) says. `/abbots/<id>?report=<task>#reports` opens one in the
-reader Reports uses, on the abbot's page: its back link returns to the Reports view, and the
-browser's Back to where the person was. On a wide screen the column beside the view lists its three
-newest reports, with a link to all of them. Watching is its next wake, the
+[reports.md](../daemon/reports.md#an-abbots-reports) says. In Talk, a report one of its last 10
+wakes wrote is a card under that wake: what woke it and when, the headline, one line, its open
+picks and Open report. `/abbots/<id>?report=<task>` opens one in the reader Reports uses, on the
+abbot's page: its back link returns to the Reports view, and the browser's Back to where the person
+was. From 1121 px the talk sits beside the report, with one message box under it. Narrower, the
+report's top bar has Ask NAME, which opens `/abbots/<id>?reading=<task>#talk`: the talk under a
+strip whose Back to the report returns to the place the person left. On Reports, a report an abbot
+wrote has Ask NAME too, key `a`, which opens the abbot's page with the report still open. On a wide
+screen the column beside the view lists its three newest reports, with a link to all of them. Watching is its next wake, the
 triggers it owns with their latest reading, the log of its last wakes with each wake's cause, its
 triage's words and its cost, and its caps and journal. Plan is each project's issues as a ladder,
 with the tasks the abbot gave out under their step, the tasks no step holds and its items closed in

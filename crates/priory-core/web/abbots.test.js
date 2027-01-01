@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars } from "./abbots.js";
+import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportCards, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars, withCards } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -188,4 +188,35 @@ test("an abbot's report row says when it is for, its headline, a line only when 
   assert.equal(rows[2].when, "Sun 27 Dec");
   assert.equal(reportHref("lark", "a:7"), "/abbots/lark?report=a%3A7#reports");
   assert.equal(reportHref("lark"), "/abbots/lark#reports");
+});
+
+const WROTE = [
+  { id: 9, at: "2026-12-29T07:30:00Z", trigger: "disk", source: "cloudwatch", report: null },
+  { id: 8, at: "2026-12-29T07:00:00Z", trigger: "morning-brief", source: "schedule", report: 8 },
+  { id: "laptop:schedule:weekly", at: "2026-12-29T06:00:00Z", trigger: "weekly", source: "schedule", report: "laptop:4" },
+  { id: 6, at: "2026-12-29T05:00:00Z", trigger: "abbot-lark", source: "message", report: 6 },
+];
+const LISTED_REPORTS = [
+  { task: 8, date: "2026-12-29", put: "2026-12-29T07:02:00Z", series: "trigger/morning-brief", headline: "A calm night", line: "41 orders.", picks: { open: 4, total: 5 } },
+  { task: "laptop:4", date: "2026-12-29", put: "2026-12-29T06:05:00Z", headline: "Week 52", picks: { open: 0, total: 0 }, runner: "laptop" },
+  { task: 3, date: "2026-12-28", put: "2026-12-28T09:00:00Z", headline: "Written by hand", picks: { open: 0, total: 0 } },
+];
+
+test("a report card comes from the listed row its wake names, oldest first, and a report no wake names gets none", () => {
+  const cards = reportCards({ wakes: WROTE }, LISTED_REPORTS, Date.parse("2026-12-29T12:00:00Z"));
+  assert.deepEqual(cards.map((card) => [card.id, card.card.woke, card.card.picks, card.at]), [
+    ["report-laptop:4", "Weekly", null, "2026-12-29T06:05:00Z"],
+    ["report-8", "Morning brief", "4 picks open", "2026-12-29T07:02:00Z"],
+  ]);
+  assert.deepEqual(reportCards({ wakes: null }, LISTED_REPORTS, 0), []);
+});
+
+test("a card sits after its wake's last note, else when its report was written, and before what this page has not sent", () => {
+  const note = (id, at, task) => ({ id, at, task, seq: 1 });
+  const messages = [note("n1", "2026-12-29T05:50:00Z", 5), note("n2", "2026-12-29T07:01:00Z", 8), note("n3", "2026-12-29T07:03:00Z", 8), note("n4", "2026-12-29T07:31:00Z", 9), { id: "sent", mine: true, state: "sending", at: "2026-12-29T08:00:00Z" }];
+  const cards = reportCards({ wakes: WROTE }, LISTED_REPORTS, 0);
+  assert.deepEqual(withCards(messages, cards).map((entry) => entry.id), ["n1", "report-laptop:4", "n2", "n3", "report-8", "n4", "sent"]);
+  assert.deepEqual(withCards([{ id: "sent", mine: true, state: "failed", at: "2026-12-29T08:00:00Z" }], cards.slice(1)).map((entry) => entry.id), ["report-8", "sent"]);
+  const asked = [{ id: "ask", open: true, at: "2026-12-29T06:30:00Z" }, { id: "heard", mine: true, at: "2026-12-29T06:40:00Z" }];
+  assert.deepEqual(withCards(asked, cards.slice(1)).map((entry) => entry.id), ["ask", "heard", "report-8"], "an open ask and a heard message keep their time");
 });

@@ -1,7 +1,7 @@
 // The abbot panel's view model (DESIGN.md, Abbot panel): its views, whose turn it is, when it
 // wakes, its plan as rungs, its reports, and the conversation built from its journal notes and asks.
 import { money } from "./costs.js";
-import { writtenWords } from "./shelf.js";
+import { seriesName, writtenWords } from "./shelf.js";
 import { clock, date, today } from "./times.js";
 
 /** An abbot's four views, each `[name, words, icon]`. */
@@ -215,6 +215,38 @@ const moment = (at) => Date.parse(at) || 0;
  * follows every entry the log ordered.
  */
 const byLog = (a, b) => (a.seq ?? Infinity) - (b.seq ?? Infinity) || moment(a.at) - moment(b.at);
+
+/**
+ * A card for each report one of its wakes wrote, from `/api/reports?abbot=` rows matched by the
+ * wake's `report`: the wake, what woke it by its series' name, when the report was written, its headline, line and open
+ * picks, oldest first. A report no wake of the panel names, such as one written by hand, gets none.
+ */
+export function reportCards(panel, reports, now) {
+  const rows = new Map(reportRows(reports, now).map((row) => [String(row.task), row]));
+  return [...(panel.wakes ?? [])].reverse().flatMap((wake) => {
+    const row = wake.report == null ? null : rows.get(String(wake.report));
+    if (!row) return [];
+    const listed = reports.find((report) => String(report.task) === String(wake.report));
+    // The series' name, as the shelf names it, so a report has one name everywhere.
+    const woke = wake.source === "message" ? null : seriesName(listed?.series) ?? seriesName(`trigger/${wake.trigger}`);
+    return [{ id: `report-${row.task}`, at: listed?.put ?? wake.at, wake, card: { ...row, woke } }];
+  });
+}
+
+/**
+ * The exchange, as `conversation` gives it, with each report card under the wake that wrote it:
+ * after the wake's last note, else at the time the report was written.
+ */
+export function withCards(messages, cards) {
+  const thread = [...messages];
+  for (const card of cards) {
+    const own = thread.findLastIndex((entry) => entry.task != null && String(entry.task) === String(card.wake.id));
+    const later = thread.findIndex((entry) => !entry.state && !entry.card && moment(entry.at) > moment(card.at));
+    const at = own >= 0 ? own + 1 : later >= 0 ? later : thread.findIndex((entry) => entry.mine && entry.state);
+    thread.splice(at >= 0 ? at : thread.length, 0, card);
+  }
+  return thread;
+}
 
 /**
  * The exchange, oldest first: the abbot's `said` notes and the person's `heard` messages in log
