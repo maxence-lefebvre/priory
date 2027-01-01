@@ -126,12 +126,12 @@ test("the shelf lists the reports by day beside the reader, marks the one shown,
   assert.match(html, /^<div class="reports"><div class="list" role="region" aria-label="Reports">/);
   assert.match(html, /<nav aria-label="Days, Sun 15 Nov to Sat 21 Nov"><a class="iconbtn" href="\/reports\?week=2026-11-14" data-step="earlier" aria-label="Earlier week" aria-keyshortcuts="\[">/);
   assert.match(html, /<li><a href="\/reports\?day=2026-11-20&amp;week=2026-11-21"><span class="wd">Fri<\/span> <b class="num">20<\/b><span class="num cnt" aria-hidden="true">1<\/span><span class="visually-hidden">, 1 report<\/span><\/a><\/li>/, "a day's name is its words, then its count");
-  assert.match(html, /<section aria-label="Fri 20 Nov"><h2 class="gh">Fri 20 Nov<span class="count">1<\/span><\/h2><a class="srow" href="\/reports\/1\?week=2026-11-21" aria-current="page"><span class="sl1"><b>Bonjour, Sam<\/b><time [^>]*>07:00<\/time><\/span><\/a><\/section><section aria-label="Thu 19 Nov">/, "with no report named, the reader shows the shelf's first");
+  assert.match(html, /<section aria-label="Fri 20 Nov"><h2 class="gh">Fri 20 Nov<span class="count">1<\/span><\/h2><a class="srow" href="\/reports\/1\?week=2026-11-21" aria-current="page" data-rank="0"><span class="stile none" aria-hidden="true"><\/span><span class="sl1"><b>Bonjour, Sam<\/b><time [^>]*>07:00<\/time><\/span><\/a><\/section><section aria-label="Thu 19 Nov">/, "with no report named, the reader shows the shelf's first");
   assert.match(html, /<div class="rread"><div class="panel report"/);
   const picked = draw(t, { href: "/reports/0?day=2026-11-19&week=2026-11-21" });
   assert.deepEqual([...picked.matchAll(/<a class="srow" href="([^"]+)"( aria-current="page")?/g)].map(([, link, current]) => `${link}${current ? " current" : ""}`), ["/reports/0?day=2026-11-19&amp;week=2026-11-21 current"]);
   assert.match(picked, /<a class="wall" href="\/reports\?week=2026-11-21">Show every day<\/a>/);
-  assert.match(draw(t, { size: "compact", href: "/reports" }), /^<div class="top"><h1>Reports<\/h1>[^]*<a class="srow" href="\/reports\/1">/, "a phone draws the shelf alone");
+  assert.match(draw(t, { size: "compact", href: "/reports" }), /^<div class="top"><h1>Reports<\/h1>[^]*<a class="srow" href="\/reports\/1"[ >]/, "a phone draws the shelf alone");
   assert.match(draw(t, { reports: [], href: "/reports" }), /<p class="empty">No report yet\./);
 });
 

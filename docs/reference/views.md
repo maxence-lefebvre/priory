@@ -187,10 +187,16 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
 last one, and `priory report list` lists the earlier ones. The `reports` panel, Reports, is a
 place of its own, after Abbots. It lists every report on a shelf by day, under a week strip, and
-opens one in the reader beside it, at `/reports/<task>`. Pick a day in the strip, `?day=YYYY-MM-DD`,
+opens one in the reader beside it, at `/reports/<task>`. Each row names its writer, the abbot's face
+and name, or for a report no abbot wrote a clock with its trigger and workflow, and its open picks,
+as "4 picks open". A report of a series has the series' name as its title, made from the trigger's
+name, and its headline under it. To pick, `?show=pick`, keeps the reports with an open pick, and By
+series, `?by=series`, lists each series once with its newest report, how many the shelf keeps and a
+strip of its last days. Pick a day in the strip, `?day=YYYY-MM-DD`,
 to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its
 last day. `j` and `k` open the next and previous report, and `/` searches the one open. On a phone
-the shelf and the reader are pages of their own. The reader draws a report's blocks: its numbers, charts, tables and
+the shelf and the reader are pages of their own. A report no abbot wrote names its schedule or trigger and its
+workflow above its headline, with a link to its task, and offers no talk. The reader draws a report's blocks: its numbers, charts, tables and
 paragraphs. A chart point shows its value and the last report's on hover, focus or a tap, and
 "Show as a table" lists them all. It takes picks as `priory report pick` does. Its Comment button, or `c`, turns on
 comment mode: tap anything in the report to write a draft on it, the headline, a row, a number, a
