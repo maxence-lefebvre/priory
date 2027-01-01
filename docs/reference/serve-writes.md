@@ -63,6 +63,7 @@ lists every code a write can get.
 | `POST /api/reports/reply` | `priory report reply COMMENT TEXT` | as above |
 | `POST /api/reports/resolve` | `priory report resolve COMMENT` | as above |
 | `POST /api/reports/reopen` | `priory report reopen COMMENT` | as above |
+| `POST /api/reports/read` | | `{"ok": ...}`. See [Writes](#writes) |
 | `POST /api/runs/{id}/keyboard` | | `{"grant", "ends", "secret"}`, with `[serve] terminal = "type"`. See [Keyboard](#keyboard) |
 | `POST /api/runs/{id}/keyboard/return` | | `{"ok": "<what happened>"}`. See [Keyboard](#keyboard) |
 | `POST /api/runs/{id}/keys` | | `{"outcome"}`. See [Keyboard](#keyboard) |
@@ -126,6 +127,7 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/reports/comments` | `report`, the report's `task` as a string, `revision`, the report's revision the client showed, `comments`, 1 to 20 objects of `text` and one of `row` or `anchor`, as `POST /api/reports/comment` takes them, and optionally `call`, a UUID that a resend repeats. Each text holds at most 4 KB. It stores all the comments or none, and wakes the report's agent once ([reports.md](../daemon/reports.md#send-several-comments-at-once)). A stale `revision` gets `409`. A refused comment gets `422` with its place from 1 in `comment`, and a refusal of the whole send `422` with none |
 | `POST /api/reports/reply` | `comment`, an integer, or `<runner>:<id>` for a comment on another runner's report, and `text`, a string |
 | `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer, or `<runner>:<id>` as for `reply` |
+| `POST /api/reports/read` | `report`, the report's `task` as a string: its number, or `<runner>:<number>`. It records that `me` opened the report, once: a second read keeps the first time. A report this server does not hold gets `404`. A view-only machine takes it too. See [reports.md](../daemon/reports.md#which-reports-the-person-opened) |
 | `POST /api/push/subscribe` | the browser's `PushSubscription.toJSON()`: `endpoint`, a string, `keys`, an object of `p256dh` and `auth`, base64url strings, and optionally `expirationTime`, which is ignored, and `kinds`, an object of booleans. An unknown kind gets `400`. See [Notifications](serve-web.md#notifications) |
 | `POST /api/push/unsubscribe` | `endpoint`, a string |
 | `POST /api/todos` | `text`, one line, then optionally `band`, one of the factory's bands, and `due`, an RFC 3339 time, as `priory todo add`. The reply's `ok` is the new to-do's id |

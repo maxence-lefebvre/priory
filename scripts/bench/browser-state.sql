@@ -39,3 +39,7 @@ UPDATE report_heads SET
     WHEN 3 THEN json_object('abbot',json_object('id','lookout','name','Lookout'),'trigger','weekly','source','schedule','workflow','review')
     ELSE NULL END
 WHERE task BETWEEN 1001 AND 1300;
+-- The person opened report 21, which the bench reads, and every second one of the 300, so the shelf
+-- shows both and no read of a report goes out while the bench measures.
+INSERT INTO report_reads (person,runner,task,key,read_at)
+SELECT 'me', '', task, NULL, put FROM reports WHERE task = 21 OR task % 2 = 0;

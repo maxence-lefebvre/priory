@@ -1,7 +1,7 @@
 // What the page reads once the revision moves, sorted.
 export const reads = [
-  ["/reports", "/api/desk /api/reports /api/reports/21 /api/tasks"],
-  ["/reports/21", "/api/desk /api/reports /api/reports/21 /api/tasks"],
+  ["/reports", "/api/desk /api/reports /api/reports/21 /api/reports/unread /api/tasks"],
+  ["/reports/21", "/api/desk /api/reports /api/reports/21 /api/reports/unread /api/tasks"],
 ];
 
 const refused = { error: "refused by the check" };
@@ -12,6 +12,22 @@ const ROW = (key) => `[...document.querySelectorAll("#app .rrow")].find((row) =>
 
 export async function check({ hooked, page, evaluate, until, sleep, change, screen }) {
   await screen(1440, 900);
+  // A report open 2 s sends its read and loses its dot at once. Once the reads land in the state,
+  // as the daemon the demo lacks would write them, the place's dot clears too, with no reload.
+  const marks = '({ rows: [...document.querySelectorAll("#app .srow")].filter((row) => row.querySelector(".udot")).map((row) => row.getAttribute("href")), place: Boolean(document.querySelector(\'.places a[href="/reports"] .pdot\')) })';
+  await hooked("a report open 2 s in the reader clears its dot on the shelf, and the place's once none is left", "/reports", READY, {}, async () => {
+    await until('document.querySelector("#app .srow .udot")', "the shelf");
+    const before = await evaluate(marks);
+    await evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/reports/20" }); document.body.append(link); link.click(); link.remove(); }`);
+    await until('marked.includes("20")', "the read of report 20");
+    const read = await evaluate(marks);
+    change(`INSERT OR IGNORE INTO report_reads SELECT 'me', '', task, NULL, '2027-01-01T00:00:00Z' FROM reports;
+      INSERT OR IGNORE INTO report_reads SELECT 'me', runner, task, key, '2027-01-01T00:00:00Z' FROM remote_reports;`);
+    await until(`!document.querySelector('.places a[href="/reports"] .pdot')`, "the place's dot to clear");
+    const after = await evaluate(marks);
+    const held = before.place && before.rows.includes("/reports/20") && !read.rows.includes("/reports/20") && read.place;
+    return held && !after.rows.length && (await evaluate("marked.join()")) === "20" ? true : { before, read, after };
+  });
   await hooked("offline, Reports reads what main read and offers no pick", "/reports/21", READY, {}, async () => {
     await sleep(1500);
     await evaluate('hook.fails = ["/api/desk", "/api/asks", "/api/views", "/api/reports", "/api/reports/21", "/api/tasks"]; reads.length = 0');

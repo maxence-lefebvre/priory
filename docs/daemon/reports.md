@@ -119,6 +119,30 @@ the command loaded, and never writes a writer into a stored report. So when a tr
 another abbot, its older reports with no writer move with it. The command reads the factory that
 `PRIORY_FACTORY` names; without one it keeps the `writer` rule only.
 
+## Which reports the person opened
+
+The server keeps which reports the person opened, on the machine that serves the web view. A
+report counts as read once it has shown in the reader for 2 s in a shown tab, in Reports or on an
+abbot's page. Seeing its row in a list does not count. A report the reader opened by itself, such
+as the newest one on `/reports`, also waits for one act of the person inside the reader: a press, a
+key, a wheel turn or a touch. Once read, the web view sends nothing more for it.
+
+The web view sends `POST /api/reports/read`, and the daemon writes the read as a person's line:
+a run cannot send it, on its own socket or on the main one. `read_at` on each report of the list
+and on one report is when the person first opened it, or null. `GET /api/reports/unread` says
+whether any report is unread, so the Reports place can show its dot without reading the list.
+
+- Each read is the person's and this machine's. Two machines that serve the same reports keep two
+  read sets.
+- Another runner's report is read by its runner and number, with its key. When that runner reuses
+  the number for another task, the new report is unread.
+- A later write of a report that was read leaves it read, so a run that writes its report again
+  does not bring its dot back.
+- On the first start of this release, every report already stored counts as read. A release before
+  this one still opens the file, and the reports it writes meanwhile are unread once this release
+  opens the file again.
+- The web view has no way to mark a report unread again.
+
 ## Read one report of a series
 
 `priory report show --series SERIES` prints the newest report of the series, by `date` and then by

@@ -3,7 +3,7 @@
 // The Desk is a list of the person's turns beside a reader: its table, its rows and its capsule are
 // gone, and so are their checks.
 export const reads = [
-  ["/", "/api/asks /api/desk /api/history /api/queue /api/tasks /api/tasks/3"],
+  ["/", "/api/asks /api/desk /api/history /api/queue /api/reports/unread /api/tasks /api/tasks/3"],
 ];
 
 const POS = 'document.querySelector(".deck .rbar .pos")?.textContent';

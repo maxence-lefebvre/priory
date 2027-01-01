@@ -99,7 +99,7 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
   // of its own (\`answers\`, keyed by the path without its query), and the answer of a POST.
   globalThis.hook = { fails: [], slow: {}, revision: {}, answers: {}, ...JSON.parse(sessionStorage.getItem("hook") || "{}") };
   if (hook.cold) for (const key of Object.keys(localStorage)) if (key.startsWith("priory.snapshot")) localStorage.removeItem(key);
-  globalThis.posts = []; globalThis.polls = 0; globalThis.errors = []; globalThis.kept = 0; globalThis.clocks = new Set();
+  globalThis.posts = []; globalThis.marked = []; globalThis.polls = 0; globalThis.errors = []; globalThis.kept = 0; globalThis.clocks = new Set();
   addEventListener("error", (event) => errors.push(event.message));
   const { setInterval: every, clearInterval: stop } = globalThis;
   globalThis.setInterval = (run, ms, ...rest) => { const id = every(run, ms, ...rest); if (ms === 5000) clocks.add(id); return id; };
@@ -117,6 +117,11 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
     if (options?.method === "POST" && hook.hang === path) {
       posts.push([path, JSON.parse(options.body)]);
       return new Promise(() => {});
+    }
+    // The demo runs no daemon, so a report's read is taken here, and a check writes it to the state.
+    if (options?.method === "POST" && path === "/api/reports/read") {
+      marked.push(JSON.parse(options.body).report);
+      return new Response(JSON.stringify({ ok: "read" }));
     }
     // \`reply\` refuses a POST and \`accept\` takes it, as a daemon would, each after \`postMs\`.
     if (options?.method === "POST" && (hook.reply || hook.accept) && path !== "/api/seen") {

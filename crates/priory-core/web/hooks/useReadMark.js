@@ -12,7 +12,8 @@ import { useStore } from "./useData.js";
 const ACTS = ["pointerdown", "keydown", "wheel", "touchstart"];
 
 // The shelf's dot, the Unread count and the place's dot clear at once; the write's new revision
-// then reads every open page again, which clears them there.
+// then reads every open page again, which clears them there. A refused write reads this page
+// again, which puts the dots back.
 function read(task) {
   const at = new Date().toISOString();
   const same = (report) => String(report.task) === task;
@@ -20,7 +21,7 @@ function read(task) {
   const reports = cache.getQueryData(keyOf("reports"));
   if (reports && cache.getQueryData(["unread"]) !== undefined) cache.setQueryData(["unread"], reports.some((report) => !report.read_at));
   cache.setQueryData(["report", task], (held) => (held?.report && !held.report.read_at ? { ...held, report: { ...held.report, read_at: at } } : held));
-  post("/api/reports/read", { report: task }).catch(() => {}).finally(() => refresh());
+  post("/api/reports/read", { report: task }).then(({ status }) => status === 200, () => false).then((taken) => taken || refresh());
 }
 
 const marks = marker({ timers, send: read });

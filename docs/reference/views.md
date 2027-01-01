@@ -190,7 +190,11 @@ place of its own, after Abbots. It lists every report on a shelf by day, under a
 opens one in the reader beside it, at `/reports/<task>`. Each row names its writer, the abbot's face
 and name, or for a report no abbot wrote a clock with its trigger and workflow, and its open picks,
 as "4 picks open". A report of a series has the series' name as its title, made from the trigger's
-name, and its headline under it. To pick, `?show=pick`, keeps the reports with an open pick, and By
+name, and its headline under it. A dot before the title marks a report you have not opened, and
+the Reports place in the top bar and the phone's bar carries a dot while any report is unread.
+Unread, `?show=unread`, keeps those reports, and one you open meanwhile keeps its place until you
+leave the list. A report counts as opened once it has shown in the reader for 2 s, as
+[reports.md](../daemon/reports.md#which-reports-the-person-opened) says. To pick, `?show=pick`, keeps the reports with an open pick, and By
 series, `?by=series`, lists each series once with its newest report, how many the shelf keeps and a
 strip of its last days. Pick a day in the strip, `?day=YYYY-MM-DD`,
 to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its

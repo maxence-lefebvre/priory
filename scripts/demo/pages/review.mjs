@@ -1,7 +1,7 @@
 // The review page keeps what a person reads through a refresh: the open panel, its width and tab, the
 // line on screen and the guide's strip, on a wide screen and as a sheet on a phone.
 // What the page reads once the revision moves, sorted.
-export const reads = [["/review/1", "/api/desk /api/tasks/1 /api/tasks/1/description /api/tasks/1/guide /api/tasks/1/review"]];
+export const reads = [["/review/1", "/api/desk /api/reports/unread /api/tasks/1 /api/tasks/1/description /api/tasks/1/guide /api/tasks/1/review"]];
 
 const PANEL = 'document.querySelector("#app .rvpanel")';
 const FILE = 'document.querySelector("#app .dfile")';
