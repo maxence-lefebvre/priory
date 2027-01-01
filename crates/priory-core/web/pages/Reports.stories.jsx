@@ -518,10 +518,14 @@ const MORNING_DUE = { ...DUE, due: DUE.due.map((entry, at) => {
 }) };
 const EVENING_DUE = { ...DUE, due: [{ ...DUE.due[2], next: slot(30, 7, 0), last: { at: slot(29, 7, 0), state: "written", task: 40 } }] };
 // The browser's clock starts at `at` and runs on from there, so waits still end.
+// It goes back after the story, since the stories of other files share the browser.
 const clockFrom = (at) => () => {
   const real = Date.now();
   const start = Date.now;
   Date.now = () => at + (start() - real);
+  return () => {
+    Date.now = start;
+  };
 };
 const edition = (at, reports, due = MORNING_DUE, viewport = "wide") => ({
   beforeEach: clockFrom(at),
