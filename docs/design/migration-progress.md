@@ -245,9 +245,8 @@ weeks, and never ported. Counted as left, it keeps its group under 100% and look
   pull request does, such as "api#540 is open, with no review". The Set aside card on a wide
   screen says "its date passed 3 days ago". It never counts as left again by itself: the lead
   moves its date or removes it from the map.
-- **Once it is gone**, the script no longer reports it, and the total falls by one.
-
-A whole group may be set aside too: every one of its units has a `set_aside` entry.
+- **Once it is gone**, the script no longer reports it, and the total falls by one. A whole group
+may be set aside too: every one of its units has a `set_aside` entry.
 
 ## Stacks
 
@@ -324,6 +323,12 @@ alone answers the question.
   bar: Merged with its change since the day before, In a pull request, Left, and Set aside with
   its date.
 
+**The stuck banner**, between the count and the groups, from the GPT variant: a `--surface` box
+with a 3 px `--tile-warn` left edge, the state's icon, "Billing is stopped." in `--warn-text`
+weight 600, then what blocks it, such as "cli:billing-2 failed at build 3 days ago. Its stack of 3
+waits, top api#533.", and Open group. It names the first stuck group, a Stopped or overdue one,
+with "and 1 more stuck" after it, and does not show when none is stuck.
+
 **The groups**, one [ladder](../../DESIGN.md#ladder) rung each, in this order: stopped, set aside
 and overdue, your turn, running, next, done, then No group last.
 
@@ -343,18 +348,12 @@ is left to port, and "Set aside, overdue".
 
 ## The boards
 
-The files are outside the repository, in `/home/priory/design/migration-dashboard/`:
-
-- `claude/board.html` and `shots/claude-*.png`: this design, in the states early, halfway, nearly
-  done and failed, at 390 and 1280 px, light and dark.
-- `gpt/index.html` and `shots/gpt-*.png`: a second variant that the current GPT model made from
-  the same brief, `gpt-brief.md`, with demo data only.
-
-The GPT variant puts the blocked group in a banner above the groups, gives each group's agent and
-runner a column, and gives one end date from the last 7 days. This design keeps the blocked group
-in the list, sorted first, so the page has one place for it. It gives a range from two weeks,
-since one week's pace swings with the stacks, and it sits on a standalone runbook, since a batch
-cannot span two runners.
+The boards sit outside the repository, in the author's `design/migration-dashboard/`:
+`shots/claude-*.png` draw this design early, halfway, nearly done and failed, at 390 and 1280 px,
+light and dark, and `shots/gpt-*.png` the current GPT model's variant, from the same brief. The
+person chose this design with the GPT variant's banner for the stuck group, drawn in
+`shots/claude-banner-*.png`. The stuck group also keeps its row, sorted first. The note keeps a
+range from two weeks over GPT's one date, and a standalone runbook over its batch.
 
 ## Decisions
 
@@ -368,6 +367,7 @@ cannot span two runners.
 | Priory records the time and the commit | A script cannot make an old count look new |
 | A count that does not add up is refused | A wrong number shown as current is worse than none |
 | "Merged", never "done" | Merged is not released |
+| A banner names the stuck group | A stuck group is the second question, so it shows before the list |
 | A stack links to its top pull request | GitHub's page of a stack is hard to use on a phone |
 | The end date is a range from two weeks | One day or one week swings with the stacks |
 | Set-aside units sit outside the pace | A unit left on purpose should not look forgotten, nor hold the date back |
