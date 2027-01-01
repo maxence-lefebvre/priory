@@ -25,6 +25,7 @@ fn a_report_put_from_a_file_reads_back_in_its_order_with_its_task_and_revision()
     expected["comments"] = json!([]);
     expected["older"] = json!(null);
     expected["newer"] = json!(null);
+    expected["changes"] = json!(null);
     assert_eq!(setup.shown(&[])["report"], expected);
     assert_eq!(setup.shown(&["1"])["report"], expected);
 }
@@ -278,6 +279,17 @@ fn a_series_report_reads_by_its_date_and_a_date_with_none_names_the_nearest() {
         [],
     )
     .unwrap();
+    // Task 1's run began last too, since two reports of one date keep the order their runs began.
+    db.execute_batch(
+        "UPDATE inbox SET time = iif(id = (SELECT source FROM tasks WHERE id = 1),
+           '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE id IN (SELECT source FROM tasks WHERE id IN (1, 2));
+         UPDATE task_ends SET created = iif(task = 1, '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE task IN (1, 2);
+         UPDATE tasks SET created = iif(id = 1, '2026-11-20T07:30:00Z', '2026-11-20T07:00:00Z')
+         WHERE id IN (1, 2);",
+    )
+    .unwrap();
     let show = |args: &[&str]| setup.priory(&[&["report", "show"], args].concat());
 
     let text = show(&["--series", "trigger/morning", "--date", "2026-11-20"]);
@@ -296,7 +308,7 @@ fn a_series_report_reads_by_its_date_and_a_date_with_none_names_the_nearest() {
     assert_eq!(lines.next(), Some("task 1 revision 1 2026-11-20: Later"));
     assert_eq!(
         lines.next(),
-        Some("the last written of 2 reports of 2026-11-20 in its series")
+        Some("the run that began last of 2 reports of 2026-11-20 in its series")
     );
     succeeded(&json);
     let json: Value = serde_json::from_slice(&json.stdout).unwrap();
@@ -438,6 +450,7 @@ fn a_report_of_blocks_prints_each_block_stands_in_as_rows_and_lists_its_headline
         "comments",
         "older",
         "newer",
+        "changes",
     ] {
         read_back.as_object_mut().unwrap().remove(added);
     }
@@ -530,6 +543,41 @@ fn a_report_opened_in_the_reader_stays_read_after_a_later_write_and_the_unread_m
         post(&address, "/api/reports/read", "", r#"{"task": 1}"#).0,
         400
     );
+}
+
+#[test]
+fn the_compare_read_pairs_two_reports_of_a_series_by_row_key_and_the_show_read_counts_them() {
+    let mut setup = Setup::new("report-compare", SERVE);
+    setup.seed();
+    setup
+        .db()
+        .execute("UPDATE tasks SET trigger = 'morning'", [])
+        .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let mut later = report();
+    later["date"] = json!("2026-11-21");
+    later["sections"][0]["rows"][0]["id"] = json!("eng-2410");
+    later["sections"][0]["rows"][0]["key"] = json!("ENG-2410");
+    later["sections"][0]["rows"][0]["pick"]["id"] = json!("2026-11-21_sentry_eng-2410");
+    succeeded(&setup.put("1", &later));
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let compared = api(&address, "/api/reports/compare?report=1&against=2");
+    let shown = api(&address, "/api/reports/1");
+
+    assert_eq!(compared["series"], "trigger/morning", "{compared}");
+    assert_eq!(compared["new"][0]["key"], "ENG-2410", "{compared}");
+    assert_eq!(compared["gone"][0]["key"], "ENG-2409", "{compared}");
+    assert_eq!(compared["kept"], json!([]), "{compared}");
+    let changes = &shown["report"]["changes"];
+    assert_eq!(changes["with"], 2, "{shown}");
+    assert_eq!(
+        (changes["new"].clone(), changes["gone"].clone()),
+        (json!(1), json!(1))
+    );
+    let status = |path: &str| get(&address, path, Some(TOKEN)).0;
+    assert_eq!(status("/api/reports/compare?report=1&against=9"), 404);
+    assert_eq!(status("/api/reports/compare?report=1"), 400);
 }
 
 #[test]

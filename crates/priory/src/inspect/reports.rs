@@ -581,7 +581,7 @@ fn report_show(args: &[String]) -> ExitCode {
         ));
         if let Some(count) = report["on_date"].as_i64().filter(|count| *count > 1) {
             state::emit(&format!(
-                "the last written of {count} reports of {} in its series",
+                "the run that began last of {count} reports of {} in its series",
                 listing::shown(&report["date"])
             ));
         }

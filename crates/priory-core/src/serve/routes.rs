@@ -523,6 +523,7 @@ pub(super) fn route(
             }),
             Err(error) => return Reply::error(500, &error),
         },
+        "/api/reports/compare" => return compare(db, query),
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             let shown = sections::show(db, None)?.map(|report| read_by(db, served, report));
             Ok(Some(shown.transpose()?.unwrap_or(serde_json::Value::Null)))
@@ -622,6 +623,41 @@ fn read_by(
     };
     report["read_at"] = sections::reads::read_at(db, listing::ME, &task)?.into();
     Ok(report)
+}
+
+/// Two reports of one series side by side, `report=A&against=B`: `404` names a report no machine
+/// here holds, and `422` refuses two series or a one-off report.
+fn compare(db: &Connection, query: &str) -> Reply {
+    const USAGE: &str = "compare takes report=TASK&against=TASK";
+    let (mut report, mut against) = (None, None);
+    for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+        let (slot, value) = match pair.split_once('=') {
+            Some(("report", value)) => (&mut report, value),
+            Some(("against", value)) => (&mut against, value),
+            _ => return Reply::error(400, USAGE),
+        };
+        *slot = decode(value).filter(|value| !value.is_empty());
+    }
+    let (Some(report), Some(against)) = (report, against) else {
+        return Reply::error(400, USAGE);
+    };
+    let mut refused = None;
+    let read = listing::revised(db, "compare", |db| {
+        Ok(match sections::changes::compare(db, &report, &against)? {
+            Ok(compared) => Some(compared),
+            Err(why) => {
+                refused = Some(why);
+                None
+            }
+        })
+    });
+    match (read, refused) {
+        (Ok(Some(body)), _) => crate::shared::tagged(body),
+        (Ok(None), Some(sections::changes::Refused::Gone(why))) => Reply::error(404, &why),
+        (Ok(None), Some(sections::changes::Refused::Apart(why))) => Reply::error(422, &why),
+        (Ok(None), None) => Reply::error(404, "no such report"),
+        (Err(error), _) => Reply::error(500, &error.to_string()),
+    }
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.

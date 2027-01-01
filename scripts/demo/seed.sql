@@ -294,11 +294,21 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
 ('note-1','priory.report','notify',strftime('%Y-%m-%dT%H:%M:%SZ','now','-4 minutes'),json_object('task',4,'title','The order history endpoint pages by order id now',
   'text','The order history endpoint pages by order id, as you chose. Pull request example/shop#231 is open.'||char(10)||char(10)||'Two orders that share a second keep their order across pages. A test covers it.'||char(10)||char(10)||'**Next:**'||char(10)||'- The checks run now.'||char(10)||'- I notify you again only if one fails.',
   'line','The order history endpoint pages by order id now: The order history endpoint pages by order id, as you chose.'),'[]','report');
--- two reports for the Reports page: an older one, and the newest with an open, an agreed and an applied pick and a thread
+-- two reports of one series for the Reports page: an older one, and the newest with an open, an agreed and an applied pick and a thread;
+-- against the older one, the newest has ENG-252 and ENG-270 new, ENG-201 gone, and ENG-250 and ENG-224 still there
 INSERT INTO reports (task,revision,report,put) VALUES
 (20,1,json_object('date',date('now','-1 day'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-39 hours'),'greeting','Good morning','sections',json_array(
+  json_object('id','numbers','title','Numbers','count',NULL,'kind','stats','stats',json_array(
+    json_object('label','Open pull requests','value',9,'previous',NULL,'unit',NULL,'better','down'),
+    json_object('label','CI median','value',12,'previous',NULL,'unit','min','better','down')),
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Open pull requests: 9','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','CI median: 12 min','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
   json_object('id','done','title','Done','count',NULL,'rows',json_array(
-    json_object('id',NULL,'key','ENG-201','text','Merged the invoice export','meta','2 checks green','state','done','owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))))),
+    json_object('id',NULL,'key','ENG-201','text','Merged the invoice export','meta','2 checks green','state','done','owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','waiting','title','Waiting','count',NULL,'rows',json_array(
+    json_object('id','eng-250','key','ENG-250','text','Cache the search index between deploys','meta',NULL,'state','asleep','owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id','eng-224','key','ENG-224','text','Rate limit the public API','meta','waits on a review','state','blocked','owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))))),
  strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')),
 (21,2,json_object('date',date('now'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-15 hours'),'greeting','Good morning',
   'headline','Search caching waits on your pick','line','CI got faster this week, and two of three picks are made.','sections',json_array(

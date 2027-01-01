@@ -11,6 +11,7 @@ mod abbot;
 pub mod about;
 pub mod anchors;
 pub mod blocks;
+pub mod changes;
 pub mod comments;
 pub mod due;
 mod heads;
@@ -358,11 +359,12 @@ pub fn put(
 /// The report `task` names, or the one written last on any runner, with its task and revision;
 /// none when there is none. `task` is a task number of this machine, or `<runner>:<number>` for a
 /// report another runner posted.
-/// It carries `older` and `newer`, its neighbours in its series.
+/// It carries `older` and `newer`, its neighbours in its series, and `changes`, what is new and
+/// gone since `older`.
 pub fn show(db: &Connection, task: Option<&str>) -> rusqlite::Result<Option<Value>> {
     let shown = shown(db, task)?;
     shown
-        .map(|report| heads::neighbours(db, report))
+        .map(|report| changes::since(db, heads::neighbours(db, report)?))
         .transpose()
 }
 

@@ -49,14 +49,14 @@ export function useReaderKeys(now) {
   }, [mode]);
 }
 
-/** C turns comment mode on and off, J and K move between parts in it, Esc leaves it, and Z undoes a held send. */
+/** c turns comment mode on and off, J and K move between parts in it, Esc leaves it, and Z undoes a held send. */
 export function commentKey(event) {
   const now = reader?.get();
   if (!now) return false;
   const state = commenting.get();
   if ((event.key === "z" || event.key === "Z") && state.hold) return undo();
   if (now.closed) return false;
-  if (event.key === "c" || event.key === "C") {
+  if (event.key === "c") {
     if (state.hold || state.sending) return true;
     if (state.mode) leave();
     else enter();
@@ -79,7 +79,7 @@ export function commentKey(event) {
 /** The toolbar's Comment button, "Commenting" with the count while the mode is on, or "Comments closed". */
 export const CommentButton = memo(function CommentButton({ closed }) {
   const { mode, drafts, hold, sending } = useStore(commenting);
-  if (closed) return <span className="rclosed"><Icon name="lock" size="s15" />Comments closed</span>;
+  if (closed) return <span className="rclosed"><Icon name="lock" size="s15" /><span>Comments closed</span></span>;
   const busy = Boolean(hold || sending);
   return (
     <button type="button" className={mode ? "btn rcmt on" : "btn secondary rcmt"} aria-pressed={mode ? "true" : "false"} aria-keyshortcuts="C" aria-disabled={busy ? "true" : "false"} onClick={() => {

@@ -22,7 +22,7 @@ test("the sheet's Runbook group lists each key of the Runbooks page", () => {
 
 test("the sheet's Reports group lists each key of the Reports page", () => {
   const rows = rowsOf(renderToStaticMarkup(<KeysMap />)).filter(([group]) => group === "Reports").map(([, name, keys]) => `${keys} ${name}`);
-  assert.deepEqual(rows, ["j k Next, previous report", "[ ] Earlier, later week", "/ Search this report", "a Ask the abbot that wrote it"]);
+  assert.deepEqual(rows, ["j k Next, previous report", "[ ] Earlier, later week", "/ Search this report", "a Ask the abbot that wrote it", "c Comment mode on or off", "Shift C Compare with the report before"]);
 });
 
 test("the sheet's Work group lists Work's own keys", () => {

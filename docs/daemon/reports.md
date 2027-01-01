@@ -90,8 +90,11 @@ themselves, so a list of a thousand reports parses none of them.
   unresolved threads on every part, those whose part is gone included.
 
 A report read in full also carries `older` and `newer`: the task of the report before and after it
-in its series, by `date` and then by when it was written, on any runner, or null. A missing day
-leaves no gap: the report before it is the one of the day before that.
+in its series, on any runner, or null. The order is by `date`, then by when each report's run
+began, then by when it was written. A run begins when its request came, as [What a schedule owes
+today](#what-a-schedule-owes-today) says. So a report revised late, after the next run wrote its
+own, stays before it, and two reports of one day follow their runs. A missing day leaves no gap:
+the report before it is the one of the day before that.
 
 The report's first write takes its writer and series from the factory as it is then, and later
 writes keep them. So a renamed trigger, or an abbot renamed or given another trigger, leaves the
@@ -153,13 +156,54 @@ whether any report is unread, so the Reports place can show its dot without read
 
 ## Read one report of a series
 
-`priory report show --series SERIES` prints the newest report of the series, by `date` and then by
-when it was written, on any runner. With `--date YYYY-MM-DD`, it prints the report of that date.
-When a date has several reports, such as after a run written again by hand, it prints the last one
-written, and its `on_date` says how many there are. When the date has none, the command exits 1
+`priory report show --series SERIES` prints the newest report of the series, in the order of
+`older` and `newer`, on any runner. With `--date YYYY-MM-DD`, it prints the report of that date.
+When a date has several reports, such as after a run written again by hand, it prints the one whose
+run began last, and its `on_date` says how many there are. When the date has none, the command exits 1
 and names the nearest dates of the series before and after it, such as `the nearest are 2026-11-16
 before and none after`. [Comparing a report with last week's](../comparing-a-report-with-last-week.md)
 shows an agent that reads the same weekday of last week.
+
+## What changed since the report before
+
+A report read in full also carries `changes`: what its rows hold that the report before it, its
+`older`, did not, and the reverse. Each run of a series is a task of its own, with its own report,
+so the reports of a series are already kept, on this runner and on every other. Priory stores
+nothing more: it reads the report before when the report is read. `changes` is null for a first
+report.
+
+Priory matches rows, never sections, so a row that moved to another section is still there:
+
+1. A row is the thing its `key` names. Real agents keep a row's key from one day to the next more
+   often than its `id`.
+2. A row with no key is the thing its `id` names. Rows that the keys left alone pair by id when at
+   least one of the two has no key. Two rows with two keys are two things, even with one id.
+3. A row with neither is not compared and not counted, since its text changes each day.
+4. One key in several rows or sections is one thing, counted once.
+
+Block sections, and the rows that stand in for them, are not compared.
+
+| Field | Meaning |
+| ----- | ------- |
+| `with`, `date`, `runner` | The task of the report before, its `date`, and its runner, or null for this machine |
+| `new`, `gone`, `kept` | How many things are new, gone and still there, each counted once |
+| `uncounted` | The rows of this report with neither key nor id |
+| `fresh` | Each row of a new thing, as `[section, index]` |
+| `sections` | For each rows section by id, `items`, the things it holds, and `new`, those new |
+| `cut` | The runner whose report before, or this report, is too big for the log: its rows are only there, and the counts are null |
+
+The web view draws `changes` in the report's head and marks each new row. A section of 4 things or
+more where more than half are new marks none of its rows, and says how many are new instead: a long
+daily report renews most of its rows, and a mark on most rows says nothing. It does not fill a
+number's `previous` from the report before: only the agent knows whether a label means the same
+thing from one day to the next.
+
+`GET /api/reports/compare?report=A&against=B` shows two reports of one series side by side, and
+reads those two reports only. It answers each report's head, the numbers of their `stats` sections
+paired by section and label, then `new`, `gone` and `kept`: each thing once, at its first row, with
+its `section` and `section_title`. It answers `404` for a report no machine here holds, and `422`
+for two reports of two series or a report of no series. [serve.md](../reference/serve.md#report)
+lists its fields.
 
 ## Runs that wrote no report
 

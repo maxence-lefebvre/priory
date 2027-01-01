@@ -42,6 +42,33 @@ pub(super) const HEADS: &str =
        LEFT JOIN remote_report_titles AS titles
          ON titles.runner = reports.runner AND titles.task = reports.task";
 
+/// Every report's head of [`HEADS`] with `began`, when its run began, or null when nothing says:
+/// its task's request here, else its first generation's `created`, since a revive starts `created`
+/// again, else the task's `created`; another runner's claim's request. A report revised later
+/// keeps its run's start.
+pub(super) const SHELF: &str = "SELECT heads.*, CASE WHEN heads.runner IS NULL THEN coalesce(
+       (SELECT inbox.time FROM tasks JOIN inbox ON inbox.id = tasks.source
+        WHERE tasks.id = heads.number),
+       (SELECT min(created) FROM task_ends WHERE task_ends.task = heads.number),
+       (SELECT created FROM tasks WHERE tasks.id = heads.number))
+     ELSE (SELECT inbox.time FROM claims JOIN inbox ON inbox.id = claims.request
+       WHERE claims.key = heads.key AND claims.runner = heads.runner) END AS began
+     FROM (HEADS_SQL) AS heads";
+
+/// The order of a series' reports, oldest first: by date, then by when each run began, then by
+/// when each was written, a report of this machine after another runner's of the same instant.
+const SHELF_ORDER: &str = "date, coalesce(julianday(began), julianday(put)), julianday(put),
+     runner IS NULL, runner, number";
+
+/// [`SHELF_ORDER`] newest first.
+const SHELF_NEWEST: &str = "date DESC, coalesce(julianday(began), julianday(put)) DESC,
+     julianday(put) DESC, runner IS NULL DESC, runner DESC, number DESC";
+
+/// [`SHELF`] with [`HEADS`] in it.
+pub(super) fn shelf() -> String {
+    SHELF.replace("HEADS_SQL", HEADS)
+}
+
 /// The series of a task's reports: its trigger's, or for a request by hand, its workflow and its
 /// key with each date as `*` when the key holds one. None for a one-off request.
 pub(crate) fn series(trigger: &str, workflow: &str, key: &str) -> Option<String> {
@@ -168,7 +195,7 @@ pub(super) fn headed(
 }
 
 /// `report` with `older` and `newer`, the tasks of the reports before and after it in its series,
-/// by date and then by when each was written, or null.
+/// in [`SHELF_ORDER`], or null.
 pub(super) fn neighbours(db: &Connection, mut report: Value) -> rusqlite::Result<Value> {
     let (mut older, mut newer) = (Value::Null, Value::Null);
     let number = match &report["task"] {
@@ -184,9 +211,10 @@ pub(super) fn neighbours(db: &Connection, mut report: Value) -> rusqlite::Result
                     "SELECT older, newer FROM (
                        SELECT runner, number, lag(task) OVER shelf AS older,
                          lead(task) OVER shelf AS newer
-                       FROM ({HEADS}) WHERE series = ?1
-                       WINDOW shelf AS (ORDER BY date, put, runner IS NULL, runner, number))
-                     WHERE runner IS ?2 AND number = ?3"
+                       FROM ({}) WHERE series = ?1
+                       WINDOW shelf AS (ORDER BY {SHELF_ORDER}))
+                     WHERE runner IS ?2 AND number = ?3",
+                    shelf()
                 ),
                 params![series, report["runner"].as_str(), number],
                 |row| Ok((cell(row.get_ref(0)?), cell(row.get_ref(1)?))),
@@ -220,10 +248,11 @@ pub(super) fn dated(db: &Connection, series: &str, date: Option<&str>) -> rusqli
     let found = db
         .query_row(
             &format!(
-                "SELECT task, count(*) OVER (PARTITION BY date) FROM ({HEADS})
+                "SELECT task, count(*) OVER (PARTITION BY date) FROM ({})
                  WHERE series = ?1 AND (?2 IS NULL OR date = ?2)
-                 ORDER BY date DESC, put DESC, runner IS NULL DESC, runner DESC, number DESC
-                 LIMIT 1"
+                 ORDER BY {} LIMIT 1",
+                shelf(),
+                SHELF_NEWEST
             ),
             params![series, date],
             |row| Ok((cell(row.get_ref(0)?), row.get::<_, i64>(1)?)),

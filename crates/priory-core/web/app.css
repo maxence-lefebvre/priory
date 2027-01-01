@@ -1355,6 +1355,52 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .edin .eg { margin-top: 20px; }
 .band.earlier { position: static; }
 @media (pointer: coarse) { .sdays a { min-width: 44px; min-height: 44px; } .htabs.sorder button { min-height: 44px; } }
+
+/* What changed since the report before, and Compare (DESIGN.md, Reports, Since the report before). */
+.tag.rnew { flex: none; align-self: flex-start; margin-top: 2px; border-color: transparent; background: var(--action-soft); color: var(--action-text); }
+.tag.rnew.rcgone { background: var(--raised); color: var(--text-2); }
+.sh .meta.rnewcount { margin-left: 0; }
+.rsince { font: 400 var(--type-small) var(--font-ui); }
+.rsince a, .rrest section > a, .rcmpnote a { color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; }
+.rrail { display: contents; }
+.rrest { display: none; }
+.rrest .sdays, .rcagainst .sdays { padding: 0; }
+.rcmp { gap: 6px; padding: 0 12px; }
+.rcmp[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.btn.rcmp.on { background: var(--emph); color: var(--on-emph); }
+.rchead { grid-template-columns: minmax(0, 1fr); }
+.rchead h1:focus { outline: 0; }
+.rchead .ctx { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rchead .chip { color: var(--action-text); background: var(--action-soft); box-shadow: none; font-weight: 600; }
+.rchead .chip .ico { color: var(--action-text); }
+.rcagainst { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+.rcagainst .sdays { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.rcbody { padding-bottom: 24px; }
+.rcbody > .empty, .rcbody > .rcmpnote { padding: 12px var(--gutter) 0; }
+.rcbody .rcmpnote { font: 400 var(--type-caption) var(--font-ui); color: var(--text-3); max-width: var(--measure); }
+.rcnum .rtablewrap { max-width: 720px; }
+.rcnum .rtable th.n { text-align: right; }
+.rcnum .rtable tbody th { position: sticky; left: 0; background: var(--bg); }
+.rcnum .none { color: var(--text-3); }
+.rcgroup .rrow.rcgone .rtext { color: var(--text-2); }
+@container (min-width: 720px) {
+  .rrail { display: block; position: sticky; top: 0; align-self: start; border-right: 1px solid var(--line); }
+  .report .rbody .rrail .jump { position: static; border-right: 0; }
+  .rrest { display: grid; gap: 18px; border-top: 1px solid var(--line); margin: 0 12px; padding: 14px 0; }
+  .rrest section { display: grid; gap: 8px; }
+  .rrest .sdays a { min-width: 30px; }
+  .rcounts { list-style: none; display: grid; gap: 4px; padding: 0; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
+  .rcounts .num { display: inline-block; min-width: 2.5ch; margin-right: 6px; color: var(--text); font-weight: 600; }
+}
+@container (min-width: 900px) {
+  .report.commenting .rrail { display: contents; }
+  .report.commenting .rrest { display: none; }
+}
+/* A narrow reader shows Compare's face only: the words are its name. */
+@container (max-width: 559px) {
+  .rbar :is(.rcmp, .rclosed) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .rbar .rcmp { padding: 0 10px; }
+}
 .rwriter { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 6px; font: 400 var(--type-small) var(--font-ui); color: var(--text-2); }
 .rwriter code { font: 600 var(--type-small) var(--font-mono); color: var(--text); }
 .rwriter a { color: var(--action-text); text-decoration: underline; text-underline-offset: 2px; }
