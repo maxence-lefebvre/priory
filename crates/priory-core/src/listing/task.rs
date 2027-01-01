@@ -75,6 +75,13 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
              ORDER BY outbox.id",
         ),
         (
+            "heard",
+            "SELECT prompt, said, created, offered AS shown, read,
+               CASE WHEN read IS NOT NULL THEN 'read' WHEN ended IS NOT NULL THEN 'typed'
+                 ELSE 'waiting' END AS state
+             FROM say_news WHERE task = ?1 ORDER BY id",
+        ),
+        (
             "scores",
             "SELECT run, step, scorer, kind, verdict, reason, time FROM (
                SELECT json_extract(event, '$.data.run') AS run,

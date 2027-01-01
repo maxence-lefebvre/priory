@@ -135,6 +135,21 @@ test("the Say box lists the queued and held prompts oldest first, a say in the p
   ]);
 });
 
+test("a say sent during a turn waits for the agent's next call, and once read joins the thread at its time", () => {
+  const task = {
+    id: 7,
+    runs: [run(101, 20)],
+    prompts: [{ id: 9, state: "queued", created: at(30), said: "A person says: Use the cache.", text: "A person says: Use the cache." }],
+    heard: [
+      { prompt: 8, said: "A person says: Read the note.", state: "read", created: at(24), shown: at(25), read: at(25) },
+      { prompt: 9, said: "A person says: Use the cache.", state: "waiting", created: at(30), shown: null, read: null },
+    ],
+  };
+  assert.equal(queuedPrompts(task)[0].note, "waiting for the agent: its next tool call shows it");
+  assert.deepEqual(threadOf(task).map((row) => row.key), ["run 101", "heard 8"]);
+  assert.equal(threadOf(task)[1].time, at(25));
+});
+
 test("a task with no waiting prompt lists none", () => {
   assert.deepEqual(queuedPrompts({ prompts: [] }), []);
   assert.deepEqual(queuedPrompts({ id: 7 }), [], "a listing from before the field had none");

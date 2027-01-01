@@ -13,7 +13,7 @@ types one twice. `priory outbox` lists every prompt with its state.
 | `confirmed` | Its `UserPromptSubmit` arrived                                                   |
 | `uncertain` | Typed but never confirmed: the daemon stopped, two Enters brought no submit, its run ended first, a timed-out Enter or paste left nothing to tell whether it took, `hold --now` ended its run, or a send to a cloud session failed |
 | `held`      | Kept for the task's next run that no debate runs, such as a person's `say` during a debate or a paired task's `message` |
-| `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn), or the pair it was about ended |
+| `withdrawn` | Never typed: a person revived the task, the agent read it already as [news](routing.md#news-during-a-turn) or as a [say during its turn](routing.md#a-persons-say-during-a-turn), or the pair it was about ended |
 
 The task page lists the task's `queued` and `held` prompts under its Say box, oldest first, from
 the task's [`prompts`](../reference/serve.md#task-in-detail). A queued prompt that holds a person's

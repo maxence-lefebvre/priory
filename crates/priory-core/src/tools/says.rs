@@ -332,7 +332,11 @@ pub(crate) fn unsay(
                     |row| row.get(0),
                 )
                 .optional()?;
-            let Some(prompt) = named else {
+            // A say a run's tool call may show keeps the prompt id its reply named.
+            let heard = say
+                .strip_prefix(me)
+                .and_then(|id| id.strip_prefix(':')?.parse::<i64>().ok());
+            let Some(prompt) = named.or(heard) else {
                 return Ok(Err(format!(
                     "task {task} keeps no say {say}: its run read it, or it was never kept here"
                 )));
@@ -361,6 +365,9 @@ pub(crate) fn unsay(
         return Ok(Err(format!(
             "task {task} was {moved}; priory unsay {key} {id} takes the say back on the runner that holds it"
         )));
+    }
+    if let Some(unsaid) = crate::heard::unsay(tx, task, prompt)? {
+        return Ok(unsaid);
     }
     let taken = tx.execute(
         "UPDATE outbox SET state = 'withdrawn' WHERE id = ?1 AND task = ?2 AND state = 'held'
@@ -470,6 +477,13 @@ fn queue_say(
     tx.execute("UPDATE outbox SET wakes = 1 WHERE id = ?1", [prompt])?;
     hear(tx, prompt, said)?;
     spoke(tx, prompt, speaker)?;
+    if let (Some(Speaker::Person), "running") = (speaker, state)
+        && crate::heard::keep(tx, task, prompt, text)?.is_some()
+    {
+        return Ok(Ok(format!(
+            "task {task} is in a turn: its agent sees it on its next tool call, else once the turn ends (prompt {prompt}; priory unsay {task} {prompt} takes it back until the agent sees it)"
+        )));
+    }
     let parked: Option<String> = tx
         .query_row(
             &format!(

@@ -379,6 +379,44 @@ fn got_news(session: &str, mark: &str, news: Vec<News>, by: std::time::Instant) 
     Some(texts.join("\n"))
 }
 
+/// The says a person sent during this turn that this call shows, each with its token, waiting
+/// `wait` for the daemon: none without the marker, or when the daemon does not answer, since the
+/// prompt queued for after the turn still carries them.
+fn says(session: &str, wait: Duration) -> Option<Vec<(String, String)>> {
+    let marker = priory_runtime::jail::news_dir(&runtime::home(), session).join("says");
+    if wait.is_zero() || session.is_empty() || !marker.exists() {
+        return None;
+    }
+    let line = json!({ "says": { "session": session } });
+    let said: Vec<(String, String)> = serde_json::from_str(&daemon_text(&line, wait)?).ok()?;
+    (!said.is_empty()).then_some(said)
+}
+
+/// The words of `said`, each under the token that proves the agent got it.
+fn said_lines(said: &[(String, String)]) -> String {
+    let lines: Vec<String> = said
+        .iter()
+        .map(|(token, said)| format!("[Priory message {token}]\n{said}"))
+        .collect();
+    lines.join("\n\n")
+}
+
+/// What a call adds when it shows `said`.
+fn said_shown(said: &[(String, String)]) -> String {
+    format!(
+        "A person sent you this through Priory while you worked. Take it into account now, before your next step. It reaches you once: Priory does not type it again after this turn.\n{}",
+        said_lines(said)
+    )
+}
+
+/// Why an irreversible call is refused once while a say waits.
+fn said_held(said: &[(String, String)]) -> String {
+    format!(
+        "Priory held this call once: a person sent you this through Priory while you worked, and this call cannot be undone. Take it into account first. It reaches you once: Priory does not type it again after this turn.\n{}\nCall again if the call still makes sense.",
+        said_lines(said)
+    )
+}
+
 /// Whether the call opens a pull request, pushes, or ends or sleeps the run.
 fn holds_for_news(input: &Value) -> bool {
     let tool = input["tool_name"].as_str().unwrap_or_default();
@@ -636,26 +674,40 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                         };
                         if subagent && !news.is_empty() {
                             let held = priory_core::news::SUBAGENT.to_owned();
-                            let _ = sender.send((Some(held), None, None, None));
+                            let _ = sender.send((Some(held), None, None, None, None));
                             return;
                         }
                         let mark = if hold { "read" } else { "shown" };
                         news.retain(|(_, new, _)| hold || *new);
-                        match got_news(&session, mark, news, by) {
-                            Some(lines) if hold => {
-                                (Some(priory_core::news::held(&lines)), None, None, None)
+                        let news = got_news(&session, mark, news, by);
+                        // A subagent's call must not take the main agent's says either.
+                        let said = match subagent {
+                            true => None,
+                            false => says(&session, within(NEWS_WAIT, by)),
+                        };
+                        match (news, said) {
+                            (Some(lines), _) if hold => (
+                                Some(priory_core::news::held(&lines)),
+                                None,
+                                None,
+                                None,
+                                None,
+                            ),
+                            // An irreversible call waits for the person's words, once.
+                            (_, Some(said)) if guarded => {
+                                (Some(said_held(&said)), None, None, None, None)
                             }
-                            lines => {
+                            (lines, said) => {
                                 let updated = pinned.map(|pinned| {
                                     let mut updated = input["tool_input"].clone();
                                     updated["command"] = pinned.into();
                                     updated
                                 });
-                                (None, lines, Some(input), updated)
+                                (None, lines, said, Some(input), updated)
                             }
                         }
                     }
-                    (denied, ..) => (denied, None, None, None),
+                    (denied, ..) => (denied, None, None, None, None),
                 },
                 Err(error) => (
                     Some(format!(
@@ -664,16 +716,17 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                     None,
                     None,
                     None,
+                    None,
                 ),
             };
             let _ = sender.send(checked);
         });
-        let (denied, news, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
+        let (denied, news, said, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
             let reason = format!(
                 "Priory's tool guard failed or did not finish within {}s on this call, so it denied it. If it pushes, fetch the remote first, or push fewer commits at a time.",
                 GUARD_DEADLINE.as_secs()
             );
-            (Some(reason), None, None, None)
+            (Some(reason), None, None, None, None)
         });
         let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
@@ -694,8 +747,10 @@ pub(crate) fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news
+        let said = said.map(|said| said_shown(&said));
+        let context: Vec<String> = said
             .into_iter()
+            .chain(news)
             .chain(budget)
             .chain(scoped)
             .chain(gauge)

@@ -119,6 +119,7 @@ mod mcp_tools;
 mod memories;
 mod memory_index;
 mod messages;
+mod mid_turn_says;
 mod newer_heads;
 mod news;
 mod outside_asks;

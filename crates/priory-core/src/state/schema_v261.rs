@@ -767,3 +767,23 @@ CREATE TRIGGER IF NOT EXISTS journal_abouts_gone AFTER DELETE ON journal_entries
 END;
 PRAGMA user_version = 283;
 ";
+
+// A person's say to a running task, which the run's tool hook shows during the turn. Its `token`
+// in the run's transcript proves the agent got it (docs/daemon/routing.md#a-persons-say-during-a-turn).
+pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS say_news (
+  id      INTEGER PRIMARY KEY,
+  task    INTEGER NOT NULL,
+  run     INTEGER NOT NULL,
+  prompt  INTEGER NOT NULL,
+  said    TEXT NOT NULL,
+  token   TEXT NOT NULL,
+  created TEXT NOT NULL,
+  offered TEXT,
+  offset  INTEGER,
+  read    TEXT,
+  ended   TEXT
+);
+CREATE INDEX IF NOT EXISTS say_news_by_run ON say_news (run) WHERE read IS NULL AND ended IS NULL;
+CREATE INDEX IF NOT EXISTS say_news_by_task ON say_news (task);
+PRAGMA user_version = 284;
+";

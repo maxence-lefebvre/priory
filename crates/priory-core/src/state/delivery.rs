@@ -224,6 +224,8 @@ pub(crate) fn signal(
         }
         "Stop" | "StopFailure" => {
             tx.execute("UPDATE runs SET idle = 1, turn = NULL WHERE id = ?1", [run])?;
+            // A say the turn read is no longer queued, so the turn's end never waits for it.
+            crate::heard::settle(&tx, run)?;
             let context = crate::trace::account(&tx, trace, run, signal.transcript.as_deref())?;
             crate::gauge::after(&tx, trace, run, context.0)?;
             let failed = match signal.event.as_str() {
@@ -447,7 +449,7 @@ fn typed(db: &Connection, outbox: i64, run: i64) -> rusqlite::Result<()> {
          ON CONFLICT (outbox) DO UPDATE SET step = excluded.step, submitted = 0",
         [outbox, run],
     )?;
-    Ok(())
+    crate::heard::typed(db, outbox)
 }
 
 /// Where a pasted prompt stands while the daemon waits for its `UserPromptSubmit`.

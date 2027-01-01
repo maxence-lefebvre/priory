@@ -770,7 +770,9 @@ With `RUNNER:KEY`, it sends the say to another runner's task, as `priory resume`
             "priory unsay TASK PROMPT",
             "priory unsay [DIR] (KEY | RUNNER:KEY) SAY",
         ],
-        about: r#"Takes back a say that the task keeps for its next run, before that run reads it.
+        about: r#"Takes back a say that the task keeps for its next run, before that run reads it. A say to a
+running task comes back until a tool call of its turn showed it; after that, it refuses with the
+time.
 
 `PROMPT` is the say's number, as `priory say` and `priory task TASK --json` number it.
 
@@ -780,6 +782,7 @@ on whichever runner holds `KEY` now."#,
         see: &[
             "daemon/desk.md#say",
             "daemon/runners.md#a-say-moves-with-its-task",
+            "daemon/routing.md#a-persons-say-during-a-turn",
         ],
         flags: &[],
     },
