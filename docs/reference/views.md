@@ -194,7 +194,9 @@ an open pick and each earlier report whose picks are still open as the newest of
 and Open report. Today, its hours and every time shown are the browser's: until noon it is "This
 morning", until 18:00 "Today", then "This evening", with words of its own. A day with no report yet
 says "Nothing written yet today", lists what is due today and when, names a late run with its
-cause, or says the cause is not known, then shows the last day's reports. It reads what is due from
+cause, or says the cause is not known, then shows the last day's reports. A run the factory
+decided not to start, such as one its pre script dropped, reads "not run" with its reason, never
+as late, and the count of late runs leaves it out. It reads what is due from
 `/api/reports/due`, as [reports.md](../daemon/reports.md#what-a-schedule-owes-today) says. On a wide
 screen the edition fills the reader and the shelf's first row opens it; on a phone it opens the
 shelf, with "Every report", the week strip and the earlier days under it. A day, a week, a filter or

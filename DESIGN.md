@@ -2659,7 +2659,7 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
     report read. A card draws no chart until the list carries its numbers.
   - Empty day: "Nothing written yet today", "No report since midnight. Three are due today:", then a
     list of each schedule due today, its face and name over "Due at 06:30, in 18 min." or "Due at
-    04:00, late by 2 h 12 min." and its cause, "No run of it is recorded here, so the cause is not
+    04:00, late by 2 h 12 min." and its cause, or "Due at 04:00, not run: dropped by its pre script, quiet day." for a run the factory chose not to start, "No run of it is recorded here, so the cause is not
     known." when none is recorded. Then the last day's reports, "Yesterday, Mon 28 Dec", picks first.
     "What is due is not known here." when the due read failed.
   - No report ever: "No report yet" and "Reports are what abbots and scheduled jobs write: a morning

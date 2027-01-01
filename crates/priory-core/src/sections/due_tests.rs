@@ -13,12 +13,21 @@ fn writer(name: &str, at: &str, zone: &str) -> Writer {
     }
 }
 
-/// A task of `trigger` with `key` in `state`, with a report put at `put` when it is some.
+/// A task of `trigger` with `key` in `state`, created at the slot its key names, with a report put
+/// at `put` when it is some.
 fn task(db: &mut Connection, id: i64, trigger: &str, key: &str, state: &str, put: Option<&str>) {
+    let created = key
+        .split_once('@')
+        .map_or("2026-11-01T05:00:00Z", |(_, slot)| slot);
     db.execute(
-        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source, created)
-         VALUES (?1, ?2, 'digest', 'write', 'ready', ?3, 'e' || ?1, '2026-11-01T05:00:00Z')",
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+         VALUES (?1, ?2, 'digest', 'write', 'ready', ?3, 'e' || ?1)",
         params![id, key, trigger],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET created = ?2 WHERE id = ?1",
+        params![id, created],
     )
     .unwrap();
     if let Some(put) = put {
@@ -199,7 +208,7 @@ fn the_last_slot_is_written_started_or_waiting_then_late_with_no_cause_recorded(
 }
 
 #[test]
-fn a_late_slot_names_the_cause_its_run_or_firing_recorded() {
+fn a_late_or_skipped_slot_names_the_cause_its_run_or_firing_recorded() {
     let mut db = crate::state::memory();
     let slot = "2026-12-01T04:00:00Z";
     let mut writers = Vec::new();
@@ -209,6 +218,8 @@ fn a_late_slot_names_the_cause_its_run_or_firing_recorded() {
         (3, "skipped"),
         (4, "pre"),
         (5, "deciding"),
+        (6, "overdue"),
+        (7, "resting"),
     ] {
         task(
             &mut db,
@@ -269,6 +280,15 @@ fn a_late_slot_names_the_cause_its_run_or_firing_recorded() {
         None,
         "deciding",
     );
+    fired(&db, "overdue", slot, "factory.task.requested", None, "late");
+    fired(
+        &db,
+        "resting",
+        slot,
+        "factory.task.requested",
+        None,
+        "retired",
+    );
 
     let reasons: Vec<_> = last(&db, &writers, "2026-12-01T06:12:00Z")
         .into_iter()
@@ -280,12 +300,17 @@ fn a_late_slot_names_the_cause_its_run_or_firing_recorded() {
         [
             (json!("late"), json!("failed: exit 2")),
             (json!("late"), json!("no report")),
-            (json!("late"), json!("skipped")),
+            (json!("skipped"), json!("skipped")),
             (
-                json!("late"),
+                json!("skipped"),
                 json!("dropped by its pre script: its pre script said no")
             ),
             (json!("late"), json!("its request is still deciding")),
+            (
+                json!("skipped"),
+                json!("first read past its trigger's late limit")
+            ),
+            (json!("skipped"), json!("its abbot was retired")),
         ]
     );
 }
@@ -433,4 +458,151 @@ fn the_due_read_takes_no_more_steps_with_many_more_unrelated_inbox_rows() {
     .unwrap();
 
     assert_eq!(steps(&mut db), before);
+}
+
+#[test]
+fn an_older_report_revised_after_the_slot_does_not_make_the_slot_written() {
+    let mut db = crate::state::memory();
+    db.execute(
+        "INSERT OR REPLACE INTO runner (id, name) VALUES (1, 'b')",
+        [],
+    )
+    .unwrap();
+    let slot = "2026-12-01T07:00:00Z";
+    let writers = [
+        writer("morning", "07:00", "UTC"),
+        writer("remote", "07:00", "UTC"),
+        writer("retried", "07:00", "UTC"),
+    ];
+    // Yesterday's report, revised after today's slot when its asleep run answered a pick.
+    task(
+        &mut db,
+        1,
+        "morning",
+        "schedule:morning@2026-11-30T07:00:00Z",
+        "done",
+        Some("2026-12-01T07:30:00.000Z"),
+    );
+    // The answer revived its task, which starts its `created` again.
+    db.execute_batch(
+        "UPDATE tasks SET state = 'running' WHERE id = 1;
+         UPDATE tasks SET state = 'done' WHERE id = 1;",
+    )
+    .unwrap();
+    // The same on another runner: its claim's request came at yesterday's slot.
+    task(
+        &mut db,
+        2,
+        "remote",
+        "schedule:remote@2026-11-29T07:00:00Z",
+        "done",
+        Some("2026-11-29T07:09:00.000Z"),
+    );
+    let request = fired(
+        &db,
+        "remote",
+        "2026-11-30T07:00:00Z",
+        "factory.task.requested",
+        None,
+        "elsewhere",
+    );
+    db.execute(
+        "INSERT INTO claims (key, runner, request, hold) VALUES ('schedule:remote@2026-11-30T07:00:00Z', 'a', ?1, 'kept')",
+        [request],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE inbox SET time = '2026-11-30T07:00:00Z' WHERE id = ?1",
+        ["request-remote-2026-11-30T07:00:00Z"],
+    )
+    .unwrap();
+    db.execute_batch(
+        "INSERT INTO remote_reports (runner, task, key, revision, written, put, report)
+           VALUES ('a', 9, 'schedule:remote@2026-11-30T07:00:00Z', 2, 1, '2026-12-01T07:40:00.000Z', '{}');
+         UPDATE remote_report_heads SET series = 'trigger/remote' WHERE runner = 'a' AND task = 9;",
+    )
+    .unwrap();
+    // The slot's own run failed, and a later run of the series wrote the slot's report.
+    task(
+        &mut db,
+        3,
+        "retried",
+        "schedule:retried@2026-11-30T07:00:00Z",
+        "done",
+        Some("2026-11-30T07:09:00.000Z"),
+    );
+    task(
+        &mut db,
+        4,
+        "retried",
+        &format!("schedule:retried@{slot}"),
+        "failed",
+        None,
+    );
+    fired(
+        &db,
+        "retried",
+        slot,
+        "factory.task.requested",
+        Some(4),
+        "created",
+    );
+    task(
+        &mut db,
+        5,
+        "retried",
+        "schedule:retried@2026-12-01T07:20:00Z",
+        "done",
+        Some("2026-12-01T07:35:00.000Z"),
+    );
+
+    let found: Vec<_> = last(&db, &writers, "2026-12-01T08:00:00Z")
+        .into_iter()
+        .map(|last| (last["state"].clone(), last["task"].clone()))
+        .collect();
+
+    assert_eq!(
+        found,
+        [
+            (json!("late"), Value::Null),
+            (json!("late"), Value::Null),
+            (json!("written"), json!(5)),
+        ]
+    );
+}
+
+#[test]
+fn a_retired_abbots_schedules_are_left_out_until_it_resumes() {
+    let mut db = crate::state::memory();
+    task(
+        &mut db,
+        1,
+        "morning",
+        "schedule:morning@2026-11-30T07:00:00Z",
+        "done",
+        Some("2026-11-30T07:02:00.000Z"),
+    );
+    let writers = [Writer {
+        abbot: Some(("lark".into(), "Lark".into())),
+        ..writer("morning", "07:00", "UTC")
+    }];
+    let listed = |db: &Connection| {
+        due(db, &writers, at("2026-12-01T09:00:00Z")).unwrap()["due"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    db.execute(
+        "INSERT INTO abbot_states (abbot, retired, at, message) VALUES ('lark', 1, 't', 'm')",
+        [],
+    )
+    .unwrap();
+    let retired = listed(&db);
+    db.execute(
+        "UPDATE abbot_states SET retired = 0 WHERE abbot = 'lark'",
+        [],
+    )
+    .unwrap();
+
+    assert_eq!((retired, listed(&db)), (0, 1));
 }

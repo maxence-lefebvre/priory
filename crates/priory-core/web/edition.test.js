@@ -123,10 +123,24 @@ test("a late run on a day with reports is counted and listed", () => {
   assert.deepEqual(edition.due.map((item) => item.words), ["Due at 06:00, late by 1 h 48 min. Its run on laptop failed: exit 2."]);
 });
 
+test("a firing not run on purpose says why, with no late span, and is not counted as late", () => {
+  const due = { due: [
+    { series: "trigger/sweep", trigger: "sweep", abbot: null, next: null, last: { at: "2026-12-29T04:00:00Z", state: "skipped", reason: "dropped by its pre script: quiet day" } },
+    { series: "trigger/tidy", trigger: "tidy", abbot: null, next: null, last: { at: "2026-12-29T05:00:00Z", state: "skipped", reason: "first read past its trigger's late limit" } },
+  ] };
+  const day = editionOf(DAY, { now: at("2026-12-29T06:48:00Z"), due });
+  assert.ok(!day.sentences.some((sentence) => /late/.test(sentence)), day.sentences.join(" "));
+  assert.deepEqual(day.due, []);
+  const empty = editionOf([report(1, "2026-12-28T07:00:00Z")], { now: at("2026-12-29T06:48:00Z"), due });
+  assert.deepEqual(empty.due.map((item) => item.words), [
+    "Due at 05:00, not run: dropped by its pre script, quiet day.",
+    "Due at 06:00, not run: first read past its trigger's late limit.",
+  ]);
+});
+
 test("a late run's cause reads from what was recorded, and never guesses one", () => {
   assert.equal(causeWords({ reason: "no report" }), "Its run ended with no report.");
-  assert.equal(causeWords({ reason: "dropped by its pre script: quiet day" }), "It was dropped by its pre script: quiet day.");
-  assert.equal(causeWords({ reason: "skipped: the intake was down" }), "Its firing was skipped: the intake was down.");
+  assert.equal(causeWords({ reason: "dropped by its workflow" }), "Its run was dropped by its workflow.");
   assert.equal(causeWords({ reason: "its request is still deciding" }), "Its request is still deciding.");
   assert.equal(causeWords({ reason: null, runner: "laptop" }), "No run of it is recorded here, so the cause is not known.");
   assert.deepEqual([spanWords(30000), spanWords(3600000), spanWords(7920000)], ["1 min", "1 h", "2 h 12 min"]);

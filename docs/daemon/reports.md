@@ -209,25 +209,39 @@ due today and to name a late run ([views.md](../reference/views.md#what-each-pan
 - **Which schedules.** A trigger with `source = "schedule"` in the served factory whose series,
   `trigger/<name>`, holds at least one report on any runner. A schedule that never wrote a report
   is not expected to write one. A trigger of another source fires on events, so it is never due,
-  and a request by hand is never due either.
+  and a request by hand is never due either. The schedules of an abbot that `priory abbot retire`
+  retired are left out, since its firings start no task, and come back after `priory abbot resume`.
 - **The slots.** `last` is the trigger's latest slot at or before now, and `next` the first after
   it, both in the trigger's `timezone`, as the intake fires them. So a slot in a change of clocks
   is the one the intake fired: 02:30 on a spring day that skips it is 03:30, and on an autumn day
   that has it twice it is the first.
-- **What became of the last slot.** `written` when a report of the series was put at or after the
-  slot, on any runner. `started` while the slot's run has not ended, on this machine or, by its
-  claim, on another runner. `waiting` for the 10 minutes after the slot when nothing says it
-  started. `late` after that, or when its run ended with no report.
-- **The cause of a late slot.** `reason` is what the state recorded, with the words of
+- **What became of the last slot.**
+  - `written` when a report of the series was put at or after the slot by the slot's own run, or by
+    a run that began at or after the slot, on any runner. A run begins when its request came: its
+    task's request here, and its claim's request on another runner. So a report of an earlier run,
+    revised after the slot when its run answers a pick, does not count, and one that a later run
+    of the series wrote for the slot does.
+  - `started` while the slot's run has not ended, on this machine or, by its claim, on another
+    runner.
+  - `waiting` for the 10 minutes after the slot when nothing says it started.
+  - `skipped` when the factory decided not to run it, so no run is coming: its pre script dropped
+    it, the task that holds its key skipped it, its abbot was retired, or the intake first read it
+    past its trigger's `late`. That last one is the trigger's own rule: the delay has already
+    happened and the factory chose not to run, so counting the slot late all day would promise a
+    run that never comes. Its `reason` says which.
+  - `late` otherwise: after the 10 minutes with no run, or when its run failed, was dropped or
+    ended with no report.
+- **The cause of a late or skipped slot.** `reason` is what the state recorded, with the words of
   [Runs that wrote no report](#runs-that-wrote-no-report): the run's `failed: <reason>`,
   `dropped: <reason>` or `no report`, another runner's `ended` outcome, or the firing's `skipped`,
-  `late`, `dropped by its pre script` or refusal. A request still routed says `its request is still
-  <outcome>`. When nothing recorded says why, as for a slot whose firing never reached this machine,
-  `reason` is null and the web view says the cause is not known. Priory never guesses one.
+  `first read past its trigger's late limit`, `its abbot was retired`, `dropped by its pre script`
+  or refusal. A request still routed says `its request is still <outcome>`. When nothing recorded
+  says why a slot is late, as for a slot whose firing never reached this machine, `reason` is null
+  and the web view says the cause is not known. Priory never guesses one.
 
 A view-only machine loads the same factory, so it knows every schedule's slots. It reads the
 firings and requests on the intake's log, each runner's claims and `ended` holds, and every posted
-report, so it shows `written`, `started` and the recorded causes as a runner does. It cannot know
+report, so it shows `written`, `started`, `skipped` and the recorded causes as a runner does. It cannot know
 whether an intake or a runner is down, nor a firing that only one runner's intake skipped: those
 read as a late slot with no known cause.
 

@@ -57,11 +57,8 @@ export function causeWords({ reason, runner }) {
   if (reason == null) return "No run of it is recorded here, so the cause is not known.";
   if (reason === "no report") return `${run} ended with no report.`;
   if (reason.startsWith("failed")) return `${run} failed${reason.slice("failed".length)}.`;
-  if (reason.startsWith("dropped by")) return `It was ${reason}.`;
   if (reason.startsWith("dropped")) return `${run} was dropped${reason.slice("dropped".length)}.`;
-  if (reason === "late") return "Its firing came past its late limit, so it was skipped.";
-  if (reason.startsWith("skipped")) return `Its firing was ${reason}.`;
-  if (/^(retired|ignored|refused)/.test(reason)) return `Its request was ${reason}.`;
+  if (/^(ignored|refused)/.test(reason)) return `Its request was ${reason}.`;
   return `${capital(reason)}.`;
 }
 
@@ -84,6 +81,7 @@ export function dueToday(due, at) {
       late: () => `Due at ${hhmm(slot)}, late by ${spanWords(at - slot)}. ${causeWords(entry.last)}`,
       started: () => `Due at ${hhmm(slot)}. ${entry.last.runner ? `Its run on ${entry.last.runner}` : "Its run"} started and has not written yet.`,
       waiting: () => `Due at ${hhmm(slot)}, not started yet.`,
+      skipped: () => `Due at ${hhmm(slot)}, not run: ${(entry.last.reason ?? "the factory decided so").replace(": ", ", ")}.`,
       next: () => `Due at ${hhmm(slot)}, in ${spanWords(slot - at)}.`,
     }[state]?.() ?? `Due at ${hhmm(slot)}.`;
     const later = lastToday && nextToday ? ` Next at ${hhmm(nextToday)}.` : "";
