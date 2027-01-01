@@ -44,7 +44,9 @@ pub fn build_output(
         .map(|folder| found.path.join(folder))
         .filter(|path| !skip.contains(path) && !used(path))
         .filter(|path| {
-            deletable(found, path).is_ok() && no_repository(path, Some(&found.path), None).is_ok()
+            let copies = ignored(found, path);
+            deletable(found, path).is_ok()
+                && no_repository(path, Some(&found.path), None, copies).is_ok()
         })
         .map(|path| {
             let bytes = size(&path);
@@ -95,11 +97,20 @@ pub(super) fn deletable(found: &Found, path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the worktree's git ignores the folder `path`, so a downloaded copy in it may go.
+fn ignored(found: &Found, path: &Path) -> bool {
+    let rest = path.strip_prefix(&found.path).unwrap_or(path);
+    let mut check = git(&found.path);
+    check.args(["check-ignore", "-q", "--"]).arg(rest);
+    soon(&mut check).is_ok()
+}
+
 /// Why the folder `path`, already moved aside, must not be deleted: a mount is at or under it, or it
-/// holds a git repository. It walks every file, so call it off the tick.
+/// holds a git repository other than a downloaded copy, which the reclaim took only from an ignored
+/// folder. It walks every file, so call it off the tick.
 pub fn expendable(path: &Path) -> Result<(), String> {
     unmounted(path, &mountinfo)?;
-    no_repository(path, None, None)
+    no_repository(path, None, None, true)
 }
 
 /// Deletes the folder `path`, which `expendable` allows. The `tmp` of a cargo target goes first, so

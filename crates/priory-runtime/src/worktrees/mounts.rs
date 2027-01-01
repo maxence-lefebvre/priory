@@ -17,7 +17,7 @@ fn orphan_without_repository(path: &Path) -> Result<(), String> {
         }
         let entry = entry.map_err(unread)?;
         if entry.file_name() != ".git" && entry.file_type().map_err(unread)?.is_dir() {
-            no_repository(&entry.path(), Some(path), Some(deadline))?;
+            no_repository(&entry.path(), Some(path), Some(deadline), false)?;
         }
     }
     Ok(())

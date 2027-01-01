@@ -193,7 +193,33 @@ check, after any teardown:
   looks like a repository, since the branch holds it. A cargo target is a folder with cargo's
   `CACHEDIR.TAG`, or the ignored `target` beside the worktree's own `Cargo.toml`. That second
   form covers a `target` whose tag went in a delete that failed on read-only files. A repository
-  in any other ignored folder, such as `vendor/`, and a submodule still keep the worktree.
+  in any other ignored folder, such as `vendor/`, and a submodule still keep the worktree, unless
+  it is a downloaded copy (see below).
+- A downloaded copy, such as the clone that mix leaves in `deps/<name>`, goes with the worktree.
+  A clone counts as one only when the sweep can prove that nothing of it would be lost:
+  - It is in an ignored folder, and its `.git` is a folder, so it is no submodule and no linked
+    worktree. Its `.git` holds only what a clone holds: no `MERGE_HEAD`, rebase, cherry-pick or
+    bisect state, no `worktrees`, `modules` or alternates, no stash and no hook other than git's
+    samples.
+  - Its configuration sets only `core` keys that name no program, remotes and branches. Any other
+    key, such as `core.fsmonitor`, `core.hooksPath`, a filter, an include or sparse checkout,
+    keeps the worktree.
+  - `git status` shows no change and no untracked file, and its index marks no file
+    assume-unchanged or skip-worktree, since status passes over an edit of such a file.
+  - Every object that its refs, its `HEAD`, `ORIG_HEAD` and its reflogs reach, tags, blobs and
+    notes included, is reachable from one of its remote-tracking refs, or from what `FETCH_HEAD`
+    says came from the URL of one of its remotes. A package manager that fetches one commit by its
+    id, with the remote's tags, leaves only `FETCH_HEAD`. A plain clone with annotated tags stays,
+    since nothing shows that its tags came from the remote. A remote at a local path does not
+    count, since the path can be in the folder that goes, nor does a remote helper such as `ext::`.
+
+  The sweep reads the clone's configuration with `git config --file`, which runs nothing. It runs
+  `git status`, `git ls-files` and `git rev-list` on a scratch git folder of its own, with copies
+  of the clone's refs, reflogs and `FETCH_HEAD`, at most 64 MB of regular files, its objects and
+  index read in place, no replace refs and no system or global configuration. So git runs no
+  hook, monitor or filter that the clone or its attributes name. An error or a time limit keeps
+  the worktree. A bare repository without a remote, such as a test's demo under a build folder,
+  still keeps it: nothing proves that its commits are anywhere else.
 - Every folder in it can be read, since git lists no file in a folder it cannot read. The daemon
   first adds the owner's read, write and search bits to each folder of its own user it cannot
   read, after it checks that no process runs in the worktree and no mount is there. On Linux it
@@ -208,7 +234,8 @@ next sweep tries again. Unmount the mount (`findmnt -R <path>`) or move the repo
 in a private namespace, such as a jail's, does not show in the daemon's table, and git does not
 enter it. A folder without its entry in the clone waits the same way: its task stays `queued` or
 `ready` with `waits to add its worktree back: <path> is a mount`. After the move, a folder that
-holds a repository, or one it cannot read, moves to `PRIORY_HOME/trash/` instead of going.
+holds a repository other than a downloaded copy, which the sweep proves again there, or one it
+cannot read, moves to `PRIORY_HOME/trash/` instead of going.
 
 The checkouts of a `record` command and of a `command` scorer also stay, logged, when a mount is in
 them.
@@ -246,7 +273,8 @@ worktree, such as a dev server left at its root, does not hold the build output 
 another user, whose `/proc` entries cannot be read, does not count. On macOS any process in the
 worktree keeps all its build output. A build folder also stays, alone, when it holds a tracked file, a
 mount, or a repository outside a cargo target's `tmp` folder, or sits inside a submodule or nested
-repository. A symlink is never followed.
+repository. A [downloaded copy](#what-a-removal-never-takes) does not hold an ignored build folder
+back. A symlink is never followed.
 
 A thread lists and sizes each folder as `du` does. Then each tick takes the largest folder, checks
 again that the task is idle and every check passes, and moves the folder to `PRIORY_HOME/reclaim/`,
