@@ -121,7 +121,7 @@ fn runbook_add_puts_a_pull_request_step_where_it_is_told_once_and_reads_its_live
         .as_array()
         .unwrap()
         .iter()
-        .map(|step| (&step["kind"], &step["pull_request"], &step["title"]))
+        .map(|step| (&step["operation"], &step["pull_request"], &step["title"]))
         .collect();
     assert_eq!(
         steps,
