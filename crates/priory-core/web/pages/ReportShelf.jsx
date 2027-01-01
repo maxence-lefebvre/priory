@@ -1,17 +1,14 @@
 // The Reports shelf (DESIGN.md, Reports): the week strip, then every report by its day or by its
 // series. A row opens its report in the reader beside the shelf, or on a phone in its place.
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { PixelFace } from "../components/Face.jsx";
-import { faceIndex } from "../faces.js";
+import { memo, useLayoutEffect, useRef } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { RowsList, RowsPage } from "../components/Lists.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { Segmented } from "../components/Segmented.jsx";
 import { Time } from "../components/Text.jsx";
 import { GroupHeader } from "../components/Turn.jsx";
-import { usePageReads } from "../hooks/useData.js";
-import { abbotOwners, avatar } from "../reads/abbots.js";
+import { Writer, useFaces } from "../components/ReportCard.jsx";
+import { EditionBody, EditionRow } from "./ReportsEdition.jsx";
 import { go } from "../router.js";
 
 /** The query of the shelf's address: the day, week, order and filter, each left out at its default. */
@@ -60,19 +57,6 @@ const Strip = memo(function Strip({ shelf, held, path }) {
   );
 });
 
-/**
- * The writer's face, as `Face` draws it, or a clock for a report no abbot wrote; an empty slot when
- * no writer is known. The shelf reads each avatar once, so a row holds no read of its own.
- */
-const Writer = memo(function Writer({ writer, faces }) {
-  const [broken, setBroken] = useState(null);
-  const url = writer?.abbot ? faces.get(writer.abbot) : null;
-  if (url && url !== broken) return <img className="face" src={url} alt="" onError={() => setBroken(url)} />;
-  if (writer?.abbot) return <span className="face pix" aria-hidden="true"><PixelFace index={faceIndex(writer.name)} /></span>;
-  if (writer) return <span className="stile" aria-hidden="true"><Icon name="clock" size="s15" /></span>;
-  return <span className="stile none" aria-hidden="true" />;
-});
-
 const Foot = ({ row }) => {
   const who = [row.by, row.runner ? `on ${row.runner}` : null].filter(Boolean).join(", ");
   if (!who && !row.picks) return null;
@@ -117,9 +101,11 @@ const emptyWords = (shelf) => {
   return "No report is for this day.";
 };
 
-const Days = memo(function Days({ shelf, current, held, faces }) {
+// `skip` is a day the shelf leaves out, as the phone's edition already shows today's reports.
+const Days = memo(function Days({ shelf, current, held, faces, skip = null }) {
   if (!shelf.total) return <p className="empty">No report yet. A workflow writes one with the <code>report</code> tool or <code>priory report put</code>.</p>;
-  if (!shelf.days.length) return <p className="empty">{emptyWords(shelf)}</p>;
+  const days = skip ? shelf.days.filter((day) => day.day !== skip) : shelf.days;
+  if (!days.length) return skip ? null : <p className="empty">{emptyWords(shelf)}</p>;
   if (shelf.series) {
     return (
       <>{shelf.series.map((entry) => <SeriesRow key={entry.series} entry={entry} current={current} held={held} faces={faces} />)}
@@ -127,7 +113,7 @@ const Days = memo(function Days({ shelf, current, held, faces }) {
           {shelf.loose.map((row) => <ShelfRow key={row.task} row={row} current={same(row.task, current)} held={held} faces={faces} />)}</section> : null}</>
     );
   }
-  return shelf.days.map((day) => (
+  return days.map((day) => (
     <section key={day.day} aria-label={day.title}><GroupHeader title={day.title} count={day.rows.length} />
       {day.rows.map((row) => <ShelfRow key={row.task} row={row} current={same(row.task, current)} held={held} faces={faces} />)}</section>
   ));
@@ -184,38 +170,33 @@ function useRowPlace(href, ready, compact) {
   return ref;
 }
 
-const NO_FACES = new Map();
-
-/** Each abbot's avatar as an object URL, by its id. Read once: an abbot of another runner has none here, so its face falls back. */
-function useFaces() {
-  const reads = usePageReads();
-  const { data } = useQuery({ ...abbotOwners([]), enabled: reads });
-  const drawn = (data ?? []).filter((abbot) => abbot.avatar);
-  const urls = useQueries({ queries: drawn.map((abbot) => ({ ...avatar(abbot.avatar), enabled: reads })) });
-  // The ids and object URLs as one string, so the map changes only when a face does.
-  const key = drawn.flatMap((abbot, at) => (urls[at].data ? [abbot.id, urls[at].data] : [])).join(" ");
-  return useMemo(() => {
-    if (!key) return NO_FACES;
-    const parts = key.split(" ");
-    return new Map(parts.flatMap((part, at) => (at % 2 ? [] : [[part, parts[at + 1]]])));
-  }, [key]);
-}
-
 /**
  * The shelf of `shelf`, the model `shelfOf` made, once the reports are read. `current` is the task of
  * the report the reader shows, `held` the day, week, order and filter the address names, and `path`
- * the address without its query, which the week's arrows keep.
+ * the address without its query, which the week's arrows keep. `edition`, the day's edition
+ * `editionOf` made, puts its row on top of the wide shelf, current with `editing`, and on a phone
+ * opens the shelf's scroll, with today's rows left out below it.
  */
-export const Shelf = memo(function Shelf({ shelf, error, current, held, path, compact }) {
+export const Shelf = memo(function Shelf({ shelf, error, current, held, path, compact, edition = null, editing = false }) {
   const faces = useFaces();
   // A filter or an order keeps the report the reader shows.
   const here = current == null ? "/reports" : `/reports/${encodeURIComponent(current)}`;
   const order = shelf ? <Order shelf={shelf} held={held} here={here} /> : null;
-  const heads = shelf ? <><Filters shelf={shelf} held={held} here={here} /><Strip shelf={shelf} held={held} path={path} /></> : null;
+  const filters = shelf ? <Filters shelf={shelf} held={held} here={here} /> : null;
+  const strip = shelf ? <Strip shelf={shelf} held={held} path={path} /> : null;
   // The scroll is kept by the shelf's own address, so opening a report never moves it.
   const href = `/reports${shelfQuery(held)}`;
   const place = useRowPlace(href, Boolean(shelf), Boolean(compact));
-  const body = shelf ? <div className="shelf" ref={place} data-rank={shelf.ranks.get(String(current))}><Days shelf={shelf} current={current} held={held} faces={faces} /></div> : <PageState what="the reports" error={error} />;
+  const drawn = edition && edition.kind !== "none";
+  const days = shelf ? <Days shelf={shelf} current={current} held={held} faces={faces} skip={compact && drawn ? shelf.today : null} /> : null;
+  if (compact && drawn) {
+    const body = <div className="shelf" ref={place} data-rank={shelf.ranks.get(String(current))}>
+      <section className="edin" aria-labelledby="edition-title"><EditionBody edition={edition} faces={faces} /></section>
+      <h2 className="band earlier">Every report</h2>{strip}{days}</div>;
+    return <RowsPage label="Reports" href={href} views={<div className="shead">{order}{filters}</div>}>{body}</RowsPage>;
+  }
+  const body = shelf ? <div className="shelf" ref={place} data-rank={shelf.ranks.get(String(current))}>{drawn && !compact ? <EditionRow edition={edition} current={editing} /> : null}{days}</div> : <PageState what="the reports" error={error} />;
+  const heads = shelf ? <>{filters}{strip}</> : null;
   if (compact) return <RowsPage label="Reports" href={href} views={shelf ? <div className="shead">{order}{heads}</div> : null}>{body}</RowsPage>;
   return <RowsList label="Reports" href={href} bar={order} views={heads}>{body}</RowsList>;
 });

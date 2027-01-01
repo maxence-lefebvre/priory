@@ -1,5 +1,5 @@
 // The browser's side of the speed benchmark: the first draw and one refresh of the Desk, Work, a task,
-// Review, Abbots and a report, with no CPU throttle and at 4 times, on the demo's state and browser-state.sql.
+// Review, Abbots, a report and Reports' edition of the day, with no CPU throttle and at 4 times, on the demo's state and browser-state.sql.
 // Usage: node scripts/bench/browser.mjs [--priory BIN] [--chromium PATH] [--web DIR] [--runs N]
 //                                       [--pages Desk,Work,...] [--json FILE] [--comment]
 // BIN is the `priory` that serves the state's reads, target/debug/priory by default. DIR is a folder
@@ -34,7 +34,7 @@ const { values: options } = parseArgs({ options: {
 } });
 const RUNS = Number(options.runs);
 // Task 1010 has an open ask, so the Desk, Work and its own page show it.
-const PAGES = [["Desk", "/"], ["Work", "/work"], ["Task", "/tasks/1010"], ["Review", "/tasks/1/review"], ["Abbots", "/abbots/lookout"], ["Reports", "/reports/21"]]
+const PAGES = [["Desk", "/"], ["Work", "/work"], ["Task", "/tasks/1010"], ["Review", "/tasks/1/review"], ["Abbots", "/abbots/lookout"], ["Reports", "/reports/21"], ["Edition", "/reports"]]
   .filter(([name]) => !options.pages || options.pages.split(",").includes(name));
 const CHANGED = 1010;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));

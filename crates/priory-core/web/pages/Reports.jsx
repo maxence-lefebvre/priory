@@ -22,6 +22,8 @@ import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
 import { useBeside, useMinute } from "../hooks/useScreen.js";
 import { usePlace } from "./place.js";
 import { Shelf, shelfQuery } from "./ReportShelf.jsx";
+import { Edition, useReportsDue } from "./ReportsEdition.jsx";
+import { editionOf } from "../edition.js";
 import { LinkCards } from "../components/LinkCards.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
 import { useOtherTab } from "../hooks/useOtherTab.js";
@@ -482,8 +484,9 @@ function useKeptUnread(reports, on) {
 }
 
 /**
- * Reports (DESIGN.md, Reports): the shelf beside the reader, which shows the report the address
- * names, else the shelf's first. On a phone the shelf, then a report in its place.
+ * Reports (DESIGN.md, Reports): the shelf beside the reader. With no report, day, week, order or
+ * filter named, the reader shows the day's edition, and on a phone the edition opens the shelf.
+ * With one of them, the reader shows the report the address names, else the shelf's first.
  */
 export const Reports = memo(function Reports() {
   const { size, href, at } = usePlace();
@@ -493,16 +496,25 @@ export const Reports = memo(function Reports() {
   const kept = useKeptUnread(reports, show === "unread");
   const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week, by, show, kept }) : null), [reports, now, day, week, by, show, kept]);
   const held = useMemo(() => ({ day, week, by, show }), [day, week, by, show]);
+  // The edition stands for the list as it is today: a day, a week, an order or a filter shows the list.
+  const today = !day && !week && !by && !show;
+  const compact = size === "compact";
+  const due = useReportsDue(today && !at.report);
+  const dueRead = due.data ?? null;
+  const loading = due.isPending && !due.isError;
+  const edition = useMemo(() => (today && reports ? editionOf(reports, { now, due: dueRead, loading }) : null), [today, reports, now, dueRead, loading]);
   // With no report named, the reader keeps the one it opened while the address stays, though the list changes.
   const first = shelf?.first ?? null;
   const [opened, setOpened] = useState({ href, task: first });
   if (opened.href !== href || (opened.task == null && first != null)) setOpened({ href, task: first });
-  if (size === "compact" && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
-  if (size === "compact") return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} />;
-  const shown = at.report ?? (opened.href === href && opened.task != null ? opened.task : first);
+  if (compact && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
+  if (compact) return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} edition={edition} />;
+  const editing = Boolean(edition) && at.report == null;
+  const shown = editing ? null : at.report ?? (opened.href === href && opened.task != null ? opened.task : first);
+  const reader = editing ? <Edition edition={edition} /> : shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} auto={at.report == null} />;
   return (
-    <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} />
-      <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} auto={at.report == null} />}</div></div>
+    <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} edition={edition} editing={editing} />
+      <div className="rread">{reader}</div></div>
   );
 });
 

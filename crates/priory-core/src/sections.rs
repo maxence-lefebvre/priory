@@ -12,6 +12,7 @@ pub mod about;
 pub mod anchors;
 pub mod blocks;
 pub mod comments;
+pub mod due;
 mod heads;
 mod missing;
 pub mod readers;

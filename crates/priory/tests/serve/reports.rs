@@ -531,3 +531,37 @@ fn a_report_opened_in_the_reader_stays_read_after_a_later_write_and_the_unread_m
         400
     );
 }
+
+#[test]
+fn the_due_read_lists_each_schedule_that_wrote_a_report_with_its_last_and_next_slot() {
+    let mut setup = Setup::new("report-due", SERVE);
+    setup.seed();
+    let daily = "source = \"schedule\"\nrepo = \"owner/repo\"\nat = \"00:00\"\ntimezone = \"UTC\"\nworkflow = \"implement\"\n";
+    setup.schedule("morning", daily);
+    setup.schedule("cleanup", daily);
+    setup
+        .db()
+        .execute("UPDATE tasks SET trigger = 'morning' WHERE id = 2", [])
+        .unwrap();
+    succeeded(&setup.put("2", &report()));
+    let address = setup.start(&["serve", &setup.factory()]);
+
+    let due = api(&address, "/api/reports/due");
+
+    let listed = due["due"].as_array().unwrap();
+    assert_eq!(
+        listed.len(),
+        1,
+        "a schedule with no report is not due: {due}"
+    );
+    assert_eq!(listed[0]["series"], "trigger/morning");
+    assert_eq!(listed[0]["abbot"], Value::Null);
+    assert_eq!(listed[0]["last"]["state"], "written", "{due}");
+    assert_eq!(listed[0]["last"]["task"], 2);
+    assert!(
+        listed[0]["next"].as_str().unwrap().ends_with("T00:00:00Z"),
+        "{due}"
+    );
+    assert_eq!(due["paused"], false);
+    assert!(due["revision"].is_i64());
+}

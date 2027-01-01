@@ -34,6 +34,8 @@ pub(super) struct Served {
     /// The gates of each irreversible step, for the flows' `risk_estimate`.
     gates: crate::risk::Gates,
     schedules: Vec<(String, Trigger)>,
+    /// The schedules that may write reports, for `GET /api/reports/due`.
+    writers: Vec<crate::sections::due::Writer>,
     /// The requestable workflows: the Add controls' choices.
     workflows: Vec<String>,
     /// The workflows `POST /api/request` refuses.
@@ -95,6 +97,7 @@ impl Served {
             flows: listing::flows(factory, None),
             gates: crate::risk::Gates::of(factory),
             schedules: listing::schedule_triggers(factory),
+            writers: crate::sections::due::writers(factory),
             workflows: factory.requestable(),
             opted_out: factory.not_requestable(),
             default_workflow: factory.request().map(|defaults| defaults.workflow.clone()),
@@ -172,7 +175,7 @@ fn repos(factory: &Factory) -> Vec<String> {
 }
 
 /// The listings `http` computes in their own lane.
-const LISTED: [&str; 15] = [
+const LISTED: [&str; 16] = [
     "/api/desk",
     "/api/asks",
     "/api/inbox",
@@ -182,6 +185,7 @@ const LISTED: [&str; 15] = [
     "/api/reports",
     "/api/reports/latest",
     "/api/reports/unread",
+    "/api/reports/due",
     "/api/costs",
     "/api/grades",
     "/api/attention",
@@ -230,6 +234,9 @@ pub(crate) fn shared_key(request: &Request, now: jiff::Timestamp) -> Option<(Str
     let minute = || format!("{}@{}", request.path, now.as_second().div_euclid(60));
     if BY_TABLES.contains(&path) {
         return Some((minute(), Kept::Tables));
+    }
+    if path == "/api/reports/due" {
+        return Some((minute(), Kept::Revision));
     }
     let detail = |rest: &str| rest.parse::<i64>().is_ok();
     if LISTED.contains(&path) || path.strip_prefix("/api/tasks/").is_some_and(detail) {
@@ -510,6 +517,12 @@ pub(super) fn route(
         "/api/reports/unread" => listing::revised(db, "unread", |db| {
             sections::reads::any_unread(db).map(|unread| Some(unread.into()))
         }),
+        "/api/reports/due" => match intake::now() {
+            Ok(now) => listing::revised(db, "due", |db| {
+                sections::due::due(db, &served.writers, now).map(Some)
+            }),
+            Err(error) => return Reply::error(500, &error),
+        },
         "/api/reports/latest" => listing::revised(db, "report", |db| {
             let shown = sections::show(db, None)?.map(|report| read_by(db, served, report));
             Ok(Some(shown.transpose()?.unwrap_or(serde_json::Value::Null)))

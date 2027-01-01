@@ -48,6 +48,7 @@ const routes = (extra = {}) => ({
   "GET /api/reports/17": read(local(9)),
   "GET /api/reports/22": { ...read(local(0)), report: { ...read(local(0)).report, task: 22, headline: MIXED[3].headline, writer: BACKUP, series: MIXED[3].series } },
   "GET /api/tasks": { tasks: [], older: 0 },
+  "GET /api/reports/due": { due: [], paused: false, revision: 1 },
   "GET /api/abbots": { abbots: [{ id: "lookout", name: "Lookout", avatar: null }] },
   ...extra,
 });
@@ -84,16 +85,19 @@ export default {
 
 const current = (canvasElement) => canvasElement.querySelector(".shelf .srow[aria-current=page]")?.getAttribute("href");
 
-/** The shelf at 1280 px: today's report open beside it, then j, k, a row, the strip's weeks and its days. */
+/** The shelf at 1280 px: the day's edition beside it, then j, k, a row, the strip's weeks and its days. */
 export const Shelf = {
   globals: { viewport: { value: "wide" } },
   parameters: { server: routes() },
   play: async ({ canvasElement }) => {
     const first = () => canvasElement.querySelector(".wstrip li a")?.getAttribute("href");
+    await waitFor(() => expect(current(canvasElement)).toBe("/reports"));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .edition h1")).not.toBeNull());
+    await expect(canvasElement.querySelectorAll(".wstrip li")).toHaveLength(7);
+    await expect(canvasElement.querySelectorAll(".shelf .srow")).toHaveLength(4);
+    await pressKey("j");
     await waitFor(() => expect(current(canvasElement)).toBe("/reports/21"));
     await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
-    await expect(canvasElement.querySelectorAll(".wstrip li")).toHaveLength(7);
-    await expect(canvasElement.querySelectorAll(".shelf .srow")).toHaveLength(3);
     await expect(canvasElement.querySelector(".wstrip [data-step=later]")).toBeNull();
     // On the current week the later arrow is disabled, and looks it.
     await expect(getComputedStyle(canvasElement.querySelector('.wstrip button[aria-label="Later week"]:disabled')).opacity).toBe("0.5");
@@ -121,13 +125,15 @@ export const Shelf = {
 /** The shelf at 768 px, its week's arrows above its seven days. */
 export const Tablet = { globals: { viewport: { value: "tablet" } }, parameters: { server: routes() } };
 
-/** The shelf on a phone, a page of its own: a row opens its report, and Back returns to the shelf. */
+/** The shelf on a phone, a page of its own under the day's edition: a row opens its report, and Back returns to the shelf. */
 export const Phone = {
   globals: { viewport: { value: "phone" } },
   parameters: { server: routes() },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href="/reports/20"]')).not.toBeNull());
     await expect(canvasElement.querySelector(".rread")).toBeNull();
+    await expect(canvasElement.querySelector(".edin h1").textContent).not.toBe("");
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/21"]')).toBeNull();
     await tap(canvasElement.querySelector('.shelf .srow[href="/reports/20"]'));
     await waitFor(() => expect(canvasElement.querySelector(".report .rdate")).not.toBeNull());
     await tap(canvasElement.querySelector('a[href="/reports"]'));
@@ -216,7 +222,8 @@ export const PhoneToPick = {
   globals: { viewport: { value: "phone" } },
   parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) },
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length));
+    // Today's two reports are the edition's cards, so the shelf under it leaves their rows out.
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length - 2));
     await tap(canvasElement.querySelector('.views a[href="/reports?show=pick"]'));
     await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
     await expect(sideways()).toBe(false);
@@ -235,7 +242,7 @@ export const LateShelf = {
     await waitFor(() => expect(canvasElement.querySelector(".list")).not.toBeNull());
     await expect(canvasElement.querySelector(".views, .sorder")).toBeNull();
     server.release();
-    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length));
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length + 1));
     await tap(canvasElement.querySelector('.views a[href*="show=pick"]'));
     await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
   },
@@ -316,18 +323,18 @@ export const PickKeepsReader = {
   },
 };
 
-/** At plain /reports a newer report lands during the read: its row shows, and the reader stays. */
+/** At today's list a newer report lands during the read: its row shows, and the reader stays. */
 export const NewerKeepsReader = {
-  args: { href: "/reports" },
+  args: { href: `/reports?day=${local(0)}` },
   globals: { viewport: { value: "wide" } },
   parameters: { server: routes({ "GET /api/reports": [{ reports: MIXED }, { reports: [entry(24, 0, 23, { headline: "A newer report" }), ...MIXED] }] }) },
   play: async ({ canvasElement, server }) => {
     await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
     server.refresh();
-    await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href="/reports/24"]')).not.toBeNull());
+    await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href^="/reports/24"]')).not.toBeNull());
     await frames();
     await expect(server.sent.some((request) => request.path === "/api/reports/24")).toBe(false);
-    await expect(canvasElement.querySelector(".shelf .srow[aria-current=page]").getAttribute("href")).toBe("/reports/21");
+    await expect(canvasElement.querySelector(".shelf .srow[aria-current=page]").getAttribute("href")).toBe(`/reports/21?day=${local(0)}`);
   },
 };
 
@@ -398,9 +405,9 @@ export const Unread = {
   },
 };
 
-/** The report the reader opened by itself is read once the person acts in it. */
+/** The report the reader opened by itself, in a list with a day named, is read once the person acts in it. */
 export const ReadOnceTouched = {
-  args: { href: "/reports" },
+  args: { href: `/reports?day=${local(0)}` },
   globals: { viewport: { value: "wide" } },
   ...reading(),
   play: async ({ canvasElement, server }) => {
@@ -468,5 +475,179 @@ export const PhoneUnread = {
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(rows(canvasElement)).toHaveLength(4));
     await expect(canvasElement.querySelector('.tabbar a[href="/reports"] .pdot')).not.toBeNull();
+  },
+};
+
+// The day's edition, on Tue 29 Dec 2026 by the browser's own clock, as the approved design draws it.
+const clockAt = (day, hour, minute) => new Date(2026, 11, day, hour, minute).getTime();
+const putAt = (day, hour, minute) => new Date(clockAt(day, hour, minute)).toISOString();
+const dated = (day) => `2026-12-${String(day).padStart(2, "0")}`;
+const LARK = { abbot: { id: "lark", name: "Lark" }, trigger: "morning-briefing", source: "schedule", workflow: "briefing" };
+const TALLY = { abbot: { id: "tally", name: "Tally" }, trigger: "stock-check", source: "schedule", workflow: "stock" };
+const NIGHTLY = { abbot: null, trigger: "backup-check", source: "schedule", workflow: "backup-check" };
+const paper = (task, day, [hour, minute], writer, headline, rest = {}) => ({
+  task, date: dated(day), put: putAt(day, hour, minute), greeting: "Good morning", headline, line: null, runner: null, key: null,
+  series: `trigger/${writer.trigger}`, writer, picks: { open: 0, total: 0 }, read_at: null, ...rest,
+});
+const EARLIER = [
+  paper(30, 28, [8, 6], { ...LARK, trigger: "weekly-review" }, "Week 52: the best week since the autumn sale, on four working days.", { line: "240 orders for $13,420. Returns fell to 3.1%.", picks: { open: 3, total: 3 } }),
+  paper(29, 28, [7, 2], LARK, "Good morning. A slow weekend, and the supplier moved a price.", { line: "35 orders, $2,070.", picks: { open: 1, total: 1 }, read_at: putAt(28, 9, 0) }),
+  paper(28, 28, [6, 33], TALLY, "Three items run low after the weekend.", { read_at: putAt(28, 9, 0) }),
+  paper(27, 28, [4, 9], NIGHTLY, "All three backups ran.", { read_at: putAt(28, 9, 0) }),
+];
+const MORNING = [
+  paper(40, 29, [7, 2], LARK, "Good morning. A calm night for orders, a loud one for the old checkout page.", { line: "41 orders, $2,318. 14 card errors, all on the old checkout page.", picks: { open: 4, total: 5 } }),
+  paper(39, 29, [6, 34], TALLY, "Four items run low. Blue glaze is the urgent one.", { line: "6 tins left, about 5 days. The reorder of 40 is on its way." }),
+  paper(38, 29, [4, 12], NIGHTLY, "All three backups ran. The photo archive took twice its usual time."),
+  ...EARLIER,
+];
+const opened = (reports) => reports.map((report) => ({ ...report, read_at: report.read_at ?? putAt(29, 8, 0) }));
+const slot = (day, hour, minute) => new Date(clockAt(day, hour, minute)).toISOString();
+const DUE = {
+  paused: false, revision: 1,
+  due: [
+    { series: "trigger/backup-check", trigger: "backup-check", workflow: "backup-check", abbot: null, next: slot(30, 4, 0), last: { at: slot(29, 4, 0), state: "late", task: null, runner: null, reason: null } },
+    { series: "trigger/stock-check", trigger: "stock-check", workflow: "stock", abbot: TALLY.abbot, next: slot(29, 6, 30), last: { at: slot(28, 6, 30), state: "written", task: 28 } },
+    { series: "trigger/morning-briefing", trigger: "morning-briefing", workflow: "briefing", abbot: LARK.abbot, next: slot(29, 7, 0), last: { at: slot(28, 7, 0), state: "written", task: 29 } },
+  ],
+};
+// Each schedule wrote this morning.
+const MORNING_DUE = { ...DUE, due: DUE.due.map((entry, at) => {
+  const [hour, minute] = [[4, 0], [6, 30], [7, 0]][at];
+  return { ...entry, next: slot(30, hour, minute), last: { at: slot(29, hour, minute), state: "written", task: [38, 39, 40][at] } };
+}) };
+const EVENING_DUE = { ...DUE, due: [{ ...DUE.due[2], next: slot(30, 7, 0), last: { at: slot(29, 7, 0), state: "written", task: 40 } }] };
+// The browser's clock starts at `at` and runs on from there, so waits still end.
+// It goes back after the story, since the stories of other files share the browser.
+const clockFrom = (at) => () => {
+  const real = Date.now();
+  const start = Date.now;
+  Date.now = () => at + (start() - real);
+  return () => {
+    Date.now = start;
+  };
+};
+const edition = (at, reports, due = MORNING_DUE, viewport = "wide") => ({
+  beforeEach: clockFrom(at),
+  globals: { viewport: { value: viewport } },
+  parameters: {
+    server: routes({
+      "GET /api/reports": { reports },
+      "GET /api/reports/due": due,
+      "GET /api/reports/40": { ...read(dated(29)), report: { ...read(dated(29)).report, task: 40 } },
+      "GET /api/abbots": { abbots: [{ id: "lark", name: "Lark", avatar: null }, { id: "tally", name: "Tally", avatar: null }] },
+    }),
+  },
+});
+const said = (canvasElement) => canvasElement.querySelector(".edition .ed-say")?.textContent;
+const cardsOf = (canvasElement, id) => [...canvasElement.querySelectorAll(`#${id} ~ .ecards h3`)].map((card) => card.textContent);
+
+/** The morning at 1280 px: picks first with Monday's still open, then to read, and a card opens its report with no read sent. */
+export const EditionMorning = {
+  ...edition(clockAt(29, 7, 48), MORNING),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .edition h1")?.textContent).toBe("This morning"));
+    await expect(canvasElement.querySelector(".edition .ed-date").textContent).toBe("Tue 29 Dec, 07:48");
+    await expect(said(canvasElement)).toBe("3 reports since midnight. 1 wants your picks. 1 from Monday is still open.");
+    await expect(cardsOf(canvasElement, "edition-want")).toEqual([MORNING[0].headline, EARLIER[0].headline]);
+    await expect(cardsOf(canvasElement, "edition-read")).toEqual([MORNING[1].headline, MORNING[2].headline]);
+    await expect(canvasElement.querySelectorAll(".rcard .udot")).toHaveLength(4);
+    await expect(current(canvasElement)).toBe("/reports");
+    await expect(canvasElement.querySelector(".srow-edition .sl1 b").textContent).toBe("This morning");
+    await later(DWELL_MS * 2);
+    await expect(server.sent.some((request) => request.path === "/api/reports/read")).toBe(false);
+    await tap(canvasElement.querySelector('.rcard a[href="/reports/40"]'));
+    await waitFor(() => expect(location.pathname).toBe("/reports/40"));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    await pressKey("k");
+    await waitFor(() => expect(location.pathname).toBe("/reports"));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .edition h1")).not.toBeNull());
+  },
+};
+
+/** Every report of the morning opened: the sentence says so, and the rest is Also today. */
+export const EditionAllRead = {
+  ...edition(clockAt(29, 9, 10), opened(MORNING)),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(said(canvasElement)).toBe("3 reports since midnight, and you opened each of them. 1 wants your picks. 1 from Monday is still open."));
+    await expect(canvasElement.querySelector("#edition-read").textContent).toBe("Also today2");
+    await expect(canvasElement.querySelectorAll(".rcard .udot")).toHaveLength(0);
+  },
+};
+
+/** The evening on a phone: its own words, and when the one with picks comes next. */
+export const EditionEvening = {
+  ...edition(clockAt(29, 19, 40), opened(MORNING).filter((report) => report.task !== 30), EVENING_DUE, "phone"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".edin h1")?.textContent).toBe("This evening"));
+    await expect(said(canvasElement)).toBe("The day wrote 3 reports, and you opened each of them. The Morning briefing still holds 4 open picks. The next one is due at 07:00 tomorrow.");
+    await expect(canvasElement.querySelector(".band.earlier").textContent).toBe("Every report");
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/40"]')).toBeNull();
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/29"]')).not.toBeNull();
+    await expect(sideways()).toBe(false);
+  },
+};
+
+/** An empty day at 1280 px: what is due and when, the late backup with no known cause, then yesterday's reports picks first. */
+export const EditionEmptyDay = {
+  ...edition(clockAt(29, 6, 12), EARLIER, DUE),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll(".edition .due li")).toHaveLength(3));
+    await expect(canvasElement.querySelector(".edition h1").textContent).toBe("Nothing written yet today");
+    await expect(said(canvasElement)).toBe("No report since midnight. Three are due today:");
+    await expect([...canvasElement.querySelectorAll(".edition .due li")].map((item) => item.textContent)).toEqual([
+      "Backup checkDue at 04:00, late by 2 h 12 min. No run of it is recorded here, so the cause is not known.",
+      "Stock checkDue at 06:30, in 18 min.",
+      "Morning briefingDue at 07:00, in 48 min.",
+    ]);
+    await expect(canvasElement.querySelector("#edition-earlier").textContent).toBe("Yesterday, Mon 28 Dec4");
+    await expect(canvasElement.querySelector(".srow-edition .sl1 b").textContent).toBe("Today");
+  },
+};
+
+/** The empty day on a phone, the edition first in the shelf's scroll. */
+export const PhoneEditionEmptyDay = { ...edition(clockAt(29, 6, 12), EARLIER, DUE, "phone") };
+
+/** The morning at 768 px. */
+export const TabletEdition = { ...edition(clockAt(29, 7, 48), MORNING, MORNING_DUE, "tablet") };
+
+/** The morning on a phone: the chips, the edition, then Every report and the week strip. */
+export const PhoneEdition = {
+  ...edition(clockAt(29, 7, 48), MORNING, MORNING_DUE, "phone"),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".edin h1")?.textContent).toBe("This morning"));
+    const order = [".shead .views", ".edin", ".band.earlier", ".wstrip"].map((part) => canvasElement.querySelector(part).getBoundingClientRect().top);
+    await expect([...order].sort((a, b) => a - b)).toEqual(order);
+    await expect(rows(canvasElement).map((row) => row.getAttribute("href"))).toEqual(["/reports/30", "/reports/29", "/reports/28", "/reports/27"]);
+    await expect(sideways()).toBe(false);
+  },
+};
+
+/** A factory that never wrote a report. */
+export const EditionNothingYet = {
+  ...edition(clockAt(29, 7, 48), []),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .edition h1")?.textContent).toBe("No report yet"));
+    await expect(canvasElement.querySelector(".srow-edition")).toBeNull();
+  },
+};
+
+/** The due read failed: the empty day says it cannot know what is due, and still shows yesterday's reports. */
+export const EditionDueFailed = {
+  ...edition(clockAt(29, 6, 12), EARLIER, fail(500, { error: "the daemon is restarting" })),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(said(canvasElement)).toBe("No report since midnight. What is due is not known here."));
+    await expect(canvasElement.querySelectorAll(".edition .due li")).toHaveLength(0);
+    await expect(canvasElement.querySelectorAll("#edition-earlier ~ .ecards li")).toHaveLength(4);
+  },
+};
+
+/** The due read late: no words on what is due until it lands, then the list. */
+export const EditionDueLate = {
+  ...edition(clockAt(29, 6, 12), EARLIER, late(DUE)),
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(said(canvasElement)).toBe("No report since midnight."));
+    server.release();
+    await waitFor(() => expect(canvasElement.querySelectorAll(".edition .due li")).toHaveLength(3));
   },
 };

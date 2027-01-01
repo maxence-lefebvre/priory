@@ -187,7 +187,21 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
 last one, and `priory report list` lists the earlier ones. The `reports` panel, Reports, is a
 place of its own, after Abbots. It lists every report on a shelf by day, under a week strip, and
-opens one in the reader beside it, at `/reports/<task>`. Each row names its writer, the abbot's face
+opens one in the reader beside it, at `/reports/<task>`. `/reports` alone opens on the day's
+edition: one sentence that counts the day's reports, then "Wants your pick", today's reports with
+an open pick and each earlier report whose picks are still open as the newest of its series, then
+"To read", today's other reports, each as a card with its writer, series, headline, line, open picks
+and Open report. Today, its hours and every time shown are the browser's: until noon it is "This
+morning", until 18:00 "Today", then "This evening", with words of its own. A day with no report yet
+says "Nothing written yet today", lists what is due today and when, names a late run with its
+cause, or says the cause is not known, then shows the last day's reports. A run the factory
+decided not to start, such as one its pre script dropped, reads "not run" with its reason, never
+as late, and the count of late runs leaves it out. It reads what is due from
+`/api/reports/due`, as [reports.md](../daemon/reports.md#what-a-schedule-owes-today) says. On a wide
+screen the edition fills the reader and the shelf's first row opens it; on a phone it opens the
+shelf, with "Every report", the week strip and the earlier days under it. A day, a week, a filter or
+By series in the address shows the list instead, and the reader opens its newest report. A card
+seen is not a report read. Each row names its writer, the abbot's face
 and name, or for a report no abbot wrote a clock with its trigger and workflow, and its open picks,
 as "4 picks open". A report of a series has the series' name as its title, made from the trigger's
 name, and its headline under it. A dot before the title marks a report you have not opened, and
