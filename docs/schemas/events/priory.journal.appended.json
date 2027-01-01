@@ -3,10 +3,66 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "About": {
+      "description": "The report a person's message to an abbot is about, as every runner can name it: task `task` of\nrunner `runner`, or of the machine that sent it when that machine has no runner name.",
+      "properties": {
+        "date": {
+          "description": "The day the report is for, `YYYY-MM-DD`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headline": {
+          "description": "The report's headline when the person sent it: the agent's text, which the journal leaves out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runner": {
+          "description": "The runner that holds the report, or null for a machine with no runner name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "series": {
+          "description": "The report's series, such as `trigger/nightly`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "The report's task, by its number on `runner`.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task",
+        "runner",
+        "series",
+        "date"
+      ],
+      "type": "object"
+    },
     "JournalAppended": {
       "additionalProperties": false,
       "description": "A run appends an entry to its trigger's journal with `journal_append` or\n`priory journal append`. Each message is one entry, known by its `id`. Every runner keeps it for\nthe trigger's later runs, unless the entry is over 16 KB, would take the journal past 8 MB, or\nits `task` came from another trigger. `priory journal import` publishes it with a `person` and\nno `task`.",
       "properties": {
+        "about": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/About"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On a person's `heard` message to an abbot: the report it is about, without its headline."
+        },
         "body": {
           "description": "The entry: a JSON value, or a string of Markdown."
         },

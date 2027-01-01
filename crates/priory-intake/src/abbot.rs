@@ -20,11 +20,17 @@ pub fn say(factory: &Factory, id: &str, text: &str, about: Option<&About>) -> Re
 
 /// The report a person's message to an abbot is about, as every runner can name it: task `task` of
 /// runner `runner`, or of the machine that sent it when that machine has no runner name.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 pub struct About {
+    /// The report's task, by its number on `runner`.
     pub task: i64,
+    /// The runner that holds the report, or null for a machine with no runner name.
     pub runner: Option<String>,
+    /// The report's series, such as `trigger/nightly`.
     pub series: Option<String>,
+    /// The day the report is for, `YYYY-MM-DD`.
     pub date: Option<String>,
     /// The report's headline when the person sent it: the agent's text, which the journal leaves out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
