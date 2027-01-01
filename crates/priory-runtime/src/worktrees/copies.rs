@@ -3,6 +3,8 @@
 
 use crate::runtime::{git, soon, soon_raw};
 use std::fs;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +29,7 @@ const LAYOUT: [&str; 15] = [
 ];
 
 /// The `core` keys a clone's configuration may hold, none of which names a program.
-const CORE: [&str; 9] = [
+const CORE: [&str; 7] = [
     "repositoryformatversion",
     "bare",
     "filemode",
@@ -35,16 +37,14 @@ const CORE: [&str; 9] = [
     "ignorecase",
     "precomposeunicode",
     "symlinks",
-    "sparsecheckout",
-    "sparsecheckoutcone",
 ];
 
-/// The most bytes of refs and reflogs copied to the scratch git folder.
+/// The most bytes of refs, reflogs and `FETCH_HEAD` copied to the scratch git folder.
 const COPIED: u64 = 64 << 20;
 
 /// Why the repository of the work tree `folder` may hold the only copy of a commit or a file, or
-/// `Ok` when it has nothing to lose: nothing changed, untracked or under way, and every commit its
-/// refs, `HEAD` and reflogs name is on a remote that is not a local path. Its configuration is read
+/// `Ok` when it has nothing to lose: nothing changed, untracked or under way, and every object its
+/// refs, `HEAD` and reflogs reach is on a remote that is not a local path. Its configuration is read
 /// as data, and git runs on a scratch git folder of Priory's own, so no program it names runs.
 pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
     let gitdir = folder.join(".git");
@@ -60,12 +60,16 @@ pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
             return Err(format!("its .git holds {}", name.to_string_lossy()));
         }
     }
-    let hooks = fs::read_dir(gitdir.join("hooks")).into_iter().flatten();
-    if hooks
-        .flatten()
-        .any(|hook| !hook.file_name().to_string_lossy().ends_with(".sample"))
-    {
-        return Err("it has a hook".to_owned());
+    let hooks = gitdir.join("hooks");
+    let listed = match fs::read_dir(&hooks) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        listed => Some(listed.map_err(|error| unread(&hooks, error))?),
+    };
+    for hook in listed.into_iter().flatten() {
+        let name = hook.map_err(|error| unread(&hooks, error))?.file_name();
+        if !name.to_string_lossy().ends_with(".sample") {
+            return Err("it has a hook".to_owned());
+        }
     }
     let present = |path: &str| fs::symlink_metadata(gitdir.join(path)).is_ok();
     if present("objects/info/alternates") {
@@ -92,8 +96,19 @@ pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
     if !status.is_empty() {
         return Err("it has uncommitted changes or untracked files".to_owned());
     }
+    // Status passes over an edit of a file that either flag marks.
+    let flags = soon_raw(scratch.git(folder).args(["ls-files", "-v", "-z"]))?;
+    let flagged = |entry: &[u8]| {
+        entry
+            .first()
+            .is_some_and(|tag| tag.is_ascii_lowercase() || *tag == b'S')
+    };
+    if flags.split(|byte| *byte == 0).any(flagged) {
+        return Err("its index marks a file assume-unchanged or skip-worktree".to_owned());
+    }
     let mut unpushed = scratch.git(folder);
-    unpushed.args(["rev-list", "--all", "--reflog"]);
+    // Objects, not only commits: a local annotated tag, or a ref to a blob or a tree, holds data too.
+    unpushed.args(["rev-list", "--objects", "--all", "--reflog"]);
     if present("ORIG_HEAD") {
         unpushed.arg("ORIG_HEAD");
     }
@@ -101,9 +116,9 @@ pub(super) fn downloaded(folder: &Path) -> Result<(), String> {
     for (name, _) in &remotes {
         unpushed.arg(format!("--glob=refs/remotes/{name}/*"));
     }
-    unpushed.args(fetched(&gitdir, &remotes));
+    unpushed.args(fetched(&scratch.path, &remotes)?);
     if !soon(unpushed.arg("--"))?.trim().is_empty() {
-        return Err("a commit of it is on no remote".to_owned());
+        return Err("an object of it is on no remote".to_owned());
     }
     Ok(())
 }
@@ -153,6 +168,10 @@ fn remote_name(name: &str) -> bool {
 
 /// Whether git reaches `url` over the network, as a URL or an scp-like `host:path`, not a path.
 fn network(url: &str) -> bool {
+    // `<transport>::<address>` runs a remote helper, such as `ext::`, which runs any command.
+    if url.contains("::") {
+        return false;
+    }
     if let Some((scheme, _)) = url.split_once("://") {
         return ["https", "http", "ssh", "git", "git+ssh", "ssh+git"].contains(&scheme);
     }
@@ -175,12 +194,19 @@ fn as_fetched(url: &str) -> String {
     url.strip_suffix(".git").unwrap_or(url).to_owned()
 }
 
-/// The commits `FETCH_HEAD` says the last fetch took from the URL of one of `remotes`. A package
-/// manager that fetches one commit by its id, as mix does, leaves no remote-tracking ref.
-fn fetched(gitdir: &Path, remotes: &[(String, String)]) -> Vec<String> {
+/// The objects that the copy of `FETCH_HEAD` in `gitdir` says the last fetch took from the URL of
+/// one of `remotes`, tags included. A package manager that fetches one commit by its id, as mix
+/// does, leaves no remote-tracking ref.
+fn fetched(gitdir: &Path, remotes: &[(String, String)]) -> Result<Vec<String>, String> {
     let urls: Vec<String> = remotes.iter().map(|(_, url)| as_fetched(url)).collect();
-    let text = fs::read_to_string(gitdir.join("FETCH_HEAD")).unwrap_or_default();
-    text.lines()
+    let path = gitdir.join("FETCH_HEAD");
+    let text = match fs::read(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        text => text.map_err(|error| format!("cannot read {}: {error}", path.display()))?,
+    };
+    let text = String::from_utf8_lossy(&text);
+    let ids = text
+        .lines()
         .filter_map(|line| {
             let mut fields = line.splitn(3, '\t');
             let (id, _, what) = (fields.next()?, fields.next()?, fields.next()?);
@@ -188,7 +214,8 @@ fn fetched(gitdir: &Path, remotes: &[(String, String)]) -> Vec<String> {
             let id_like = matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit());
             (id_like && urls.iter().any(|url| url == from)).then(|| id.to_owned())
         })
-        .collect()
+        .collect();
+    Ok(ids)
 }
 
 /// A git folder of Priory's own, with copies of a clone's refs and reflogs, whose objects and
@@ -221,12 +248,12 @@ impl Scratch {
         for name in [
             "HEAD",
             "ORIG_HEAD",
+            "FETCH_HEAD",
             "packed-refs",
             "shallow",
             "refs",
             "logs",
             "info/exclude",
-            "info/sparse-checkout",
         ] {
             copy(&gitdir.join(name), &scratch.path.join(name), &mut budget)?;
         }
@@ -248,6 +275,7 @@ impl Scratch {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_ATTR_NOSYSTEM", "1")
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_PAGER", "cat")
             .env("LC_ALL", "C");
@@ -280,13 +308,27 @@ fn copy(from: &Path, to: &Path, budget: &mut u64) -> Result<(), String> {
         }
         return Ok(());
     }
+    let not_file = || format!("{} is not a file", from.display());
     if !meta.is_file() {
-        return Err(format!("{} is not a file", from.display()));
+        return Err(not_file());
     }
+    // Without following a link or waiting on a pipe that took the file's place since.
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(from)
+        .map_err(failed)?;
+    if !file.metadata().map_err(failed)?.is_file() {
+        return Err(not_file());
+    }
+    let mut bytes = Vec::new();
+    file.take(*budget + 1)
+        .read_to_end(&mut bytes)
+        .map_err(failed)?;
     *budget = budget
-        .checked_sub(meta.len())
-        .ok_or_else(|| format!("its refs and reflogs take over {COPIED} bytes"))?;
-    fs::copy(from, to).map(drop).map_err(failed)
+        .checked_sub(bytes.len() as u64)
+        .ok_or_else(|| format!("its refs, reflogs and FETCH_HEAD take over {COPIED} bytes"))?;
+    fs::write(to, bytes).map_err(failed)
 }
 
 #[cfg(test)]
@@ -322,22 +364,31 @@ mod tests {
         dep
     }
 
-    /// As mix leaves a dependency: one commit fetched by its id and checked out detached, with no
-    /// branch and no remote-tracking ref.
+    /// As mix leaves a dependency: one commit fetched by its id with the remote's annotated tags,
+    /// and checked out detached, with no branch and no remote-tracking ref.
     fn fetched_by_id(home: &Home, found: &Found, name: &str, from: &str) -> PathBuf {
         let source = source(home, name);
+        sh(&source, &["tag", "-a", "-m", "release", "v1"]);
         let dep = found.path.join("target").join(name);
         fs::create_dir_all(&dep).unwrap();
         sh(&dep, &["init", "-q"]);
         sh(&dep, &["remote", "add", "origin", &url(name)]);
-        sh(&dep, &["fetch", "-q", source.to_str().unwrap(), "HEAD"]);
+        sh(
+            &dep,
+            &["fetch", "-q", "--tags", source.to_str().unwrap(), "HEAD"],
+        );
         sh(&dep, &["checkout", "-q", "--detach", "FETCH_HEAD"]);
         let id = run(git(&dep).args(["rev-parse", "HEAD"])).unwrap();
         let id = id.trim();
-        let line = format!("{id}\t\t'{id}' of {from}\n");
-        fs::write(dep.join(".git/FETCH_HEAD"), line).unwrap();
+        let tag = run(git(&dep).args(["rev-parse", "refs/tags/v1"])).unwrap();
+        let tag = tag.trim();
+        let lines = format!("{id}\t\t'{id}' of {from}\n{tag}\tnot-for-merge\ttag 'v1' of {from}\n");
+        fs::write(dep.join(".git/FETCH_HEAD"), lines).unwrap();
         dep
     }
+
+    /// What a case does to a clean clone.
+    type Change = fn(&Path);
 
     fn holds(dep: &Path) -> String {
         format!("{} holds a git repository", dep.display())
@@ -358,9 +409,46 @@ mod tests {
 
     #[test]
     fn a_clone_that_can_hold_the_only_copy_of_something_keeps_its_worktree() {
-        let on_no_remote = "a commit of it is on no remote";
+        let on_no_remote = "an object of it is on no remote";
+        let flagged = "its index marks a file assume-unchanged or skip-worktree";
         let unclean = "it has uncommitted changes or untracked files";
-        let cases: [(&str, &str, fn(&Path)); 7] = [
+        let cases: &[(&str, &str, Change)] = &[
+            ("assumed", flagged, |dep| {
+                sh(dep, &["update-index", "--assume-unchanged", "lib.ex"]);
+                fs::write(dep.join("lib.ex"), "edited\n").unwrap();
+            }),
+            ("skipped", flagged, |dep| {
+                sh(dep, &["update-index", "--skip-worktree", "lib.ex"]);
+                fs::write(dep.join("lib.ex"), "edited\n").unwrap();
+            }),
+            ("tag", on_no_remote, |dep| {
+                sh(dep, &["tag", "-a", "-m", "a note", "v9"]);
+            }),
+            ("blob", on_no_remote, |dep| {
+                let kept = dep.parent().unwrap().join("kept.txt");
+                fs::write(&kept, "kept\n").unwrap();
+                let id = run(git(dep).args(["hash-object", "-w"]).arg(&kept)).unwrap();
+                sh(dep, &["update-ref", "refs/kept", id.trim()]);
+            }),
+            ("notes", on_no_remote, |dep| {
+                sh(dep, &["notes", "add", "-m", "a note"]);
+            }),
+            ("replace", on_no_remote, |dep| {
+                sh(dep, &["commit", "-q", "--allow-empty", "-m", "b"]);
+                sh(dep, &["replace", "HEAD", "HEAD~1"]);
+            }),
+            ("helper", "it has no remote", |dep| {
+                sh(dep, &["remote", "set-url", "origin", "ext::sh -c x"]);
+            }),
+            ("fifo", "is not a file", |dep| {
+                let fetched = dep.join(".git/FETCH_HEAD");
+                let made = std::process::Command::new("mkfifo").arg(&fetched).status();
+                assert!(made.unwrap().success());
+            }),
+            ("huge", "take over", |dep| {
+                let fetched = fs::File::create(dep.join(".git/FETCH_HEAD")).unwrap();
+                fetched.set_len(COPIED + 1).unwrap();
+            }),
             ("commit", on_no_remote, |dep| {
                 sh(dep, &["commit", "-q", "--allow-empty", "-m", "b"]);
             }),
@@ -389,12 +477,13 @@ mod tests {
                 );
             }),
         ];
-        for (name, reason, change) in cases {
+        for &(name, reason, change) in cases {
             let (home, found) = Home::new(&format!("kept-{name}"));
             let dep = clone(&home, &found, name);
             change(&dep);
 
-            assert_eq!(downloaded(&dep), Err(reason.to_owned()), "{name}");
+            let refused = downloaded(&dep).unwrap_err();
+            assert!(refused.contains(reason), "{name}: {refused}");
             assert_eq!(retire(&home.0, &found), Err(holds(&dep)), "{name}");
         }
 
@@ -508,9 +597,9 @@ mod tests {
             sh(&dep, &["remote", "set-url", "origin", &url("dep")]);
         }
 
-        let start = std::time::Instant::now();
+        let start = crate::clock::stopwatch();
         let held = held(&found);
-        let took = start.elapsed();
+        let took = crate::clock::stopwatch().duration_since(start);
 
         assert_eq!(held, Ok(None));
         eprintln!("held took {took:?} for 100 downloaded copies");

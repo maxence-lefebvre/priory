@@ -202,19 +202,24 @@ check, after any teardown:
     bisect state, no `worktrees`, `modules` or alternates, no stash and no hook other than git's
     samples.
   - Its configuration sets only `core` keys that name no program, remotes and branches. Any other
-    key, such as `core.fsmonitor`, `core.hooksPath`, a filter or an include, keeps the worktree.
-  - `git status` shows no change and no untracked file.
-  - Every commit that its refs, its `HEAD`, `ORIG_HEAD` and its reflogs name is on one of its
-    remote-tracking refs, or is one that `FETCH_HEAD` says came from the URL of one of its
-    remotes. A package manager that fetches one commit by its id leaves only `FETCH_HEAD`. A
-    remote at a local path does not count, since the path can be in the folder that goes.
+    key, such as `core.fsmonitor`, `core.hooksPath`, a filter, an include or sparse checkout,
+    keeps the worktree.
+  - `git status` shows no change and no untracked file, and its index marks no file
+    assume-unchanged or skip-worktree, since status passes over an edit of such a file.
+  - Every object that its refs, its `HEAD`, `ORIG_HEAD` and its reflogs reach, tags, blobs and
+    notes included, is reachable from one of its remote-tracking refs, or from what `FETCH_HEAD`
+    says came from the URL of one of its remotes. A package manager that fetches one commit by its
+    id, with the remote's tags, leaves only `FETCH_HEAD`. A plain clone with annotated tags stays,
+    since nothing shows that its tags came from the remote. A remote at a local path does not
+    count, since the path can be in the folder that goes, nor does a remote helper such as `ext::`.
 
   The sweep reads the clone's configuration with `git config --file`, which runs nothing. It runs
-  `git status` and `git rev-list` on a scratch git folder of its own, with copies of the clone's
-  refs and reflogs, its objects and index read in place, and no system or global configuration.
-  So git runs no hook, monitor or filter that the clone or its attributes name. An error or a
-  time limit keeps the worktree. A bare repository without a remote, such as a test's demo under
-  a build folder, still keeps it: nothing proves that its commits are anywhere else.
+  `git status`, `git ls-files` and `git rev-list` on a scratch git folder of its own, with copies
+  of the clone's refs, reflogs and `FETCH_HEAD`, at most 64 MB of regular files, its objects and
+  index read in place, no replace refs and no system or global configuration. So git runs no
+  hook, monitor or filter that the clone or its attributes name. An error or a time limit keeps
+  the worktree. A bare repository without a remote, such as a test's demo under a build folder,
+  still keeps it: nothing proves that its commits are anywhere else.
 - Every folder in it can be read, since git lists no file in a folder it cannot read. The daemon
   first adds the owner's read, write and search bits to each folder of its own user it cannot
   read, after it checks that no process runs in the worktree and no mount is there. On Linux it
