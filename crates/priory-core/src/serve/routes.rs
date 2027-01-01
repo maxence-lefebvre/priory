@@ -51,6 +51,8 @@ pub(super) struct Served {
     pub(super) runners: Vec<String>,
     /// The usage caps, for `GET /api/usage`.
     usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
+    /// This machine's other Claude accounts, each name with its folder, for `GET /api/usage`.
+    accounts: Vec<priory_factory::factory::Account>,
     pub(super) terminal: Terminal,
     /// Whether another runner's task page reads its detail, and its run's screen, over the log.
     pub(super) task_details: bool,
@@ -124,6 +126,7 @@ impl Served {
                     .collect(),
             },
             usage: crate::plan_usage::caps(factory),
+            accounts: crate::plan_usage::accounts::named(factory),
             repos: repos(factory),
             leads: factory.workflows.clone(),
             guide_model: crate::guide::model(factory).0.to_owned(),
@@ -311,7 +314,8 @@ pub(super) fn route(
         "/api/usage" => {
             return match intake::now() {
                 Ok(now) => {
-                    let usage = crate::plan_usage::meters::read(home, &served.usage, now);
+                    let usage =
+                        crate::plan_usage::meters::read(home, &served.usage, &served.accounts, now);
                     Reply::json(200, usage.to_string())
                 }
                 Err(error) => Reply::error(500, &error),

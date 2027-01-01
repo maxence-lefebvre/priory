@@ -1,5 +1,6 @@
 //! The worktrees of tasks under `PRIORY_HOME`: what each one is, when it can go and how it goes.
 
+mod copies;
 mod deletion;
 mod disposal;
 mod entry;
@@ -12,6 +13,7 @@ mod repositories;
 mod unmade;
 mod verdicts;
 
+use copies::*;
 pub use deletion::*;
 pub use disposal::*;
 pub use entry::*;

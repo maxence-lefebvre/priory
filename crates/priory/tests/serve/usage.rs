@@ -111,3 +111,67 @@ fn the_usage_endpoint_lists_no_account_with_no_reading_and_no_cap() {
 
     assert_eq!(api(&address, "/api/usage"), json!({"accounts": []}));
 }
+
+#[test]
+fn the_usage_endpoint_names_each_account_of_the_runner_file_main_first() {
+    let mut setup = Setup::new("usage-accounts", CAPPED);
+    let (home, user) = (setup.dir.join("home"), setup.dir.join("user"));
+    fs::create_dir_all(home.join("usage")).unwrap();
+    fs::create_dir_all(user.join(".claude-second")).unwrap();
+    fs::write(
+        user.join(".claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "acct-1"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        user.join(".claude-second/.claude.json"),
+        r#"{"oauthAccount": {"accountUuid": "acct-2"}}"#,
+    )
+    .unwrap();
+    for (account, used) in [("acct-1", 51), ("acct-2", 7)] {
+        fs::write(
+            home.join(format!("usage/{account}.json")),
+            format!(
+                r#"{{"at": 1794916680, "five_hour": null, "seven_day": {{"used_percentage": {used}, "resets_at": 1795089600}}}}"#
+            ),
+        )
+        .unwrap();
+    }
+    fs::create_dir_all(setup.dir.join("factory/runners")).unwrap();
+    fs::write(
+        setup.dir.join("factory/runners/runner.toml"),
+        "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\" }]\n",
+    )
+    .unwrap();
+    let proc = setup.dir.join("proc");
+    fs::create_dir_all(proc.join("sys/kernel")).unwrap();
+    fs::write(proc.join("sys/kernel/hostname"), "runner\n").unwrap();
+    let mut command = setup.command();
+    command
+        .env("HOME", &user)
+        .env("PRIORY_PROC", &proc)
+        .args(["serve", &setup.factory()]);
+    let address = setup.listen(command);
+
+    let usage = api(&address, "/api/usage");
+
+    let shown: Vec<_> = usage["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|account| {
+            (
+                account["name"].clone(),
+                account["account"].clone(),
+                account["windows"][0]["used"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (json!("main"), json!("acct-1"), json!(51.0)),
+            (json!("second"), json!("acct-2"), json!(7.0)),
+        ]
+    );
+}

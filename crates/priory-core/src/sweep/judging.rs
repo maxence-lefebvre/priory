@@ -457,7 +457,10 @@ mod tests {
         unreadable(&tree);
         git(&tree, &["init", "-q", "target/n"]);
         home.sweep();
-        let held = format!("{} holds a git repository", tree.join("target/n").display());
+        let held = format!(
+            "{} holds a git repository: it has no remote",
+            tree.join("target/n").display()
+        );
         assert_eq!(rows(&home)["1"], held);
 
         std::fs::remove_dir_all(tree.join("target/n")).unwrap();
@@ -482,7 +485,10 @@ mod tests {
         let tree = home.task(1, "done");
         git(&tree, &["init", "-q", "target/n"]);
         home.sweep();
-        let held = format!("{} holds a git repository", tree.join("target/n").display());
+        let held = format!(
+            "{} holds a git repository: it has no remote",
+            tree.join("target/n").display()
+        );
         assert_eq!(rows(&home)["1"], held);
         assert!(recipe::teardown_of(&home.db, 1).unwrap().is_none());
 

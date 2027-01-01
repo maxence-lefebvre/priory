@@ -459,6 +459,11 @@ reading and when, such as
 `seven_day: 41% used of today's ceiling of 40%; new runs wait; read by a run at Thu 21:50`. It
 fails for a factory with no usage cap.
 
+When this runner's runner file names other `accounts`, it prints one block per account, `main`
+first, each headed by the account's name, and `--json` gives each cap's object an `account`, its
+name. Only `main`'s block holds or starts runs: another account's lines say nothing of new runs,
+and in `--json` its `holds` is null and its `line` says only why it has no fresh reading.
+
 With no fresh reading, a cap with `stale = "start"` says why new runs start, such as
 `new runs start, since stale = "start" counts the last reading, 64%, which is below the ceiling`.
 It adds a reset the probe saw, such as `a reset was seen at Thu 21:48, from 64% to 0%`.
@@ -489,6 +494,32 @@ other."#,
                 "the cap whose ceiling budget set sets; seven_day when unset",
             ),
         ],
+    },
+    Command {
+        verb: "accounts",
+        summary: "Lists this runner's Claude accounts and their readings",
+        usage: &["priory accounts [DIR] [--json]"],
+        about: r#"Prints one line per Claude account of this runner: `main`, the account the daemon runs
+with, then each account its runner file names under `accounts`.
+
+Each line holds the account's name, its config folder, whether it is signed in, and each window's
+newest reading with its time, such as `seven_day 41% at Thu 21:50`. Whether it is signed in comes from
+`loggedIn` of `claude auth status --json`, run with the account's `CLAUDE_CONFIG_DIR`. It keeps
+nothing else of that answer, and reads no credential file.
+
+An account signed in to the same account as an earlier one, or whose folder is the main one, shows
+that one's readings, with a notice. `main` is the daemon's own account, as the daemon last recorded
+it: a shell whose `CLAUDE_CONFIG_DIR` differs gets a notice. With `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` set in the daemon's environment, every folder would read one account: it says
+so, and the daemon probes only `main`. No run uses an account other than `main` yet."#,
+        see: &[
+            "daemon/spend.md#several-accounts",
+            "reference/runners.md#accounts",
+        ],
+        flags: &[(
+            "--json",
+            "prints {\"accounts\": [...], \"notices\": [...]}, each account with name, folder, account, same_as, signed_in, error and windows",
+        )],
     },
     Command {
         verb: "unpause",

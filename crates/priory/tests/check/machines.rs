@@ -222,3 +222,89 @@ fn linear_blocker_closes_takes_closed_or_released() {
     ));
     assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 }
+
+#[test]
+fn a_runner_file_s_accounts_refuse_main_a_name_or_folder_twice_and_a_relative_folder() {
+    let runner = |accounts: &str| format!("{RUNNER}\naccounts = [{accounts}]\n");
+    let refused = |name: &str, accounts: &str| {
+        let outcome = check(&factory(
+            name,
+            &with("runners/desktop.toml", &runner(accounts)),
+        ));
+        assert_eq!(outcome.code, 1, "{}", outcome.stderr);
+        outcome.stderr
+    };
+
+    let main = refused(
+        "accounts-main",
+        r#"{ name = "main", dir = "~/.claude-main" }"#,
+    );
+    let names = refused(
+        "accounts-names",
+        r#"{ name = "second", dir = "~/.claude-a" }, { name = "second", dir = "~/.claude-b" }"#,
+    );
+    let shared = refused(
+        "accounts-shared",
+        r#"{ name = "second", dir = "~/.claude-second" }, { name = "third", dir = "~/.claude-second/" }"#,
+    );
+    let relative = refused(
+        "accounts-relative",
+        r#"{ name = "second", dir = ".claude-second" }, { name = "third", dir = "" }"#,
+    );
+    let apart = check(&factory(
+        "accounts-apart",
+        &with(
+            "runners/desktop.toml",
+            &runner(
+                r#"{ name = "second", dir = "~/.claude-second" }, { name = "third", dir = "/srv/claude-third" }"#,
+            ),
+        ),
+    ));
+
+    assert_eq!(
+        main,
+        "runners/desktop.toml:2: `accounts` names `main`, which is the daemon's own account and needs no entry\n"
+    );
+    assert_eq!(
+        names,
+        "runners/desktop.toml:2: `accounts` names `second` twice: give each account its own name\n"
+    );
+    assert_eq!(
+        shared,
+        "runners/desktop.toml:2: `accounts` gives `second` and `third` one folder, ~/.claude-second/: give each account its own\n"
+    );
+    assert_eq!(
+        relative,
+        "runners/desktop.toml:2: `accounts` gives `second` the folder \".claude-second\": give `~/` and a path, or an absolute path\n\
+         runners/desktop.toml:2: `accounts` gives `third` the folder \"\": give `~/` and a path, or an absolute path\n"
+    );
+    assert_eq!((apart.code, apart.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_runner_file_s_account_in_the_main_folder_gets_a_warning() {
+    let runner =
+        format!("{RUNNER}\naccounts = [{{ name = \"second\", dir = \"/srv/main-claude\" }}]\n");
+
+    let dir = factory(
+        "accounts-main-folder",
+        &with("runners/desktop.toml", &runner),
+    );
+    let outcome = harness::priory()
+        .env("CLAUDE_CONFIG_DIR", "/srv/main-claude")
+        .arg("check")
+        .arg(&dir)
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        (
+            outcome.status.code().unwrap(),
+            String::from_utf8_lossy(&outcome.stderr).as_ref()
+        ),
+        (
+            0,
+            "warning: runners/desktop.toml:2: `accounts` gives `second` the main account's folder, /srv/main-claude: it shows the main account's readings, and the main account needs no entry\n"
+        )
+    );
+}

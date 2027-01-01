@@ -5,6 +5,7 @@ mod harness;
 #[macro_use]
 mod fixtures;
 
+mod accounts;
 mod aging;
 mod auto_answer;
 mod ci_timeout;
