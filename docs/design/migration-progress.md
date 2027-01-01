@@ -10,7 +10,8 @@ This note designs a count that the migration's own script gives, where the page 
 the agents' work joins each group, how the page says when the count is old or wrong, and how it
 works out an end date. It changes the Runbooks page of [cockpit-patterns.md](cockpit-patterns.md)
 and the [standalone runbook](../daemon/runbooks.md), and reuses the Numbers and Chart blocks of
-[Reports](../../DESIGN.md#reports).
+[Reports](../../DESIGN.md#reports). Fixes to runbook drafts and a command for pull request steps
+are a separate task.
 
 Status: designed. No slice is on `main`.
 
@@ -379,14 +380,6 @@ cannot span two runners.
    count.
 2. **Does a late or overdue unit reach the Desk?** Recommendation: not yet. The page shows it, and
    a later slice can make an overdue set-aside unit a desk item, as a ready runbook step will be.
-3. **Is one repository enough?** A migration across two repositories would need two scripts.
-   Recommendation: one count file per runbook for now, and a `repos` list once a migration needs it.
-
-## Out of scope
-
-- Fixes to runbook drafts and a command for pull request steps: a separate task.
-- A count for a batch's runbook: a later slice, once batches span runners.
-- Releases: the page says what merged, not what shipped.
 
 ## Later slices
 
