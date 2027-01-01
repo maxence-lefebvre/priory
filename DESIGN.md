@@ -2618,12 +2618,22 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
     `--text-2`, the value at 22 px weight 640 with its unit in `--text-2`, then "+6 from 35" or
     "same as before" in `--type-caption`. The change is `--ok-text` when `better` says it is good;
     when it is bad, the change and the value are `--danger-text`.
-  - **Chart**: 170 px of plot over a `--line` rule, a column per point, each the plot's whole
-    height. A bar is at most 24 px wide in `--tile-muted`, the last point in `--action`, with the
-    last value over it and, up to 14 points, the highest too. A `previous` value is a `--control-line`
-    outline behind its bar. A `line` form draws a 2 px `--tile-muted` line through a dot per point.
-    The labels sit under the plot, about six of them past 14 points, then the note and the unit in
-    `--text-3`. Each column names its point for a screen reader.
+  - **Chart**: one series colour, so the last report differs by its dash and never by colour alone.
+    When any point has a `previous` value, a legend in `--type-caption` `--text-2` names the two
+    series, "This report" and "Last report". The plot is 150 px tall, 130 px below 600 px, with a
+    scale at its left: three `--line` rules at 0, half and a round top, their values in 11.5 px
+    `--text-3`. A column per point fills the plot's whole height. A bar is at most 24 px wide with
+    a rounded top, in `--tile-muted`, the last point in `--tile-live`. The last report's value is
+    a 1.5 px dashed `--text-2` tick across its bar. A `line` form draws a 2 px `--tile-live` line
+    with a fill at 10% under it and the last report's values as a dashed line beneath it. Only the
+    highest and the last point carry their value, in 600 12 px `--text`, over the bar or its tick,
+    whichever stands higher, and a line dots those two points. Under the plot sit the labels, all of
+    them up to 7 points and about six past that, then "Show as a table", which opens the chart's
+    values and the last report's as a table, then the note and the unit in `--text-3`.
+  - **Chart tip**: a point's label, value and last report's value, as "Wed: 9 min. Last report:
+    10 min", on `--emph` over the plot. It shows on hover, on focus and on a tap, over the point,
+    and Escape or a tap elsewhere hides it. A line also draws a 1 px `--text-3` rule at the point.
+    Out of the mode the chart is one tab stop: the arrows, Home and End move the tip between points.
   - **Table**: `--type-small` cells with `--line` rules, the titles in `--text-3` caption weight
     500, each column aligned as its `align` says. It scrolls sideways inside its section.
   - **Prose**: each paragraph, the daemon's lines between blank lines, as [Markdown](#markdown) in
@@ -2700,6 +2710,7 @@ as the anchor `POST /api/reports/comments` takes.
   `--you-soft` and carries a numbered `--you` pin at its top right, in or out of the mode.
 - **Chart points**: a chart is one tab stop. The arrows, Home and End move between its points.
   A point's button is its whole column, the plot's full height, so a finger finds it at 390 px.
+  A tap opens the point's draft box, and the tip names the point above it while the box is open.
   Past 14 points a column is too narrow to aim at: a tap writes on the point under the finger, and
   the draft box holds "The points are narrow here. Move the draft to the one you mean." with
   Earlier and Later, which move the box and its words to the next point. A table row's button

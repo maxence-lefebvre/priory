@@ -191,7 +191,8 @@ opens one in the reader beside it, at `/reports/<task>`. Pick a day in the strip
 to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its
 last day. `j` and `k` open the next and previous report, and `/` searches the one open. On a phone
 the shelf and the reader are pages of their own. The reader draws a report's blocks: its numbers, charts, tables and
-paragraphs. It takes picks as `priory report pick` does. Its Comment button, or `c`, turns on
+paragraphs. A chart point shows its value and the last report's on hover, focus or a tap, and
+"Show as a table" lists them all. It takes picks as `priory report pick` does. Its Comment button, or `c`, turns on
 comment mode: tap anything in the report to write a draft on it, the headline, a row, a number, a
 chart point, a paragraph or a table row. On a chart, the arrow keys move between points. Each
 part keeps its threads, with the quote each was written on, and a thread whose part is gone shows

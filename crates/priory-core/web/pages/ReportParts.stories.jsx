@@ -43,6 +43,17 @@ const DENSE = () => {
   return read;
 };
 
+// Card errors an hour through the night, as a line, with the last report's values dashed under it.
+const HOURS = ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00", "00:00", "01:00", "02:00", "03:00", "04:00", "05:00", "06:00"];
+const LINE = () => {
+  const read = READ();
+  const values = [0, 0, 1, 0, 0, 1, 0, 0, 3, 7, 1, 1, 0];
+  const previous = [0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0];
+  read.report.sections[7] = { id: "ci", title: "Card errors by hour", count: null, kind: "chart", chart: { form: "line", labels: HOURS, values, previous, unit: null, note: "Failed card payments an hour" },
+    rows: HOURS.map((label, at) => ({ id: null, key: null, text: `${label}: ${values[at]} (was ${previous[at]})`, meta: null, state: null, owner: null, time: null, pick: null, comments: [] })) };
+  return read;
+};
+
 const Reader = ({ href }) => {
   useLayoutEffect(() => {
     const kept = location.href;
@@ -94,6 +105,9 @@ export const Blocks = {
     await expect([...canvasElement.querySelectorAll(".rstat")].map((stat) => stat.textContent)).toEqual(["Open PRs41+6 from 35", "CI median9 min−3 from 12 min"]);
     await expect(canvasElement.querySelector(".rstat.bad")).not.toBeNull();
     await expect(canvasElement.querySelectorAll(".rchart .rcol")).toHaveLength(3);
+    await expect([...canvasElement.querySelectorAll(".rchart .rgl")].map((line) => line.textContent)).toEqual(["0", "10", "20"]);
+    await expect(canvasElement.querySelector(".rlg").textContent).toBe("This reportLast report");
+    await expect(canvasElement.querySelectorAll(".rchart .rprev")).toHaveLength(3);
     await expect(within(canvasElement).getByRole("table", { name: "Spend" })).not.toBeNull();
     await expect(canvasElement.querySelector(".rprose strong").textContent).toBe("one");
     await expect(canvasElement.querySelector(".rpart")).toBeNull();
@@ -175,7 +189,7 @@ export const DenseChartOnAPhone = {
     await tap(canvasElement.querySelector(".rcmt"));
     await waitFor(() => expect(canvasElement.querySelectorAll(".rchart .rpart")).toHaveLength(60));
     const column = canvasElement.querySelectorAll(".rchart .rpart")[30];
-    await expect(column.getBoundingClientRect().height).toBeGreaterThan(140);
+    await expect(column.getBoundingClientRect().height).toBeGreaterThanOrEqual(canvasElement.querySelector(".rchart").getBoundingClientRect().height - 4);
     await tapIn(column);
     const box = await within(canvasElement).findByRole("textbox", { name: "Your comment on Day 31: 20" });
     await userEvent.type(box, "A dip?");
@@ -292,3 +306,97 @@ export const BoxOnANumber = {
     await expect(await within(canvasElement).findByRole("group", { name: "Draft on number" })).not.toBeNull();
   },
 };
+
+const chart = (canvasElement) => canvasElement.querySelector(".rblock[data-kind=chart]");
+const tipText = (canvasElement) => chart(canvasElement).querySelector(".rtip")?.textContent ?? null;
+
+// Out of the mode: each point's tip on focus, where the arrows move it, on a tap, and on hover; Escape hides it.
+const tipPlay = async ({ canvasElement, step }) => {
+  await drawn(canvasElement);
+  const points = [...chart(canvasElement).querySelectorAll(".rtipb")];
+  await expect(points.map((point) => point.tabIndex)).toEqual([0, -1, -1]);
+  await expect(points[2].getAttribute("aria-label")).toBe("Wed: 9 min. Last report: 10 min");
+  await step("a label over a bar stands above the last report's tick", async () => {
+    const wed = chart(canvasElement).querySelectorAll(".rcol")[2];
+    await expect(wed.querySelector(".rcv").getBoundingClientRect().bottom).toBeLessThanOrEqual(wed.querySelector(".rprev").getBoundingClientRect().top + 0.5);
+  });
+  points[0].focus();
+  await waitFor(() => expect(tipText(canvasElement)).toBe("Mon: 12 min. Last report: 11 min"));
+  await pressKey("ArrowRight");
+  await expect(document.activeElement).toBe(points[1]);
+  await expect(tipText(canvasElement)).toBe("Tue: 10 min. Last report: 12 min");
+  await pressKey("Escape");
+  await expect(tipText(canvasElement)).toBeNull();
+  await tapIn(points[2]);
+  await waitFor(() => expect(tipText(canvasElement)).toBe("Wed: 9 min. Last report: 10 min"));
+  const tip = chart(canvasElement).querySelector(".rtip").getBoundingClientRect();
+  const plot = chart(canvasElement).querySelector(".rchart").getBoundingClientRect();
+  await expect(tip.right).toBeLessThanOrEqual(plot.right + 1);
+  await expect(tip.bottom).toBeLessThanOrEqual(plot.top);
+};
+
+/** A chart point's tip out of the mode, by keys and by a tap, inside the plot's width. */
+export const ChartTip = {
+  parameters: { server: routes() },
+  play: async (context) => {
+    await tipPlay(context);
+    const points = [...chart(context.canvasElement).querySelectorAll(".rtipb")];
+    await userEvent.hover(points[0]);
+    await waitFor(() => expect(tipText(context.canvasElement)).toBe("Mon: 12 min. Last report: 11 min"));
+    await userEvent.unhover(points[0]);
+    await userEvent.hover(context.canvasElement.querySelector(".rhead h1"));
+    await waitFor(() => expect(tipText(context.canvasElement)).toBe("Wed: 9 min. Last report: 10 min"));
+  },
+};
+/** The same tip at 390 px. */
+export const ChartTipOnAPhone = { globals: { viewport: { value: "phone" } }, parameters: { server: routes() }, play: tipPlay };
+
+/** In the mode a tap on a point opens its draft box, and the tip names the point while the box is open. */
+export const TipInTheMode = {
+  parameters: { server: routes() },
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await pressKey("c");
+    await tapIn(part(canvasElement, "chart point", POINT.quote));
+    await within(canvasElement).findByRole("textbox", { name: `Your comment on ${POINT.quote}` });
+    await expect(tipText(canvasElement)).toBe("Tue: 10 min. Last report: 12 min");
+  },
+};
+
+// "Show as a table" under the chart: every point's value and the last report's.
+const tablePlay = async ({ canvasElement }) => {
+  await drawn(canvasElement);
+  const twin = chart(canvasElement).querySelector(".rtv");
+  await expect(twin.open).toBe(false);
+  await tapIn(within(twin).getByText("Show as a table"));
+  await waitFor(() => expect(twin.open).toBe(true));
+  const table = within(twin).getByRole("table", { name: "CI time" });
+  await expect([...table.querySelectorAll("tr")].map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
+    ["Point", "This report", "Last report"], ["Mon", "12 min", "11 min"], ["Tue", "10 min", "12 min"], ["Wed", "9 min", "10 min"],
+  ]);
+};
+/** The chart's table twin, opened. */
+export const ChartAsATable = { parameters: { server: routes() }, play: tablePlay };
+/** The table twin at 390 px. */
+export const ChartAsATableOnAPhone = { globals: { viewport: { value: "phone" } }, parameters: { server: routes() }, play: tablePlay };
+
+// A line with the last report dashed under it: its fill, the highest and the last point dotted and labelled.
+const linePlay = async ({ canvasElement }) => {
+  await drawn(canvasElement);
+  const block = chart(canvasElement);
+  await expect(block.querySelector(".rline .now")).not.toBeNull();
+  await expect(block.querySelector(".rline .was")).not.toBeNull();
+  await expect(block.querySelector(".rline .area")).not.toBeNull();
+  await expect(block.querySelector(".rlg .k.ln")).not.toBeNull();
+  await expect([...block.querySelectorAll(".rcv")].map((label) => label.textContent)).toEqual(["7", "0"]);
+  await expect(block.querySelectorAll(".rdotp")).toHaveLength(2);
+  await expect([...block.querySelectorAll(".rgl")].map((line) => line.textContent)).toEqual(["0", "4", "8"]);
+  const points = [...block.querySelectorAll(".rtipb")];
+  points[9].focus();
+  await waitFor(() => expect(tipText(canvasElement)).toBe("03:00: 7. Last report: 0"));
+  await expect(block.querySelector(".rxh")).not.toBeNull();
+};
+/** A line with the last report's values, at 1280 px. */
+export const LineWithLastValues = { parameters: { server: routes({ "GET /api/reports/21": LINE() }) }, play: linePlay };
+/** The same line at 390 px. */
+export const LineWithLastValuesOnAPhone = { globals: { viewport: { value: "phone" } }, parameters: { server: routes({ "GET /api/reports/21": LINE() }) }, play: linePlay };
