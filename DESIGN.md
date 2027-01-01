@@ -2586,24 +2586,56 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
 "Report". A view file's `reports` panel draws it.
 
 - **Shelf**: a list panel, "Reports" at `--type-page`, `clamp(272px, 30vw, 368px)` wide beside the
-  reader. Under its title sits the week strip, then every report by day, newest first, each day a
-  group header, "Today, Thu 31 Dec" or "Wed 30 Dec", with its count.
+  reader. Its title bar ends with a Segmented "By day" and "By series", as History's tabs; on a
+  phone it sits above the filters. Under the title sit the filters, then the week strip, then every
+  report by day, newest first, each day a group header, "Today, Thu 31 Dec" or "Wed 30 Dec", with
+  its count.
+- **Filters**: saved-view chips "All 12" and "To pick 3", the reports of the picked day or of every
+  day, and those with an open pick. `?show=pick` keeps To pick and `?by=series` By series, so a
+  reload and a second tab open the same list. A chip or the Segmented keeps the report the reader
+  shows, even when the filter leaves its row out.
 - **Week strip**: seven days that end today or a whole number of weeks before it, each its weekday
   in `--text-2` over its number, and its count under it when it has reports. Today's number is in
   `--action-text`; the picked day sits on `--emph`. A day opens `?day=YYYY-MM-DD`, which lists that
   day alone and ends with "Show every day". The arrows, or `[` and `]`, move the strip a week,
   `?week=` naming its last day; the later arrow is disabled on the current week. Under 1280 px and
   from 600 px the arrows sit above the days, so each day keeps its width.
-- **Shelf row**: the greeting in weight 600 with its time aside in `--text-2`, then the report's
-  line in `--text-2` when it says more. The report the reader shows carries `aria-current="page"`
-  on `--action-soft` with an inset `--action` outline. `j` and `k` open the next and previous row.
-  A row keeps the day and week, so the shelf never moves while the person reads.
+- **Shelf row**: its writer in a 24 px column, then its title in weight 600 with its time aside in
+  `--text-2`, a line in `--text-2`, and a caption line in `--text-3`. Title and line each stop at 2
+  lines with an ellipsis.
+  - Title and line: a report of a series has the series' name as its title, made from the series
+    id: the trigger's name, or the workflow of a request by hand, with dashes as spaces and a
+    capital first letter, so `trigger/nightly-backup` reads "Nightly backup". The headline is its
+    line. A report with no series has its headline as its title and its `line` under it when that
+    says more.
+  - Writer: an abbot's face, its avatar or its pixel face, with its name in the caption. A report
+    no abbot wrote has a `clock` tile, a 24 px `--control-line` outlined square, and
+    "nightly-backup, with backup-check", the trigger and the workflow, or "By hand, with digest".
+    A report whose writer is unknown has an empty slot and no words. Another runner's report adds
+    "on laptop".
+  - Picks: "4 picks open" at the caption's end, in `--action-text` weight 600 with an inset
+    `--action` outline, and nothing when none is open.
+  - The report the reader shows carries `aria-current="page"` on `--action-soft` with an inset
+    `--action` outline. `j` and `k` open the next and previous row. A row keeps the day, week,
+    order and filter, so the shelf never moves while the person reads. A row off screen has
+    `content-visibility: auto`, so a long shelf lays out only the rows on screen.
+- **By series**: each series once, newest first, as a row: its writer, its name with "6 kept" aside,
+  "Newest: Tue 29 Dec." and that report's headline, its writer's words and its newest report's
+  picks. The row opens its newest report, and holds the current mark while any report of the series
+  is open. Under it a strip of its last 7 reports, oldest first, each a `--control-line` outlined
+  box with its weekday's two letters over its day's number, opens that report; the open one is
+  solid `--emph`. On a touch screen each box is 44 px. Reports with no series follow under "One-off
+  reports", as rows.
 - **Reader**: with no report named, it shows the shelf's newest. On a phone the shelf is a page of
   its own and a report pushes over it, with a back link, "Reports", to the same day and week.
 - **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, and the Comment button of [comment mode](#comment-mode-on-a-report).
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
+- **Writer line**: a report that no abbot wrote opens its header with a `clock` tile and "A schedule
+  wrote this: `nightly-backup`, with the workflow `backup-check`. No abbot, so no talk about it." and
+  Open its task, in `--type-small` `--text-2`. Another trigger reads "The trigger `x` wrote this",
+  and a request by hand "A request by hand wrote this". It offers no Ask: there is no talk to open.
 - **Header**: the headline in the display role, as an `h1` of at most 28 characters a line, with
   the greeting over it in `--text-2` when the report has both, then one `--text-2` line with the date, a link to
   the task that wrote it and "Since 18:00. 2 picks to agree.", then a 6 px `--action` progress bar
@@ -2677,6 +2709,7 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
 | ----- | ---------- |
 | empty shelf | "No report yet. A workflow writes one with the `report` tool or `priory report put`." |
 | empty day | "No report is for this day." |
+| nothing to pick | "No report wants a pick.", or "No report of this day wants a pick." with a day picked |
 | no such report | "No report has this address. See every report.", the link going to `/reports` |
 | loading | The page's loading state, then the report |
 | offline | The stale strip. Picks and Reply are disabled, and each open pick says "Reconnect to pick." |

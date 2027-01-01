@@ -9,7 +9,7 @@ import { picking } from "../picking.js";
 import { dossier, everyPart, nextPick, readerOf, refusal } from "../reports.js";
 import { go } from "../router.js";
 import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
-import { shelfOf } from "../shelf.js";
+import { shelfOf, writerOf } from "../shelf.js";
 import { store } from "../store.js";
 import { taskHref, taskLabel } from "../tasks.js";
 import { Icon, Tile } from "../components/Icon.jsx";
@@ -314,6 +314,17 @@ const Row = memo(function Row({ row, held, failed, task, mode, number, to, close
 /** Every thread of the report by its id. */
 const threadsOf = (rows) => new Map([...rows.values()].flatMap((row) => row.threads.map((thread) => [thread.id, thread])));
 
+/** Who wrote a report no abbot wrote: its schedule or trigger and its workflow, with no talk to open. */
+const WrittenBy = memo(function WrittenBy({ writer, task }) {
+  const by = writerOf(writer);
+  if (!by || by.abbot) return null;
+  const workflow = by.workflow ? <>, with the workflow <code>{by.workflow}</code></> : null;
+  let who = <>The trigger <code>{by.trigger}</code> wrote this{workflow}</>;
+  if (by.hand) who = <>A request by hand wrote this{workflow}</>;
+  else if (by.source === "schedule") who = <>A schedule wrote this: <code>{by.trigger}</code>{workflow}</>;
+  return <p className="rwriter"><span className="stile" aria-hidden="true"><Icon name="clock" size="s15" /></span><span>{who}. No abbot, so no talk about it. <a href={task}>Open its task</a></span></p>;
+});
+
 const Report = memo(function Report({ read, tasks }) {
   const held = useStore(page);
   const { mode, drafts } = useStore(commenting);
@@ -384,7 +395,7 @@ const Report = memo(function Report({ read, tasks }) {
       )}
       <Band to={to} abbot={abbot} offline={failed} /><LiveBar threads={threads} />
       <div className="scroll" data-sections="" ref={scroller}>
-        <header className="rhead">{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={taskLink} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
+        <header className="rhead"><WrittenBy writer={read.report.writer} task={taskLink} />{headline.text === greeting ? null : <p className="rgreet">{greeting}</p>}<Headline part={headline} numbers={numbers} slot={slot} /><p className="meta"><a className="mono" href={taskLink} title={`task ${model.task}`}>{name}</a>{`. ${model.since}`}</p>
           {held.flash ? <p className="warnline" role="status">{held.flash}</p> : null}
           {total ? <p className="prog"><progress max={total} value={agreed} aria-label="Picks agreed" /><span className="num">{label}</span></p> : null}<LinkCards links={read.report.links} /><Notes closed={closed} abbot={abbot} task={taskLink} rows={rows} />
           <Gone threads={model.gone} held={held} failed={failed} task={model.task} to={to} closed={closed} /></header>
@@ -429,7 +440,7 @@ export const Reader = memo(function Reader({ id }) {
 
 const heldOf = (href) => {
   const query = new URLSearchParams(searchOf(href));
-  return { day: query.get("day"), week: query.get("week") };
+  return { day: query.get("day"), week: query.get("week"), by: query.get("by"), show: query.get("show") };
 };
 
 /**
@@ -440,12 +451,12 @@ export const Reports = memo(function Reports() {
   const { size, href, at } = usePlace();
   const { data: reports, error } = useReports();
   const now = useMinute() * 60000;
-  const { day, week } = heldOf(href);
-  const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week }) : null), [reports, now, day, week]);
-  const held = useMemo(() => ({ day, week }), [day, week]);
+  const { day, week, by, show } = heldOf(href);
+  const shelf = useMemo(() => (reports ? shelfOf(reports, { now, day, week, by, show }) : null), [reports, now, day, week, by, show]);
+  const held = useMemo(() => ({ day, week, by, show }), [day, week, by, show]);
   if (size === "compact" && at.report) return <><BackTop href={`/reports${shelfQuery(held)}`} label="Reports" /><Reader id={at.report} /></>;
   if (size === "compact") return <Shelf compact shelf={shelf} error={error} held={held} path={pathOf(href)} />;
-  const shown = at.report ?? shelf?.days[0]?.rows[0]?.task ?? null;
+  const shown = at.report ?? shelf?.first ?? null;
   return (
     <div className="reports"><Shelf shelf={shelf} error={error} current={shown} held={held} path={pathOf(href)} />
       <div className="rread">{shown == null ? <Panel label="Report" /> : <Reader id={String(shown)} />}</div></div>

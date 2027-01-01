@@ -1,6 +1,6 @@
 -- The busy state scripts/bench/browser.mjs adds to scripts/demo/seed.sql: 500 tasks, one in five
 -- running, 300 asks of which one in ten is open, 5,000 inbox rows and a run for each task. The same
--- counts as the web server's seed in crates/priory/tests/speed.rs at scale 1.
+-- counts as the web server's seed in crates/priory/tests/speed.rs at scale 1, then 300 reports.
 WITH RECURSIVE h(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM h WHERE n < 500)
 INSERT INTO tasks (id,key,workflow,step,state,band,lane,trigger,source,repo,tldr,created,changed,entered,model,branch)
 SELECT 1000+n, printf('ENG-%d',1000+n), 'implement', CASE WHEN n%5=0 THEN 'implement' ELSE 'done' END, CASE WHEN n%5=0 THEN 'asleep' ELSE 'done' END,
@@ -20,3 +20,22 @@ WITH RECURSIVE h(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM h WHERE n < 500)
 INSERT INTO runs (id,task,step,tmux,session,agent,started,ended,ended_as)
 SELECT 5000+n, 1000+n, 'implement','demo',printf('busy-%d',n),'implementer', strftime('%Y-%m-%dT%H:%M:%SZ','now',printf('-%d minutes', 28+n*7)),
  CASE WHEN n%5=0 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%SZ','now',printf('-%d minutes', 21+n*7)) END, CASE WHEN n%5=0 THEN NULL ELSE 'done' END FROM h;
+-- 300 reports over 30 days: five series of abbots and schedules, one in four with open picks, a long trigger name.
+WITH RECURSIVE h(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM h WHERE n < 300)
+INSERT INTO reports (task,revision,report,put)
+SELECT 1000+n, 1, json_object('date',date('now',printf('-%d days',(n-1)/10)),'greeting','Good morning',
+  'headline', CASE WHEN n%7=0 THEN NULL ELSE printf('Report %d: the night was quiet and the queue is short',n) END,
+  'line', printf('%d orders, %d errors on the old page.', n*3, n%9),
+  'sections', json_array(json_object('id','s','title','Items','count',NULL,'rows',json_array(
+    json_object('id',printf('r%d',n),'key',NULL,'text','Fix the price','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,
+      'pick', CASE WHEN n%4=0 THEN json_object('options',json_array('Fix now','Later'),'recommended','Fix now','choice',NULL) ELSE NULL END,'comments',json_array()))))),
+  strftime('%Y-%m-%dT%H:%M:%fZ','now',printf('-%d days',(n-1)/10),printf('-%d minutes',(n%10)*37))
+FROM h;
+UPDATE report_heads SET
+  series = CASE task%5 WHEN 0 THEN 'trigger/morning' WHEN 1 THEN 'trigger/stock' WHEN 2 THEN 'trigger/nightly-backup-of-the-photo-archive-and-the-customer-database' WHEN 3 THEN 'trigger/weekly' ELSE NULL END,
+  writer = CASE task%5 WHEN 0 THEN json_object('abbot',json_object('id','lookout','name','Lookout'),'trigger','morning','source','schedule','workflow','briefing')
+    WHEN 1 THEN json_object('abbot',json_object('id','tally','name','Tally'),'trigger','stock','source','schedule','workflow','stock')
+    WHEN 2 THEN json_object('abbot',NULL,'trigger','nightly-backup-of-the-photo-archive-and-the-customer-database','source','schedule','workflow','backup-check')
+    WHEN 3 THEN json_object('abbot',json_object('id','lookout','name','Lookout'),'trigger','weekly','source','schedule','workflow','review')
+    ELSE NULL END
+WHERE task BETWEEN 1001 AND 1300;
