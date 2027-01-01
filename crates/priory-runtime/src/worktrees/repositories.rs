@@ -749,7 +749,7 @@ mod tests {
         fs::create_dir_all(found.path.join("target/deep")).unwrap();
         let now = Some(crate::clock::stopwatch());
 
-        let refused = no_repository(&found.path.join("target"), None, now).unwrap_err();
+        let refused = no_repository(&found.path.join("target"), None, now, false).unwrap_err();
 
         assert!(
             refused.ends_with("its files take over 10s to check"),
