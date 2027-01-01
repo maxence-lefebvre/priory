@@ -1127,6 +1127,7 @@ textarea { font: 400 16px/22px var(--font-ui); color: var(--text); background: v
 .rnote.warn { background: color-mix(in srgb, var(--warn-text) 12%, var(--surface)); }
 .rnote.warn > .ico { color: var(--warn-text); }
 .rnote .racts { margin-top: 6px; }
+.rnote small { display: block; margin-top: 2px; color: var(--text-2); }
 .rgone { display: grid; gap: 8px; margin-top: 8px; }
 /* In the mode a row is a button under its words, so a tap anywhere on them opens its draft. */
 .rpart { position: absolute; inset: -6px; z-index: 0; border-radius: var(--radius-md); cursor: pointer; outline: 1px dashed color-mix(in srgb, var(--you-line) 30%, transparent); }

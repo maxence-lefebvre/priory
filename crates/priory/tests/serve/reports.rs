@@ -81,9 +81,16 @@ fn the_report_endpoints_return_what_report_show_json_prints() {
     succeeded(&setup.put("1", &first));
     let address = setup.start(&["serve", &setup.factory()]);
 
-    assert_eq!(api(&address, "/api/reports/latest"), setup.shown(&[]));
-    assert_eq!(api(&address, "/api/reports/latest")["report"]["task"], 1);
-    assert_eq!(api(&address, "/api/reports/2"), setup.shown(&["2"]));
+    // The page also reads who takes the comments, which `report show` does not print.
+    let served = |path: &str| {
+        let mut read = api(&address, path);
+        assert!(read["report"]["reader"]["kind"].is_string(), "{read}");
+        read["report"].as_object_mut().unwrap().remove("reader");
+        read
+    };
+    assert_eq!(served("/api/reports/latest"), setup.shown(&[]));
+    assert_eq!(served("/api/reports/latest")["report"]["task"], 1);
+    assert_eq!(served("/api/reports/2"), setup.shown(&["2"]));
     assert_eq!(get(&address, "/api/reports/3", Some(TOKEN)).0, 404);
 }
 

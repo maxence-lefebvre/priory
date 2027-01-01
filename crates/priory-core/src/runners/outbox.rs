@@ -215,7 +215,7 @@ pub(crate) fn tick(
 /// What this runner's build does beyond older builds, as its alive message names it: a detail or a
 /// screen it answers only while its factory sets the key.
 fn features(factory: &Factory) -> Vec<&'static str> {
-    let mut features = vec![carried::FEATURE];
+    let mut features = vec![carried::FEATURE, crate::sections::readers::FEATURE];
     if details::on(factory) {
         features.push(details::FEATURE);
     }

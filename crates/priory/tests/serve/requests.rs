@@ -348,10 +348,11 @@ fn the_comment_endpoints_do_what_their_cli_verbs_do() {
         [&json!("Why?"), &json!("person"), &json!(false)]
     );
     assert_eq!(thread["replies"][0]["text"], "And when?");
-    assert_eq!(
-        api(&address, "/api/reports/latest")["report"],
-        setup.shown(&[])["report"]
-    );
+    // The page also reads who takes the comments, which `report show` does not print.
+    let mut report = api(&address, "/api/reports/latest")["report"].clone();
+    let reader = report.as_object_mut().unwrap().remove("reader");
+    assert_eq!(reader, Some(json!({ "kind": "task" })));
+    assert_eq!(report, setup.shown(&[])["report"]);
 }
 
 #[test]

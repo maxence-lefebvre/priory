@@ -2,7 +2,8 @@
 //! read, with one prompt that wakes the report's agent once.
 
 use super::anchors::{self, Anchor, Located};
-use super::{Report, threads};
+use super::readers::{self, Reader};
+use super::{Report, abbot, threads};
 use crate::tools::Called;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -122,8 +123,9 @@ pub(super) fn anchor_of(draft: &Draft) -> Anchor {
     }
 }
 
-/// Stores `line`'s comments, or none, and tells the report's agent of them in one prompt. A call
-/// sent again gets the reply it had.
+/// Stores `line`'s comments, or none, and tells the report's agent of them in one prompt, or once its
+/// task ended queues one message to the abbot that wrote it, which `published` sends. A call sent
+/// again gets the reply it had.
 pub(crate) fn send(
     db: &mut Connection,
     line: &Called<Line>,
@@ -134,11 +136,31 @@ pub(crate) fn send(
         return Ok(before);
     }
     let done = send_in(&tx, &line.write.report_comments, factory)?;
-    if let Ok(reply) = &done {
-        line.applied(&tx, reply)?;
-        tx.commit()?;
-    }
-    Ok(done)
+    let reply = match done {
+        Ok(reply) => reply,
+        Err(refused) => return Ok(Err(refused)),
+    };
+    line.applied(&tx, &reply)?;
+    tx.commit()?;
+    Ok(Ok(reply))
+}
+
+/// `done`, the outcome of a write that may have queued a message to an abbot, once the daemon tried
+/// to publish what is queued.
+pub(crate) fn published(
+    db: &Connection,
+    factory: &priory_factory::factory::Factory,
+    done: Result<String, String>,
+) -> rusqlite::Result<Result<String, String>> {
+    let Ok(reply) = done else {
+        return Ok(done);
+    };
+    Ok(Ok(match abbot::publish(db, factory)?.pop() {
+        None => reply,
+        Some(error) => {
+            format!("{reply}, but {error}; the daemon publishes it again once the log takes it")
+        }
+    }))
 }
 
 /// `send` in `tx`, as the runner that holds the report applies comments another machine sent. A
@@ -177,6 +199,10 @@ pub(crate) fn send_in(
             sent.expected
         )));
     }
+    let reader = readers::local(tx, factory, task, &state)?;
+    if let Reader::Nobody(why) = &reader {
+        return Ok(Err(format!("comments are closed: {why}")));
+    }
     let report = serde_json::from_str::<Report>(&text);
     let mut woken = Vec::with_capacity(sent.comments.len());
     for (at, draft) in sent.comments.iter().enumerate() {
@@ -190,9 +216,24 @@ pub(crate) fn send_in(
         };
         woken.push(store(tx, task, &located, &draft.text)?);
     }
-    let block = threads::wake_block(&woken);
-    if let Err(why) = crate::tools::say(tx, task, &block, &state, &factory.workflows)? {
-        return Ok(Err(why));
+    let mut to = String::new();
+    if let Reader::Abbot(id) = &reader {
+        let named = abbot::named(tx, task, &state)?;
+        if let Some(at) = abbot::too_long(&woken, &named) {
+            let why = format!(
+                "it takes the message to abbot {id} past {} KB, the most one log post holds: send \
+                 it and the rest in another call",
+                abbot::MESSAGE_BYTES / 1024
+            );
+            return Ok(Err(refusal(at, &why)));
+        }
+        abbot::queue(tx, id, &threads::wake_block(&woken, &named))?;
+        to = format!(", for abbot {id}");
+    } else {
+        let block = threads::wake_block(&woken, &threads::Named::yours());
+        if let Err(why) = crate::tools::say(tx, task, &block, &state, &factory.workflows)? {
+            return Ok(Err(why));
+        }
     }
     tx.execute(
         "UPDATE reports SET revision = revision + 1 WHERE task = ?1",
@@ -200,7 +241,7 @@ pub(crate) fn send_in(
     )?;
     let ids: Vec<String> = woken.iter().map(|woken| woken.thread.to_string()).collect();
     Ok(Ok(format!(
-        "comments {} on task {task}'s report at revision {}",
+        "comments {} on task {task}'s report at revision {}{to}",
         ids.join(", "),
         revision + 1
     )))

@@ -1798,7 +1798,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. `task-details`: it answers [`priory.task.detail.wanted`](#priorytaskdetailwanted), named only while its factory sets `[log] task_details`. `run-screens`: it answers [`priory.run.screen.wanted`](#prioryrunscreenwanted), named only while its factory sets `[log] task_screens`. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. `report-abbot-comments`: it sends comments on its ended tasks' reports to their abbot ([reports.md](../daemon/reports.md#another-runners-report)). `task-details`: it answers [`priory.task.detail.wanted`](#priorytaskdetailwanted), named only while its factory sets `[log] task_details`. `run-screens`: it answers [`priory.run.screen.wanted`](#prioryrunscreenwanted), named only while its factory sets `[log] task_screens`. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }

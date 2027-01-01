@@ -1,4 +1,5 @@
 use super::*;
+use crate::sections::comments::published;
 
 /// Applies a line from the socket and replies to its sender, and says when the next full pass may
 /// start. A run its line ended is killed after the reply, so the hook that sent it is not killed
@@ -187,9 +188,13 @@ impl Person {
             Person::Ack(ack) => (crate::ack::ack(db, &ack, trace)?, None),
             Person::Choice(choice) => (sections::pick(db, &choice, trace)?, None),
             Person::Comment(comment) => {
-                (sections::comment(db, &comment, run, trace.factory)?, None)
+                let done = sections::comment(db, &comment, run, trace.factory)?;
+                (published(db, trace.factory, done)?, None)
             }
-            Person::Comments(line) => (sections::comments::send(db, &line, trace.factory)?, None),
+            Person::Comments(line) => {
+                let done = sections::comments::send(db, &line, trace.factory)?;
+                (published(db, trace.factory, done)?, None)
+            }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
             Person::Review(line) => (crate::reviews::apply(db, &line, trace, &head)?, None),

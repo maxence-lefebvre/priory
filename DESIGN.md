@@ -2693,10 +2693,20 @@ as the anchor `POST /api/reports/comments` takes.
 
 - **Comment button**: the toolbar's last control, a secondary button with `message-text`,
   "Comment", the draft count in a `--you` pill, and `C`. While the mode is on it is solid `--emph`
-  and reads "Commenting". `c` turns the mode on and off. A report whose task is done, failed or
-  dropped shows `lock` and "Comments closed" in `--text-3` instead, and a note above the sections:
-  "Comments are closed. This report's task is done, so no agent reads new comments or replies. The
-  report stays readable." Reply goes too; Resolve and Reopen stay.
+  and reads "Commenting". `c` turns the mode on and off. The report read's `reader` says who
+  reads the comments. With `nobody`, the button gives way to `lock` and "Comments closed" in
+  `--text-3`, and a note above the sections says why: "Comments are closed. Task 7 is done, and no
+  abbot wrote its report. The report stays readable." with Open its task. Reply goes too; Resolve
+  and Reopen stay. A read with no `reader`, from an older server, closes this machine's report
+  whose task is done, failed or dropped: "This report's task is done, so no agent reads new
+  comments or replies."
+- **Finished task, abbot reads**: with `abbot`, a note above the sections, before anyone types,
+  with `message-text`: "This report's task is done. Comments and replies go to **Lark**, the abbot
+  that wrote it." An abbot that reads them later adds a second line in `--text-2`: "Lark is paused
+  by its breaker: it reads them once a person answers its ask.", "Lark is at its day cap: it reads
+  them after 08:00." or "Lark is retired. Its message wakes still read them." In the mode the band
+  reads "Comment mode. This task is done: your comments go to Lark, the abbot that wrote it, as one
+  message." and that line stays above the sections with `clock`.
 - **Band**: under the toolbar while the mode is on, on `--you-soft` with a `--you-line` rule:
   "Comment mode. Tap anything in the report to write a draft. Your drafts go to Lark together, and wake it once.",
   Lark being the report's abbot or "the agent", then "Picks wait until you leave." in `--text-2`,

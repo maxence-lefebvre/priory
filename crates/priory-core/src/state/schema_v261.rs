@@ -723,3 +723,13 @@ END;
 PRAGMA user_version = 280;
 "
 );
+
+// A person's comments, reply or reopen on a report whose task ended, as the message to the
+// report's abbot that the daemon publishes once the write commits (docs/daemon/reports.md).
+pub(super) const SCHEMA_281: &str = "CREATE TABLE IF NOT EXISTS abbot_deliveries (
+  key   TEXT PRIMARY KEY,
+  abbot TEXT NOT NULL,
+  text  TEXT NOT NULL
+);
+PRAGMA user_version = 281;
+";
