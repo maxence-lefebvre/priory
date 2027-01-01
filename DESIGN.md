@@ -3442,11 +3442,13 @@ slices: Run, the ready step on the Desk, and Every runbook.
 | CI running, in progress | running |
 | changes requested, waits on step 4 | waiting |
 | lint failing, failed | stopped |
-| to do, not seen yet, closed | next |
+| to do, draft, not seen yet, closed | next |
 | dropped | dropped |
 
 A ready step waits on the person, so its node has a 2 px `--count` ring. Nothing else on the page
-takes `--count`.
+takes `--count`. A draft pull request is never ready, whatever its checks say: its rung reads
+"Draft" as a step to come, and its pull request row starts with "draft", as in "shop#253 draft,
+1/1".
 
 - **New runbook**: a `.btn secondary` after the tabs opens the form in place of the runbook. On
   the empty page the form is the page. "Start a runbook", one line on how a list reads, then

@@ -9,6 +9,14 @@ const NO_CHECKS: &str = "no-checks";
 /// The events of a pull request's merge state, which only a checks gate acts on.
 pub(crate) const MERGE_STATE: [&str; 2] = [CONFLICTED, CONFLICT_ENDED];
 
+/// The pull request state events that no prompt carries: merge state, which only a checks gate
+/// acts on, and draft state, which only a runbook reads.
+pub(crate) const UNSPOKEN: [&str; 3] = [
+    CONFLICTED,
+    CONFLICT_ENDED,
+    priory_intake::intake::DRAFT_STATE,
+];
+
 /// The conflict with the base the intake saw at `commit`, among `seen`, unless a newer event
 /// there said it ended.
 pub(super) fn conflict_at<'a>(seen: &'a [Seen], commit: &str) -> Option<&'a Seen> {

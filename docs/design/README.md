@@ -66,5 +66,7 @@ milestones.
 - [The floor: the web view after the prototype](the-floor.md)
 - [Self-improving workflows](self-improving-workflows.md)
 - [A session that follows a thread, a pull request or an issue](session-follow.md)
+- [More than one Claude account on a runner](multiple-accounts.md)
+- [Following a long migration from the Runbooks page](migration-progress.md)
 - [Speed: where a person or an agent waits](speed.md)
 - [Task handoff between runners](task-handoff.md)

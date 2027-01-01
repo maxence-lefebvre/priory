@@ -33,7 +33,7 @@ A field typed "or null" is always present. A field marked optional may be absent
 ## GitHub
 
 Subject: `owner/name#<number>`. The pull request types, from `github.pull_request.opened` to
-`github.pull_request.conflict_ended`, carry these. Head and base fields are null when GitHub no longer
+`github.pull_request.draft_state`, carry these. Head and base fields are null when GitHub no longer
 returns the pull request, and in a webhook's `github.pull_request.comment`, whose payload names no
 branch.
 
@@ -486,6 +486,30 @@ pull request fields, at the poll, and:
   "base_branch": "main",
   "base_sha": "2d4f6a8c0e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f",
   "time": "2026-11-17T16:21:04.117302Z"
+}
+```
+
+### `github.pull_request.draft_state`
+
+An open pull request whose draft state differs from the one the intake last published: `draft`
+true the first time a poll sees it as a draft, then once at each change either way. A pull request
+that was never a draft publishes nothing. See
+[pull-requests.md](../intake/pull-requests.md#drafts). The pull request fields, at the poll, and:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `draft` | boolean | Whether GitHub marks it a draft |
+
+```json
+{
+  "repo": "acme/widgets",
+  "pull_request": 43,
+  "url": "https://github.com/acme/widgets/pull/43",
+  "head_branch": "fix-empty-export",
+  "head_sha": "4b2ee8eb670ba9f77d54d59ab97ced618f024fb9",
+  "base_branch": "main",
+  "draft": true,
+  "time": "2026-11-17T16:06:01.482913Z"
 }
 ```
 

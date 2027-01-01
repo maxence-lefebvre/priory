@@ -89,7 +89,12 @@ ignore `steps`. An `opened` with the key of a batch is `refused`. The title take
   runbook is not opened, and `priory runbook show KEY` shows the first one's title and issue.
 - `close` makes the runbook leave `/api/runbooks`, and every write to it but `new` is refused. A
   batch's runbook ends with its batch.
-- `add` takes the step's id from the message's own id, so two adds never share one. `edit` changes
+- `add` takes the step's id from the message's own id, so two adds never share one. With
+  `--pull-request` and a link or `owner/name#12`, it adds a `pull_request` step, `--title` left
+  out or not. That step reads its status from the inbox from then on, as a pasted line's does, and
+  the holder watches it. `add` refuses a pull request that any step of the runbook already names,
+  in any case, as `POST /api/runbooks/{key}/steps` does: `runbook:review already has
+  acme/shop#301, at step 4`. `#12` is refused, since `add` takes no `--repo`. `edit` changes
   the fields it names, and the step keeps its place: `--env ''` or `--command ''` clears that
   field. `remove` removes the step and its gates.
 - `move` takes a step of either kind. Each runner places the one move in the order it holds, so a
@@ -158,11 +163,17 @@ that gives a task's pull request summary, from the inbox's `github.pull_request*
 | `merged`, `closed` | The newest `github.pull_request.closed` event, with `merged` true or false |
 | `done` | A person marked it done while it is open, such as after their own review. `undo` on `priory.runbook.done` clears who and when |
 | `waits on step N` | A gate before it holds |
+| `draft` | The newest `github.pull_request.draft_state` event says it is a draft, whatever its checks and review say |
 | `<name> failing`, `changes requested`, `CI running`, `ready to merge`, `ready to review` | As the [pull request summary](../../DESIGN.md#pull-request-summary) reads its checks and latest review |
 | `not seen yet` | The inbox has no event for it yet, such as in the first minute after a repository joins the watch list |
 
 A step counts as done once it is `merged` or `done`, and drops out of the count when `closed`. A
-merge overrides Done.
+merge overrides Done. A `draft` step is never ready for a person: it shows as a step to come, as
+`to do` does, and stays out of the page's ready count. A stack step whose lowest open pull request
+is a draft reads `draft` too. The intake publishes the draft state from the query it already runs,
+at no extra request, when a pull request opens as a draft and at each change either way
+([pull-requests.md](../intake/pull-requests.md#drafts)). A change shows at the next poll, a minute
+at most.
 
 Every runner and view-only machine reads `factory.intake` and applies `priory.runbook.*` in log
 order, so each one holds every standalone runbook and shows the same live status. A batch's
@@ -254,7 +265,7 @@ of these they match. [serve-writes.md](../reference/serve-writes.md#runbook-writ
 | Endpoint | CLI | Body |
 | -------- | --- | ---- |
 | `POST /api/runbooks` | `priory runbook new` | `title`, then optionally `key`, `issue`, `repo` and `lines`, an array of strings. `"preview": true` answers `{"steps": [...]}`, or `422` with the line it refuses, and publishes nothing |
-| `POST /api/runbooks/{key}/steps` | `priory runbook add` | `kind`, `title`, `pull_request`, `environment`, `command` and one of `"top": true` or `after` |
+| `POST /api/runbooks/{key}/steps` | `priory runbook add` | `kind`, `title`, `pull_request` (as `--pull-request`, such as `github:acme/shop#301`), `environment`, `command` and one of `"top": true` or `after`. A pull request the runbook already has gets `422` |
 | `POST /api/runbooks/{key}/steps/{step}/edit` | `priory runbook edit` | the fields to change. `environment` or `command` sent empty clears it |
 | `POST /api/runbooks/{key}/steps/{step}/remove` | `priory runbook remove` | `{}` |
 | `POST /api/runbooks/{key}/steps/{step}/move` | `priory runbook move` | one of `"top": true`, `before` or `after` |
@@ -307,7 +318,8 @@ own.
   reopened. See [cockpit-patterns.md](../design/cockpit-patterns.md#later-slices), slices 4 (ready
   steps), 6 (Run…) and 9 (Every runbook), which apply to both kinds of runbook.
 - Ready steps on the desk and the holder's push. A standalone runbook is to put at most its first
-  ready step on the desk, so 19 pull requests ready to review make one item.
+  ready step on the desk, so 19 pull requests ready to review make one item. A `draft` step is
+  never ready, so it is never that item.
 - The step panel has no Run… and no "why it is ready" line, and an operational step's status is
   only "to do" or "done", until those slices.
 - A drag handle on a wide screen.

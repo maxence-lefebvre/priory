@@ -620,7 +620,7 @@
             "Shows or changes a runbook: the steps of a batch's rollout, or of a runbook that belongs to no batch.",
             "`RUNBOOK` is a batch key, such as `batch:2026-11-21-1`, a batch id here, or a standalone runbook's key, such as `runbook:invoice-review` or `invoice-review`. A stack step's id is its bottom entry's, such as `e1`. An operational step's id starts with `s`, such as `s3f9a1c`.",
             "`show` prints one row per step: its number, id, kind, environment, status, title and the steps it waits on. `new` opens a standalone runbook and prints its key, with its first steps from each `LINE`, or from stdin when no `LINE` is given. `close` closes it. A run cannot use `new` or `close`.",
-            "`add` puts an operational step last and prints its id. `edit`, `remove` and `done` change an operational step, and `move` and `gate` take either kind. A stack step cannot be edited, removed or marked done, since its pull requests say when it is done.",
+            "`add` puts an operational step last and prints its id. With `--pull-request` it adds a `pull_request` step, whose status comes from the pull request from then on, as a pasted line's does. It refuses a pull request the runbook already has. `edit`, `remove` and `done` change an operational step, and `move` and `gate` take either kind. A stack step cannot be edited, removed or marked done, since its pull requests say when it is done.",
             "`note` writes a note and prints its id, such as `n7c20e4`. Each write but `show` is checked against this machine's state, then published on the log as a `priory.runbook.*` message. Every runner applies it as it reads the log."
           ],
           "flags": [
@@ -631,6 +631,10 @@
             [
               "--title TEXT",
               "the step's or the new runbook's title, at most 200 bytes"
+            ],
+            [
+              "--pull-request REF",
+              "a link or owner/name#12: adds a pull_request step, its title optional"
             ],
             [
               "--key SLUG",
@@ -703,7 +707,7 @@
             "priory runbook show RUNBOOK [--json]",
             "priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--repo OWNER/NAME] [--by NAME] [LINE...]",
             "priory runbook close [DIR] RUNBOOK [--reason TEXT] [--by NAME]",
-            "priory runbook add [DIR] RUNBOOK --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]",
+            "priory runbook add [DIR] RUNBOOK (--title TEXT | --pull-request REF) [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]",
             "priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]",
             "priory runbook remove [DIR] RUNBOOK STEP [--by NAME]",
             "priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]",

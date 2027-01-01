@@ -285,7 +285,7 @@ entry starts, before the go."#,
             "priory runbook show RUNBOOK [--json]",
             "priory runbook new [DIR] --title TEXT [--key SLUG] [--issue KEY] [--repo OWNER/NAME] [--by NAME] [LINE...]",
             "priory runbook close [DIR] RUNBOOK [--reason TEXT] [--by NAME]",
-            "priory runbook add [DIR] RUNBOOK --title TEXT [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]",
+            "priory runbook add [DIR] RUNBOOK (--title TEXT | --pull-request REF) [--kind KIND] [--env TAG] [--command TEXT] [--top | --after STEP] [--by NAME]",
             "priory runbook edit [DIR] RUNBOOK STEP [--title TEXT] [--kind KIND] [--env TAG] [--command TEXT] [--by NAME]",
             "priory runbook remove [DIR] RUNBOOK STEP [--by NAME]",
             "priory runbook move [DIR] RUNBOOK STEP (--top | --before OTHER | --after OTHER) [--by NAME]",
@@ -303,7 +303,9 @@ such as `e1`. An operational step's id starts with `s`, such as `s3f9a1c`.
 waits on. `new` opens a standalone runbook and prints its key, with its first steps from each
 `LINE`, or from stdin when no `LINE` is given. `close` closes it. A run cannot use `new` or `close`.
 
-`add` puts an operational step last and prints its id. `edit`, `remove` and `done` change an
+`add` puts an operational step last and prints its id. With `--pull-request` it adds a
+`pull_request` step, whose status comes from the pull request from then on, as a pasted line's
+does. It refuses a pull request the runbook already has. `edit`, `remove` and `done` change an
 operational step, and `move` and `gate` take either kind. A stack step cannot be edited, removed or
 marked done, since its pull requests say when it is done.
 
@@ -323,6 +325,10 @@ applies it as it reads the log."#,
             (
                 "--title TEXT",
                 "the step's or the new runbook's title, at most 200 bytes",
+            ),
+            (
+                "--pull-request REF",
+                "a link or owner/name#12: adds a pull_request step, its title optional",
             ),
             (
                 "--key SLUG",
