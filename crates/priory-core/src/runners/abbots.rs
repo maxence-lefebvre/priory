@@ -115,8 +115,8 @@ fn due(tx: &Transaction, factory: &Factory, start: bool) -> rusqlite::Result<Vec
         .collect())
 }
 
-/// `status` as another machine reads it: each task as `<me>:<key>` and the breaker's ask as
-/// `<me>:<ask>`.
+/// `status` as another machine reads it: each task as `<me>:<key>`, the report a wake wrote as
+/// `<me>:<number>`, as the other machine lists it, and the breaker's ask as `<me>:<ask>`.
 fn for_others(tx: &Transaction, me: &str, mut status: Value) -> rusqlite::Result<Value> {
     for (list, most) in [("workers", WORKERS), ("wakes", WAKES)] {
         let Some(rows) = status[list].as_array_mut() else {
@@ -125,6 +125,9 @@ fn for_others(tx: &Transaction, me: &str, mut status: Value) -> rusqlite::Result
         rows.truncate(most);
         for row in rows {
             row["id"] = json!(format!("{me}:{}", row["key"].as_str().unwrap_or_default()));
+            if let Some(report) = row["report"].as_i64() {
+                row["report"] = json!(format!("{me}:{report}"));
+            }
         }
     }
     if let (Some(ask), Some(task)) = (
@@ -447,29 +450,48 @@ mod tests {
     }
 
     #[test]
-    fn a_post_carries_each_task_as_its_runner_and_key() {
+    fn a_post_carries_each_task_as_its_runner_and_key_and_a_report_as_the_task_other_machines_list()
+    {
         let mut db = crate::state::memory();
         let tx = db.transaction().unwrap();
-        tx.execute(
+        tx.execute_batch(
             "INSERT INTO tasks (id, key, workflow, step, state, band, lane, lane_derived, trigger, source, entered, labels)
-             VALUES (7, 'linear:ENG-7', 'w', 's', 'done', 'now', 'me/lookout', 0, 'watch', 's', 'now', '{\"abbot\":\"lookout\"}')",
-            [],
+             VALUES (7, 'linear:ENG-7', 'w', 's', 'done', 'now', 'me/lookout', 0, 'watch', 's', '2026-12-19T09:00:00Z', '{\"abbot\":\"lookout\"}'),
+               (8, 'schedule:brief', 'w', 's', 'done', 'now', 'me/lookout', 0, 'watch', 's', '2026-12-19T10:00:00Z', '{\"abbot\":\"lookout\"}');
+             INSERT INTO reports (task, revision, report, put) VALUES (8, 1, '{}', '2026-12-19T10:01:00Z');",
         )
         .unwrap();
 
         tick(&tx, true);
 
-        let wake: Value = tx
+        let wakes: Value = tx
             .query_row(
-                "SELECT json_extract(message, '$.data.wakes[0]') FROM sends",
+                "SELECT json_extract(message, '$.data.wakes') FROM sends",
                 [],
                 |row| row.get::<_, String>(0),
             )
             .map(|text| serde_json::from_str(&text).unwrap())
             .unwrap();
+        let shown: Vec<[&Value; 3]> = wakes
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|wake| [&wake["id"], &wake["key"], &wake["report"]])
+            .collect();
         assert_eq!(
-            [&wake["id"], &wake["key"]],
-            ["a:linear:ENG-7", "linear:ENG-7"]
+            shown,
+            [
+                [
+                    &json!("a:schedule:brief"),
+                    &json!("schedule:brief"),
+                    &json!("a:8")
+                ],
+                [
+                    &json!("a:linear:ENG-7"),
+                    &json!("linear:ENG-7"),
+                    &Value::Null
+                ],
+            ]
         );
     }
 

@@ -2,6 +2,7 @@
 // draws it, one rail, oldest first, and the dock under the thumb that answers the open asks the
 // head shows, over the message box.
 import { memo, useEffect, useLayoutEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Face } from "../components/Face.jsx";
 import { Icon } from "../components/Icon.jsx";
 import { Mark } from "../components/Mark.jsx";
@@ -9,22 +10,30 @@ import { Markdown } from "../components/Md.jsx";
 import { Linked } from "../components/Text.jsx";
 import { Entry } from "../components/Thread.jsx";
 import { SEND_KEY, SendKbd, sendKey } from "../components/SendKey.jsx";
-import { useAsks, useStore } from "../hooks/useData.js";
-import { useShort } from "../hooks/useScreen.js";
+import { useAsks, usePageReads, useStore } from "../hooks/useData.js";
+import { useMinute, useShort } from "../hooks/useScreen.js";
 import { useJournalEntries } from "../hooks/useJournals.js";
-import { conversation, entersSend } from "../abbots.js";
+import { conversation, entersSend, reportCards, withCards } from "../abbots.js";
+import { abbotReports } from "../reads/abbots.js";
 import { askHeading, cardOptions, heldOf } from "../asks.js";
 import { chat, draftTo, retry, sendTo } from "../chat.js";
 import { CardOptions } from "./Asks.jsx";
 import { DockFor, useDocked } from "./TaskPage.jsx";
 
-/** The exchange from its journal's `said` and `heard` entries, its open items and this page's sends. */
+/**
+ * The exchange from its journal's `said` and `heard` entries, its open items and this page's sends,
+ * with a card for each report one of its wakes wrote, from the reports list its page reads.
+ */
 export function useThread(id, panel, wanted) {
   const said = useJournalEntries(`abbot-${id}`, "said", wanted);
   const heard = useJournalEntries(`abbot-${id}`, "heard", wanted);
+  const wrote = (panel?.wakes ?? []).some((wake) => wake.report != null);
+  const reports = useQuery({ ...abbotReports(id), enabled: usePageReads() && Boolean(wanted) && wrote }).data;
+  const now = useMinute() * 60000;
   const sent = useStore(chat).sent.get(id);
   const entries = (read) => read.data?.pages[0]?.entries ?? [];
-  const messages = panel ? conversation(panel, entries(said), entries(heard), sent) : [];
+  const talk = panel ? conversation(panel, entries(said), entries(heard), sent) : [];
+  const messages = panel && reports ? withCards(talk, reportCards(panel, reports, now)) : talk;
   // A read the page does not run yet stays pending without loading: only a running one holds the draw.
   return { messages, loading: (said.isLoading || heard.isLoading) && !messages.length };
 }
@@ -41,9 +50,14 @@ export function useNotSent(failures, away) {
 // The asks listing's row for a desk item that is an open ask, which carries its options as a list.
 const askOf = (asks, item) => (item.kind === "ask" ? asks.find((ask) => String(ask.id) === String(item.id)) : undefined);
 
-export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded, headed = false }) {
-  const asksRead = useAsks();
-  const asks = asksRead.data?.asks ?? [];
+/** The open asks of `messages` that the dock answers, as the asks listing's rows. */
+function useOpen(messages) {
+  const asks = useAsks().data?.asks ?? [];
+  return messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
+}
+
+/** The thread, then the dock with the message box unless `dock` is false, as beside a report, whose dock is its own. */
+export const Conversation = memo(function Conversation({ panel, thread, target, dockTo, folded, headed = false, dock = true }) {
   const { messages, loading } = thread;
   const scroll = useRef(null);
   const atEnd = useRef(true);
@@ -64,7 +78,7 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
     const box = event.currentTarget;
     atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 48;
   };
-  const open = messages.flatMap((message) => (message.open ? [askOf(asks, message.item)].filter(Boolean) : []));
+  const open = useOpen(messages);
   // The head holds its open asks, above the views, so the thread says each of them once there.
   const said = messages.filter((message) => !message.open);
   return (
@@ -72,14 +86,20 @@ export const Conversation = memo(function Conversation({ panel, thread, target, 
       <div className="scroll atalk-scroll" ref={scroll} onScroll={onScroll}>
         {loading ? null : said.length ? (
           <ol className="th" aria-label={`Conversation with ${panel.name}`}>
-            {said.map((message) => message.mine ? <Mine key={message.id} abbot={panel.id} message={message} />
-              : <Said key={message.id} panel={panel} message={message} />)}
+            {said.map((message) => message.card ? <ReportCard key={message.id} panel={panel} message={message} />
+              : message.mine ? <Mine key={message.id} abbot={panel.id} message={message} />
+                : <Said key={message.id} panel={panel} message={message} />)}
           </ol>
         ) : <p className="empty">{`${panel.name} has said nothing yet. Write below to start.`}</p>}
       </div>
-      <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} headed={headed} />
+      {dock ? <AbbotDock panel={panel} open={open} target={target} dockTo={dockTo} folded={folded} headed={headed} /> : null}
     </>
   );
+});
+
+/** The dock under a report whose talk sits beside it: one message box for both, and the open asks. */
+export const TalkDock = memo(function TalkDock({ panel, thread, target, dockTo }) {
+  return <AbbotDock panel={panel} open={useOpen(thread.messages)} target={target} dockTo={dockTo} folded={false} />;
 });
 
 const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task ${task}`}</a></> : null);
@@ -88,6 +108,22 @@ const TaskLink = ({ task }) => (task ? <>{", "}<a href={`/tasks/${task}`}>{`task
 const Said = memo(function Said({ panel, message }) {
   const face = <Face name={panel.name} path={panel.avatar} size="s" />;
   return <Entry id={`m-${message.id}`} kind="said" mark={face} who={<><b>{panel.name}</b><TaskLink task={message.task} /></>} time={message.at}><div className="bub"><Markdown text={message.text} /></div></Entry>;
+});
+
+// A report one of its wakes wrote: what woke it and when, the headline, one line, its open picks, and one way in.
+const ReportCard = memo(function ReportCard({ panel, message }) {
+  const { card } = message;
+  const title = `report-${card.task}-title`;
+  return (
+    <li className="acard" id={`m-${message.id}`}>
+      <article aria-labelledby={title}>
+        <p className="acard-by"><Face name={panel.name} path={panel.avatar} size="s" /><b>{card.woke ?? "Your message"}</b><span>{card.when}{card.runner ? `, on ${card.runner}` : ""}</span></p>
+        <h2 id={title}>{card.headline}</h2>
+        {card.line ? <p className="acard-line">{card.line}</p> : null}
+        <p className="acard-foot">{card.picks ? <span className="picks">{card.picks}</span> : null}<a href={`/abbots/${encodeURIComponent(panel.id)}?report=${encodeURIComponent(card.task)}`} aria-describedby={title}>Open report</a></p>
+      </article>
+    </li>
+  );
 });
 
 const MARKS = { sending: "Sending", sent: "Sent, waiting for the factory to read it" };

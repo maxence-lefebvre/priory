@@ -2635,7 +2635,7 @@ wrong shape, or with a time more than 5 minutes ahead of its clock. The inbox ke
 | `breaker` | object or null | The breaker's ask that waits on a person, as `{ask, task}`, with `ask` as `<runner>:<ask>` and `task` as `<runner>:<key>` |
 | `spend` | object | What its caps count, in dollars, as `/api/abbots/{id}` serves it |
 | `workers` | array | Its workers, at most 20, each with `id` as `<runner>:<key>` |
-| `wakes` | array | Its newest wakes, at most 10, each with `id` as `<runner>:<key>` |
+| `wakes` | array | Its newest wakes, at most 10, each with `id` as `<runner>:<key>` and `report` as `<runner>:<number>`, the report the wake wrote, or `null`. A runner of an older release sends no `report`, and its wakes show no report card |
 
 ```json
 {

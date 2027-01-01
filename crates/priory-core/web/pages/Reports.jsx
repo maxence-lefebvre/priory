@@ -12,13 +12,14 @@ import { onSignOut, post, refuse, session, writeRefusal } from "../session.js";
 import { shelfOf, writerOf } from "../shelf.js";
 import { store } from "../store.js";
 import { taskHref, taskLabel } from "../tasks.js";
+import { Face } from "../components/Face.jsx";
 import { Icon, Tile } from "../components/Icon.jsx";
 import { PageState } from "../components/PageState.jsx";
 import { BackTop, Panel } from "../components/PhonePage.jsx";
 import { Markdown } from "../components/Md.jsx";
 import { Linked } from "../components/Text.jsx";
 import { useReport, useReports, useStore, useTasks } from "../hooks/useData.js";
-import { useMinute } from "../hooks/useScreen.js";
+import { useBeside, useMinute } from "../hooks/useScreen.js";
 import { usePlace } from "./place.js";
 import { Shelf, shelfQuery } from "./ReportShelf.jsx";
 import { LinkCards } from "../components/LinkCards.jsx";
@@ -326,7 +327,23 @@ const WrittenBy = memo(function WrittenBy({ writer, task }) {
   return <p className="rwriter"><span className="stile" aria-hidden="true"><Icon name="clock" size="s15" /></span><span>{who}. No abbot, so no talk about it. <a href={task}>Open its task</a></span></p>;
 });
 
-const Report = memo(function Report({ read, tasks }) {
+// Ask NAME: the abbot that wrote the report, on its page with the report beside its talk, or its
+// talk with a way back to the report where the talk has no room beside it. None without an abbot.
+function useAsk(report, ask) {
+  const beside = useBeside();
+  const abbot = report.writer?.abbot;
+  if (ask !== undefined || !abbot?.id) return ask ?? null;
+  const page = `/abbots/${encodeURIComponent(abbot.id)}`;
+  const task = encodeURIComponent(report.task);
+  return { href: beside ? `${page}?report=${task}` : `${page}?reading=${task}#talk`, name: abbot.name || abbot.id };
+}
+
+/** Ask NAME, with the abbot's face, to its talk. */
+export const AskLink = memo(function AskLink({ ask }) {
+  return <a className="btn secondary rask" data-action="ask-abbot" aria-keyshortcuts="A" href={ask.href}><Face name={ask.name} path={ask.avatar} size="s" /><span>{`Ask ${ask.name}`}</span></a>;
+});
+
+const Report = memo(function Report({ read, tasks, ask: given }) {
   const held = useStore(page);
   const { mode, drafts } = useStore(commenting);
   const failed = Boolean(useStore(session).failed);
@@ -382,11 +399,13 @@ const Report = memo(function Report({ read, tasks }) {
   const numbers = new Map(drafts.map((draft, at) => [draft.row, at + 1]));
   const slot = (parts, near) => parts.map((part) => <Slot key={part.id} part={part} near={near?.(part)} held={held} failed={failed} task={model.task} to={to} closed={closed} />);
   const { greeting, headline } = model;
+  const ask = useAsk(read.report, given);
   return (
     <Panel label="Report" kind={mode ? "report commenting" : "report"}>
       <div className="rbar"><span className="rdate">{model.date}</span><span className="sp" />
         {model.views[1].count ? <button type="button" className="btn secondary" onClick={() => reachNextPick(model)}>Next pick</button> : null}
         <button type="button" className="iconbtn" data-search-toggle="" aria-label="Search this report" aria-keyshortcuts="/" aria-pressed={held.query == null ? "false" : "true"} onClick={() => set({ query: held.query == null ? "" : null })}><Icon name="search" size="s20" /></button>
+        {ask ? <AskLink ask={ask} /> : null}
         <CommentButton closed={closed} /></div>
       {held.query == null ? null : (
         <div className="rsearch"><label className="sr" htmlFor="report-query">Search this report</label>
@@ -415,10 +434,11 @@ const Report = memo(function Report({ read, tasks }) {
 });
 
 /**
- * The report of task `id`, a number here or `<runner>:<number>`, in the reader. `auto` is true when
- * the reader opened it with no word from the person, so it is read only once they act in it.
+ * The report of task `id`, a number here or `<runner>:<number>`, in the reader. `ask` is the
+ * toolbar's Ask: left out, it asks the report's abbot; null, there is none. `auto` is true when the
+ * reader opened it with no word from the person, so it is read only once they act in it.
  */
-export const Reader = memo(function Reader({ id, auto = false }) {
+export const Reader = memo(function Reader({ id, ask, auto = false }) {
   const wanted = useStore(asked);
   const { data: read, error } = useReport({ ...wanted, reportShown: id });
   useReadMark(id, read?.report, auto);
@@ -438,7 +458,7 @@ export const Reader = memo(function Reader({ id, auto = false }) {
     leaveReport();
   }, []);
   // `read` is undefined until the first read lands, and null once it found no report.
-  if (read) return <Report read={read} tasks={tasks} />;
+  if (read) return <Report read={read} tasks={tasks} ask={ask} />;
   if (read === null) return <Panel label="Report"><p className="empty">No report has this address. <a href="/reports">See every report</a>.</p></Panel>;
   return <Panel label="Report"><PageState what="the report" error={error} /></Panel>;
 });
@@ -494,9 +514,22 @@ function besideShown(rows, later) {
   return later ? rows.find((row) => rank(row) > from) ?? rows.at(-1) : rows.findLast((row) => rank(row) < from) ?? rows[0];
 }
 
-/** J and K open the shelf's next and previous report, and [ and ] show its earlier and later week. */
+/**
+ * J and K open the shelf's next and previous report, and [ and ] show its earlier and later week.
+ * A asks the report's abbot: its talk, or the message box when the talk sits beside the report.
+ */
 export function reportsKey(event) {
   if (commentKey(event)) return true;
+  if (event.key === "a" || event.key === "A") {
+    const ask = document.querySelector("[data-action='ask-abbot']");
+    const box = document.querySelector(".v-report.talking #abbot-say");
+    if (ask) ask.click();
+    else if (box) {
+      event.preventDefault();
+      box.focus();
+    }
+    return Boolean(ask || box);
+  }
   if (where(location.pathname).here !== "reports") return false;
   if (event.key === "[" || event.key === "]") {
     const link = document.querySelector(`.wstrip [data-step="${event.key === "[" ? "earlier" : "later"}"]`);

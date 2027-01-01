@@ -39,6 +39,18 @@ const watchNarrow = (changed) => {
 /** Whether the places sit in the bottom bar. */
 export const useBottomBar = () => useSyncExternalStore(watchNarrow, narrow, () => true);
 
+// From 1121 px an abbot's page has a column beside the view (app.css, the abbot's `.abody`).
+const BESIDE = "(min-width: 1121px)";
+const beside = () => matchMedia(BESIDE).matches;
+const watchBeside = (changed) => {
+  const query = matchMedia(BESIDE);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
+
+/** Whether an abbot's page shows the column beside its view, so the talk can sit beside a report. */
+export const useBeside = () => useSyncExternalStore(watchBeside, beside, () => false);
+
 const minute = () => Math.floor(Date.now() / 60000);
 // One clock for every component that shows an age, stopped while the tab is hidden.
 const clocks = new Set();

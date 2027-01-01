@@ -454,6 +454,8 @@ UPDATE tasks SET labels = '{"abbot":"lookout","project":"reports"}' WHERE id = 1
 -- Lookout's reports, written before Priory kept a report's writer: its Reports view finds them by
 -- their series, of the trigger daily-report it owns, and so the laptop's older one too
 UPDATE report_heads SET series = 'trigger/daily-report' WHERE task IN (20, 21);
+-- Today's report is a wake of Lookout's, so its Talk draws the report as a card under that wake
+UPDATE tasks SET labels = '{"abbot":"lookout"}', trigger = 'daily-report' WHERE id = 21;
 INSERT INTO remote_reports (runner,task,key,revision,written,put,report) VALUES
 ('laptop',40,'schedule:daily-report@'||date('now','-2 days')||'T07:00:00Z',1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),
  json_object('date',date('now','-2 days'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),'greeting','Good morning','headline','A quiet weekend for the checkout',

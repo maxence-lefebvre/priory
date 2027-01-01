@@ -118,7 +118,7 @@ export const ReportsViewOnAPhone = {
 /** Beside Talk at 1280 px: its three newest, then a link to all four. */
 export const ReportsBesideTalk = { args: { href: "/abbots/bonjour#talk" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes() } };
 
-/** A report open at 1280 px: the reader in the main column, the directory and the side column kept. */
+/** A report open at 1280 px: the reader in the main column and its abbot's talk beside it. */
 export const ReportOpen = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes() } };
 
 /** A report open on the abbot's page takes comments the same way: its Comment button turns the mode on. */
@@ -137,25 +137,24 @@ export const ReportInCommentMode = {
 /** A report open on a phone: it takes the screen, under a back link named after the abbot. */
 export const ReportOpenOnAPhone = { args: { href: "/abbots/bonjour?report=laptop%3A7#reports" }, globals: { viewport: { value: "phone" } }, parameters: { server: routes() } };
 
-/** From beside Talk: a report opens, is marked there, and "All 4 of its reports" opens the Reports view. */
+/** From beside Talk: "All 4 of its reports" opens the Reports view, and a report opened there has its talk beside it. */
 export const ReportsBesideTalkOpenOne = {
   args: { href: "/abbots/bonjour#talk" },
   globals: { viewport: { value: "wide" } },
   parameters: { server: routes() },
   play: async ({ canvasElement, step }) => {
-    // Opening a report draws the page again, so each step finds the column anew.
     const aside = async () => within(await within(canvasElement).findByRole("complementary", { name: "More about Chief" }));
     await step("the newest three, then all of them", async () => {
       await waitFor(() => expect(canvasElement.querySelectorAll(".alatestreports li")).toHaveLength(3));
       await expect((await aside()).getByRole("link", { name: "All 4 of its reports" })).toBeVisible();
     });
-    await step("a report opened from there is marked there", async () => {
+    await step("a report opened from there has the talk beside it", async () => {
       await tap((await aside()).getByRole("link", { name: NEWEST }));
       await waitFor(() => expect(canvasElement.querySelector(".report .rdate")).not.toBeNull());
-      await waitFor(() => expect(canvasElement.querySelector('.alatestreports a[aria-current="page"]')?.textContent).toMatch(NEWEST));
+      await within(canvasElement).findByRole("complementary", { name: "Talk with Chief" });
     });
-    await step("all of them opens the Reports view", async () => {
-      await tap((await aside()).getByRole("link", { name: "All 4 of its reports" }));
+    await step("its back link opens the Reports view", async () => {
+      await tap(within(canvasElement).getByRole("link", { name: "Chief" }));
       await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#reports"));
       await waitFor(() => expect(canvasElement.querySelectorAll(".areport")).toHaveLength(4));
     });

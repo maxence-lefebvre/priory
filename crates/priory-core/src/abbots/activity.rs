@@ -1,5 +1,6 @@
 //! An abbot's workers and wakes, as its panel lists them (DESIGN.md#abbot-panel): each
-//! with what the spend book says it cost, and each wake with the verdict its triage left.
+//! with what the spend book says it cost, and each wake with the verdict its triage left and
+//! the report it wrote.
 
 use crate::spend::Book;
 use jiff::{SignedDuration, Timestamp};
@@ -36,6 +37,7 @@ struct Row {
     changed: String,
     title: Option<String>,
     started: Option<String>,
+    report: bool,
 }
 
 /// The abbot `abbot`'s workers, running first then those ended in the last 24 hours, and its
@@ -89,6 +91,7 @@ pub(crate) fn read(
                     "source": source,
                     "what": row.title,
                     "verdict": verdicts.get(&row.id),
+                    "report": row.report.then_some(row.id),
                     "cost": cost(row.id),
                 })
             })
@@ -114,6 +117,7 @@ fn rows(
             changed: row.get(5)?,
             title: row.get(6)?,
             started: row.get(7)?,
+            report: row.get(9)?,
         })
     })?;
     rows.collect()
@@ -136,7 +140,8 @@ fn select(filter: &str) -> String {
     format!(
         "SELECT id, key, workflow, state, trigger, coalesce(changed, entered), {},
            (SELECT min(started) FROM runs WHERE runs.task = tasks.id) AS started,
-           (SELECT max(ended) FROM runs WHERE runs.task = tasks.id)
+           (SELECT max(ended) FROM runs WHERE runs.task = tasks.id),
+           EXISTS (SELECT 1 FROM reports WHERE reports.task = tasks.id)
          FROM tasks WHERE {OF_ABBOT} AND {filter} LIMIT {SHOWN}",
         crate::listing::TITLE
     )
@@ -285,5 +290,46 @@ mod tests {
         db.execute("UPDATE tasks SET state = 'done' WHERE id = 2", [])
             .unwrap();
         assert_eq!(read().last_woke.as_deref(), Some("2026-12-19T10:02:00Z"));
+    }
+
+    #[test]
+    fn a_wake_names_the_report_of_its_own_task_and_a_wake_that_wrote_none_names_null() {
+        let db = crate::state::memory();
+        wake(
+            &db,
+            1,
+            "done",
+            "2026-12-19T07:00:00Z",
+            Some("2026-12-19T07:02:00Z"),
+        );
+        wake(
+            &db,
+            2,
+            "done",
+            "2026-12-19T08:00:00Z",
+            Some("2026-12-19T08:01:00Z"),
+        );
+        // Written at 08:00, during wake 2, but by wake 1's task: a report belongs to its task.
+        db.execute(
+            "INSERT INTO reports (task, revision, report, put) VALUES (1, 1, '{}', '2026-12-19T08:00:30Z')",
+            [],
+        )
+        .unwrap();
+
+        let activity = read(
+            &db,
+            &book(),
+            "lookout",
+            &BTreeMap::new(),
+            NOW.parse().unwrap(),
+        )
+        .unwrap();
+
+        let reports: Vec<(Value, Value)> = activity
+            .wakes
+            .iter()
+            .map(|wake| (wake["id"].clone(), wake["report"].clone()))
+            .collect();
+        assert_eq!(reports, [(json!(2), Value::Null), (json!(1), json!(1))]);
     }
 }

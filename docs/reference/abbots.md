@@ -141,6 +141,9 @@ and does not end with `-compact`.
   entry, so every later repeat finds the same one. Then the wake ends `done` with no run,
   and that entry's `count` goes up by one. Any other repeat runs its triage, which reads the
   closed alert in the journal.
+- **Its report.** A wake that writes a report with the `report` tool names it in the abbot's
+  panel by the wake's own task, and its Talk shows it as a card under that wake
+  ([reports.md](../daemon/reports.md#an-abbots-reports)).
 - **Daily compaction.** Priory adds a schedule trigger `abbot-<id>-compact` at `compact_at`, every
   day, and its workflow of the same name. Its one step has the abbot's agent write a new `digest`
   with `journal_put`: the open items, the decisions taken, what it has seen and the person's
