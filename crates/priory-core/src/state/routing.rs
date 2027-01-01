@@ -603,8 +603,8 @@ pub(crate) fn route_in(
         Some(id) if checks(&message.kind) => !chose(tx, id, &resources)?,
         _ => false,
     };
-    // Merge state reaches the worker only through its checks gate's wake line.
-    let typed = !crate::tools::MERGE_STATE.contains(&message.kind.as_str());
+    // Merge state reaches the worker only through a checks gate's wake line; draft state never.
+    let typed = !crate::tools::UNSPOKEN.contains(&message.kind.as_str());
     let outbox = if let Some(task) =
         task.filter(|_| running && !debating && !quiet && typed && outcome == "kept")
     {
@@ -983,11 +983,12 @@ fn delivered(
     factory: &Factory,
 ) -> rusqlite::Result<Option<(&'static str, Option<i64>)>> {
     // Only a checks gate acts on merge state: it wakes once per head, a subscriber at each base tip.
+    // Only a runbook reads draft state.
     // A person's review that Priory copied to GitHub reached the task when it was sent: only
     // GitHub feedback can be such a copy.
     let copy = priory_intake::intake::FEEDBACK.contains(&message.kind.as_str())
         && message.data["copy"] == true;
-    if crate::tools::MERGE_STATE.contains(&message.kind.as_str()) || copy {
+    if crate::tools::UNSPOKEN.contains(&message.kind.as_str()) || copy {
         return Ok(None);
     }
     let closed = crate::tools::closed_pull(&message.kind, &message.data).is_some();

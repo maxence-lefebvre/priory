@@ -34,9 +34,12 @@ pub(super) struct Pull {
     #[serde(default)]
     pub(super) body: String,
     state: String,
+    /// Whether GitHub marks it a draft; false from an answer that leaves it out.
+    #[serde(default)]
+    pub(super) is_draft: bool,
     #[serde(default)]
     author: Option<Login>,
-    updated_at: String,
+    pub(super) updated_at: String,
     reviews: Nodes<Review>,
     #[serde(default)]
     comments: Nodes<Comment>,
@@ -972,7 +975,7 @@ pub(super) fn encoded(text: &str) -> String {
         .collect()
 }
 
-const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName baseRef { target { oid } } mergeable headRepository { nameWithOwner } merged mergeCommit { oid } body state author { login } \
+const PULL_FIELDS: &str = "fragment pull on PullRequest { number headRefName headRefOid baseRefName baseRef { target { oid } } mergeable headRepository { nameWithOwner } merged mergeCommit { oid } body state isDraft author { login } \
     reviews(last: 50) { nodes { databaseId state body submittedAt url commit { oid } author { login __typename } authorAssociation } } \
     comments(last: 50) { nodes { databaseId body url createdAt author { login __typename } authorAssociation } } \
     updatedAt commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { totalCount nodes { \

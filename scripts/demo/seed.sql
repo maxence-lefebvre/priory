@@ -442,10 +442,16 @@ INSERT INTO runbook_steps (batch,id,kind,title,environment,command,by,written,do
 ('runbook:review-the-order-history','s5e0a1c-1','pull_request','Page the order history',NULL,NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
 ('runbook:review-the-order-history','s5e0a1c-2','command','Backfill the order totals','prod','bin/rails orders:backfill_totals','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
 ('runbook:review-the-order-history','s5e0a1c-3','pull_request','Show totals on the history page',NULL,NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-50 minutes'),NULL,NULL),
-('runbook:review-the-order-history','s5e0a1c-4','deploy','Deploy the history pages','prod',NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-10 minutes'));
+('runbook:review-the-order-history','s5e0a1c-4','deploy','Deploy the history pages','prod',NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-10 minutes')),
+('runbook:review-the-order-history','s5e0a1c-5','pull_request','Export the order history',NULL,NULL,'ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),NULL,NULL);
 INSERT INTO runbook_pull_requests (batch,id,pull_request) VALUES
-('runbook:review-the-order-history','s5e0a1c-1','github:example/shop#251'),('runbook:review-the-order-history','s5e0a1c-3','github:example/shop#252');
-INSERT INTO runbook_orders (batch,steps) VALUES ('runbook:review-the-order-history','["s5e0a1c-1","s5e0a1c-2","s5e0a1c-3","s5e0a1c-4"]');
+('runbook:review-the-order-history','s5e0a1c-1','github:example/shop#251'),('runbook:review-the-order-history','s5e0a1c-3','github:example/shop#252'),('runbook:review-the-order-history','s5e0a1c-5','github:example/shop#253');
+-- #253 is a draft with green checks, so its step reads Draft and is not ready
+INSERT INTO inbox (id,type,subject,time,data,links,outcome) VALUES
+('rd1','github.pull_request.opened','example/shop#253',strftime('%Y-%m-%dT%H:%M:%SZ','now','-45 minutes'),'{"repo":"example/shop","pull_request":253,"head_sha":"d53e11","head_branch":"eng-231-export","base_branch":"main","title":"Export the order history as CSV"}','[]','ignored'),
+('rd2','github.pull_request.draft_state','example/shop#253',strftime('%Y-%m-%dT%H:%M:%SZ','now','-44 minutes'),'{"repo":"example/shop","pull_request":253,"head_sha":"d53e11","head_branch":"eng-231-export","base_branch":"main","draft":true,"url":"https://github.com/example/shop/pull/253"}','[]','ignored'),
+('rd3','github.check_run.completed','example/shop#253',strftime('%Y-%m-%dT%H:%M:%SZ','now','-30 minutes'),'{"repo":"example/shop","pull_request":253,"head_sha":"d53e11","name":"test","conclusion":"success"}','[]','ignored');
+INSERT INTO runbook_orders (batch,steps) VALUES ('runbook:review-the-order-history','["s5e0a1c-1","s5e0a1c-2","s5e0a1c-3","s5e0a1c-4","s5e0a1c-5"]');
 INSERT INTO runbook_gates (batch,step,after,moment,by) VALUES ('runbook:review-the-order-history','s5e0a1c-3','s5e0a1c-2','start','ana');
 INSERT INTO runbook_notes (batch,id,text,by,written) VALUES ('runbook:review-the-order-history','n5e0a1c','Run the backfill outside the 09:00 to 11:00 order run.','ana',strftime('%Y-%m-%dT%H:%M:%SZ','now','-40 minutes'));
 -- two scheduled tasks whose long keys must wrap by whole parts and whose schedule titles them, and a request that opens with a Markdown heading

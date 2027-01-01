@@ -11,8 +11,9 @@ use std::io::{IsTerminal, Read};
 use std::process::ExitCode;
 
 /// The flags each verb takes a value after.
-const VALUED: [&str; 12] = [
+const VALUED: [&str; 13] = [
     "--title",
+    "--pull-request",
     "--repo",
     "--key",
     "--issue",
@@ -55,6 +56,7 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
         "show" => &["--json"],
         "add" => &[
             "--title",
+            "--pull-request",
             "--kind",
             "--env",
             "--command",
@@ -143,12 +145,20 @@ pub(crate) fn run(args: Vec<String>) -> ExitCode {
             return Ok(key);
         }
         let runbook = Runbook::of(factory.log(), &runners, &db, batch, &by)?;
+        let pull_request = match flags.get("--pull-request") {
+            Some(text) => Some(
+                priory_core::runbook::lines::reference(text)
+                    .map_err(|why| format!("--pull-request {why}"))?,
+            ),
+            None => None,
+        };
+        let kind = flags.get("--kind").cloned();
         let fields = Fields {
-            kind: flags.get("--kind").cloned(),
+            kind: kind.or_else(|| pull_request.as_ref().map(|_| "pull_request".to_owned())),
             title: flags.get("--title").cloned(),
             environment: flags.get("--env").cloned(),
             command: flags.get("--command").cloned(),
-            pull_request: None,
+            pull_request,
         };
         let written = match verb.as_str() {
             "add" => {

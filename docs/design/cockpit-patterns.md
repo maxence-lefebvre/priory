@@ -119,7 +119,7 @@ since it is the batch's own work. Each step keeps who wrote it: the planning age
 A step is **ready** when every gate before it is met and:
 
 - a stack step's pull requests are green and wait on review ("ready to review"), or approved and
-  green ("ready to merge");
+  green ("ready to merge"), and none is a draft, which reads "draft" and is never ready;
 - an operational step is not done.
 
 When a step becomes ready, the runbook says so where an ask would: a **ready step** item in the
@@ -349,6 +349,8 @@ reviews the boards. Smallest first within each change; change 1 first.
    [DESIGN.md](../../DESIGN.md#runbooks-page)). A stack step has no Edit or Remove, and its pull
    requests mark it done.
 4. Not built. Runbooks, change 1: ready steps: the desk item, its count in the line, the push, and snooze.
+   A draft pull request's step already reads `draft`, so it never becomes one
+   ([runbooks.md](../daemon/runbooks.md#pull-request-steps)).
 5. Not built. Runbooks, change 1: the planning agent's `runbook` field in `result(batch)`, its checks, and its
    proposal published as messages.
 6. Not built. Runbooks, change 1: Run…, which requests a task for the step and marks it done with that task.
