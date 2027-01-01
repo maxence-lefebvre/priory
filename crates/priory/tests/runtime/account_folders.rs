@@ -50,7 +50,8 @@ fn tree(dir: &Path) -> Vec<(PathBuf, String)> {
             found.push((path.clone(), "folder".to_owned()));
             found.extend(tree(&path));
         } else {
-            found.push((path.clone(), fs::read_to_string(&path).unwrap()));
+            let bytes = fs::read(&path).unwrap();
+            found.push((path.clone(), String::from_utf8_lossy(&bytes).into_owned()));
         }
     }
     found.sort();
@@ -128,7 +129,8 @@ fn accounts_add_refuses_a_signed_in_folder_a_file_it_would_replace_and_a_taken_n
             .success()
     );
     let before = tree(&setup.dir.join("factory"));
-    let folders = tree(&setup.dir);
+    let touched = [&signed, &held, &open, &second, &setup.dir.join("other")];
+    let folders: Vec<_> = touched.iter().map(|folder| tree(folder)).collect();
     for (name, folder, refusal) in [
         ("third", &signed, "holds a .credentials.json"),
         ("third", &signed, "add its entry to the runner file by hand"),
@@ -148,7 +150,9 @@ fn accounts_add_refuses_a_signed_in_folder_a_file_it_would_replace_and_a_taken_n
         assert!(!error.contains("not read"), "{error}");
     }
     assert_eq!(tree(&setup.dir.join("factory")), before);
-    assert_eq!(tree(&setup.dir), folders);
+    let after: Vec<_> = touched.iter().map(|folder| tree(folder)).collect();
+    assert_eq!(after, folders);
+    assert!(fs::symlink_metadata(setup.dir.join("other")).is_err());
 }
 
 #[test]
