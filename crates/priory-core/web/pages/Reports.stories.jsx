@@ -20,18 +20,34 @@ const put = (ago, hour) => {
   return at.toISOString();
 };
 const entry = (task, ago, hour, rest = {}) => ({ task, date: local(ago), put: put(ago, hour), greeting: "Good morning", runner: null, key: null, ...rest });
+const LOOKOUT = { abbot: { id: "lookout", name: "Lookout" }, trigger: "daily-report", source: "schedule", workflow: "report" };
+const BACKUP = { abbot: null, trigger: "nightly-backup-of-the-photo-archive-and-the-customer-database", source: "schedule", workflow: "backup-check" };
 const SHELF = [
-  entry(21, 0, 5, { headline: "Search caching waits on your pick", line: "CI got faster this week, and two of three picks are made." }),
-  entry(20, 1, 5),
-  entry(17, 9, 6, { greeting: "Last week's numbers" }),
+  entry(21, 0, 5, { headline: "Search caching waits on your pick", line: "CI got faster this week, and two of three picks are made.", series: "trigger/daily-report", writer: LOOKOUT, picks: { open: 2, total: 3 } }),
+  entry(20, 1, 5, { headline: "Good morning", series: "trigger/daily-report", writer: LOOKOUT, picks: { open: 0, total: 1 } }),
+  entry(17, 9, 6, { greeting: "Last week's numbers", headline: "Last week's numbers" }),
 ];
+// The shelf's other shapes: a schedule's report with no abbot and a long trigger name, a series of
+// one report, another runner's abbot, a report by hand, and one whose writer is unknown.
+const MIXED = [
+  ...SHELF,
+  entry(22, 0, 4, { headline: "All three backups ran. The photo archive took twice its usual time.", series: `trigger/${BACKUP.trigger}`, writer: BACKUP, picks: { open: 0, total: 0 } }),
+  entry("laptop:4", 2, 8, { headline: "Week 52: the best week since the autumn sale", runner: "laptop", key: "schedule:weekly@x", series: "trigger/weekly", writer: { abbot: { id: "wren", name: "Wren" }, trigger: "weekly", source: "schedule", workflow: "review" }, picks: { open: 3, total: 3 } }),
+  entry(23, 1, 9, { headline: "A digest by hand", line: "Asked for once.", writer: { abbot: null, trigger: "cli", source: "cli", workflow: "digest" } }),
+];
+const MANY = Array.from({ length: 300 }, (_, at) => {
+  const shape = MIXED[at % MIXED.length];
+  return entry(1000 + at, Math.floor(at / 10), 4 + (at % 10), { ...shape, task: 1000 + at, date: local(Math.floor(at / 10)), put: put(Math.floor(at / 10), 4 + (at % 10)), runner: null });
+});
 const read = (date) => ({ ...structuredClone(fixture), report: { ...structuredClone(fixture.report), date } });
 const routes = (extra = {}) => ({
   "GET /api/reports": { reports: SHELF },
   "GET /api/reports/21": read(local(0)),
   "GET /api/reports/20": read(local(1)),
   "GET /api/reports/17": read(local(9)),
+  "GET /api/reports/22": { ...read(local(0)), report: { ...read(local(0)).report, task: 22, headline: MIXED[3].headline, writer: BACKUP, series: MIXED[3].series } },
   "GET /api/tasks": { tasks: [], older: 0 },
+  "GET /api/abbots": { abbots: [{ id: "lookout", name: "Lookout", avatar: null }] },
   ...extra,
 });
 
@@ -143,3 +159,173 @@ export const Failed = {
 
 /** No report yet: the shelf says how a workflow writes one. */
 export const Empty = { globals: { viewport: { value: "wide" } }, parameters: { server: { ...routes(), "GET /api/reports": { reports: [] } } } };
+
+const rows = (canvasElement) => [...canvasElement.querySelectorAll(".shelf .srow")];
+const sideways = () => document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth;
+
+/** By series at 1280 px: each series once with its writer and days, a day that opens its report, and To pick, which keeps the report open. */
+export const BySeries = {
+  args: { href: "/reports/21" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(current(canvasElement)).toBe("/reports/21"));
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/22"] .sl3').textContent).toBe(`${BACKUP.trigger}, with backup-check`);
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/21"] .spicks').textContent).toBe("2 picks open");
+    await expect(canvasElement.querySelector('.shelf .srow[href="/reports/17"] .sl3')).toBeNull();
+    await tap([...canvasElement.querySelectorAll(".sorder [role=radio]")].find((each) => each.textContent === "By series"));
+    await waitFor(() => expect(location.search).toBe("?by=series"));
+    await expect(location.pathname).toBe("/reports/21");
+    await waitFor(() => expect(canvasElement.querySelectorAll(".sseries")).toHaveLength(3));
+    const daily = canvasElement.querySelector(".sseries");
+    await expect(daily.querySelector(".skept").textContent).toBe("2 kept");
+    await expect(daily.querySelectorAll(".sdays a")).toHaveLength(2);
+    await tap(daily.querySelector(".sdays li:first-child a"));
+    await waitFor(() => expect(location.pathname).toBe("/reports/20"));
+    await expect(location.search).toBe("?by=series");
+    await waitFor(() => expect(canvasElement.querySelector(".sdays a[aria-current=true]")?.getAttribute("href")).toBe("/reports/20?by=series"));
+    await tap(canvasElement.querySelector('.views a[href*="show=pick"]'));
+    await waitFor(() => expect(canvasElement.querySelectorAll(".sseries")).toHaveLength(2));
+    await expect(location.pathname).toBe("/reports/20");
+    await expect(canvasElement.querySelector('.views a[aria-current="true"]').textContent).toBe("To pick2");
+    await pressKey("j");
+    await waitFor(() => expect(location.pathname).toBe("/reports/laptop%3A4"));
+    await tap([...canvasElement.querySelectorAll(".sorder [role=radio]")].find((each) => each.textContent === "By day"));
+    await waitFor(() => expect(location.search).toBe("?show=pick"));
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
+  },
+};
+
+/** A report no abbot wrote: the reader names its schedule and workflow, links its task, and offers no talk. */
+export const ScheduleReport = {
+  args: { href: "/reports/22" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rwriter")).not.toBeNull());
+    const line = canvasElement.querySelector(".rread .rwriter");
+    await expect(line.textContent).toBe(`A schedule wrote this: ${BACKUP.trigger}, with the workflow backup-check. No abbot, so no talk about it. Open its task`);
+    await expect(line.querySelector("a").getAttribute("href")).toBe("/tasks/22");
+    await expect([...canvasElement.querySelectorAll(".rread a, .rread button")].some((each) => /^Ask\b|Talk/.test(each.textContent))).toBe(false);
+  },
+};
+
+/** To pick on a phone: the filter keeps the rows with open picks, and a report's back link returns to it. */
+export const PhoneToPick = {
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length));
+    await tap(canvasElement.querySelector('.views a[href="/reports?show=pick"]'));
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
+    await expect(sideways()).toBe(false);
+    await tap(canvasElement.querySelector('.shelf .srow[href="/reports/21?show=pick"]'));
+    await waitFor(() => expect(canvasElement.querySelector(".report .rdate")).not.toBeNull());
+    await tap(canvasElement.querySelector('a[href="/reports?show=pick"]'));
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
+  },
+};
+
+/** The shelf read late: no filter or order before it lands, then the filter and the order work on what lands. */
+export const LateShelf = {
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": late({ reports: MIXED }) }) },
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".list")).not.toBeNull());
+    await expect(canvasElement.querySelector(".views, .sorder")).toBeNull();
+    server.release();
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(MIXED.length));
+    await tap(canvasElement.querySelector('.views a[href*="show=pick"]'));
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(2));
+  },
+};
+
+/** 300 reports by series on a phone: every series once, and nothing scrolls sideways. */
+export const ManyBySeries = {
+  args: { href: "/reports?by=series" },
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MANY } }) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll(".sseries")).toHaveLength(3));
+    await expect(canvasElement.querySelector(".sseries .sdays").children).toHaveLength(7);
+    await expect(sideways()).toBe(false);
+  },
+};
+
+/** 300 reports by day at 1280 px. */
+export const Many = { globals: { viewport: { value: "wide" } }, parameters: { server: routes({ "GET /api/reports": { reports: MANY } }) } };
+
+/** Every shape of row by day: faces, a schedule's clock, a long trigger, another runner, open picks. */
+export const Writers = { args: { href: "/reports" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) } };
+
+/** The same reports by series. */
+export const Series = { args: { href: "/reports?by=series" }, globals: { viewport: { value: "wide" } }, parameters: { server: routes({ "GET /api/reports": { reports: MIXED } }) } };
+
+const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+// A phone that opens a row deep in a long shelf, then Back, finds that row where it left it.
+const keepsPlace = (href) => ({
+  args: { href },
+  globals: { viewport: { value: "phone" } },
+  parameters: { server: routes({ "GET /api/reports": { reports: MANY } }) },
+  play: async ({ canvasElement }) => {
+    const scroller = () => canvasElement.querySelector(".shelf")?.closest(".scroll");
+    await waitFor(() => expect(rows(canvasElement).length).toBeGreaterThan(100));
+    scroller().scrollTop = 7200;
+    await frames();
+    await frames();
+    const top = scroller().getBoundingClientRect().top;
+    const row = rows(canvasElement).find((each) => each.getBoundingClientRect().top > top + 150);
+    const link = row.getAttribute("href");
+    const was = row.getBoundingClientRect().top;
+    await tap(row);
+    await waitFor(() => expect(canvasElement.querySelector(".shelf")).toBeNull());
+    await tap(canvasElement.querySelector(`a[href="${href}"]`));
+    await waitFor(() => expect(canvasElement.querySelector(`.shelf .srow[href="${link}"]`)).not.toBeNull());
+    await frames();
+    await frames();
+    const back = canvasElement.querySelector(`.shelf .srow[href="${link}"]`).getBoundingClientRect().top;
+    await expect(Math.abs(back - was)).toBeLessThan(2);
+  },
+});
+
+/** 300 reports by day on a phone: a row opened deep in the shelf is where it was after Back. */
+export const PhoneKeepsPlace = keepsPlace("/reports");
+
+/** The same by series, among the one-off reports under the series. */
+export const PhoneKeepsPlaceBySeries = keepsPlace("/reports?by=series");
+
+const TO_PICK = MIXED.filter((report) => report.picks?.open);
+const agreed = (task) => MIXED.map((report) => (report.task === task ? { ...report, picks: { open: 0, total: report.picks.total } } : report));
+
+/** At To pick with no report named, agreeing the open report's last pick keeps it in the reader, and j and k start from it. */
+export const PickKeepsReader = {
+  args: { href: "/reports?show=pick" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": [{ reports: MIXED }, { reports: agreed(21) }] }) },
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(TO_PICK.length));
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    server.refresh();
+    await waitFor(() => expect(rows(canvasElement)).toHaveLength(TO_PICK.length - 1));
+    await frames();
+    await expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull();
+    await expect(server.sent.some((request) => request.path.startsWith("/api/reports/laptop"))).toBe(false);
+    await pressKey("j");
+    await waitFor(() => expect(location.pathname).toBe("/reports/laptop%3A4"));
+  },
+};
+
+/** At plain /reports a newer report lands during the read: its row shows, and the reader stays. */
+export const NewerKeepsReader = {
+  args: { href: "/reports" },
+  globals: { viewport: { value: "wide" } },
+  parameters: { server: routes({ "GET /api/reports": [{ reports: MIXED }, { reports: [entry(24, 0, 23, { headline: "A newer report" }), ...MIXED] }] }) },
+  play: async ({ canvasElement, server }) => {
+    await waitFor(() => expect(canvasElement.querySelector(".rread .rdate")).not.toBeNull());
+    server.refresh();
+    await waitFor(() => expect(canvasElement.querySelector('.shelf .srow[href="/reports/24"]')).not.toBeNull());
+    await frames();
+    await expect(server.sent.some((request) => request.path === "/api/reports/24")).toBe(false);
+    await expect(canvasElement.querySelector(".shelf .srow[aria-current=page]").getAttribute("href")).toBe("/reports/21");
+  },
+};
