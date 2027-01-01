@@ -35,6 +35,23 @@ fn until_kept(laptop: &Setup, count: i64) {
     }
 }
 
+/// Waits until `a`'s log holds a post of `ask` that is no longer open.
+fn until_closed(a: &Setup, ask: i64) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let closed = || {
+        on_log(a, "priory.ask.posted")
+            .iter()
+            .any(|message| message.data["ask"] == ask && message.data["listed"]["state"] != "open")
+    };
+    while !closed() {
+        assert!(
+            Instant::now() < deadline,
+            "ask {ask} was never posted closed"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The number of `a`'s outside ask `name`, which its pictures' addresses carry.
 fn ask_id(a: &Setup, name: &str) -> i64 {
     let output = a.priory(&["asks", "--json"]);
@@ -103,9 +120,11 @@ fn a_view_back_wants_only_open_asks_and_not_a_refused_picture_inside_10_minutes(
     laptop.crash();
 
     let two = ask("two");
-    ask("three");
+    let three = ask("three");
     let answered = a.priory(&["answer", "--revision", "1", "page.three", "ship"]);
     assert!(answered.status.success(), "{answered:?}");
+    // The answer reaches the log in a later post, and a view that reads three open wants it.
+    until_closed(&a, three);
     // Runner `a` no longer keeps two's bytes, so it refuses to send them.
     let gone =
         "DELETE FROM picture_bytes WHERE sha256 = (SELECT sha256 FROM ask_pictures WHERE ask = ?1)";
