@@ -479,15 +479,25 @@ test("an abbot that wrote no report says so in one line, with no due time the se
   assert.doesNotMatch(html, /due|Next report/);
 });
 
-test("a report opens in the reader on the abbot's page, its back link to its Reports view, the newest beside it marked", (t) => {
+test("a report opens in the reader on the abbot's page, its back link to its Reports view, and Ask its talk where no talk sits beside it", (t) => {
   cache.setQueryData(keyOf("report", { all: {}, reportShown: "a:7" }), fixture);
   const wide = draw(t, CHIEF, [], { href: "/abbots/bonjour?report=a%3A7#reports", reports: OWN });
   assert.match(wide, /<a class="back" href="\/abbots\/bonjour#reports"><svg[^>]*>.*?<\/svg>Chief<\/a>/);
   assert.match(wide, /class="panel report"/, "the reader Reports uses");
-  assert.match(wide, /<a href="\/abbots\/bonjour\?report=a%3A7#reports" aria-current="page">A calm night for orders<\/a>/);
-  assert.doesNotMatch(wide, /class="seg aviews"|Ask Chief/, "the report takes the place of the head and views, with no Ask before the talk beside it");
+  assert.match(wide, /<a class="btn secondary rask" data-action="ask-abbot" aria-keyshortcuts="A" href="\/abbots\/bonjour\?reading=a%3A7#talk">.*?Ask Chief<\/span><\/a>/, "under 1121 px the talk has no room beside it");
+  assert.doesNotMatch(wide, /class="seg aviews"|<aside/, "the report takes the place of the head and views");
   cache.setQueryData(keyOf("report", { all: {}, reportShown: "a:7" }), fixture);
   const phone = draw(t, CHIEF, [], { href: "/abbots/bonjour?report=a%3A7#reports", reports: OWN, size: "compact" });
   assert.match(phone, /<a class="back" href="\/abbots\/bonjour#reports">/);
   assert.doesNotMatch(phone, /<aside/);
+});
+
+test("a phone's talk, reached from a report, names it in a strip that leads back, and draws its card under the wake that wrote it", (t) => {
+  const wakes = [{ id: 3, key: "schedule:standup", at: "2026-12-17T06:00:00Z", state: "done", trigger: "standup", source: "schedule", what: null, verdict: "act", report: 3, cost: 0.1 }];
+  const reports = [{ task: 3, date: "2026-12-17", put: "2026-12-17T06:10:00Z", headline: "Standup sent", line: "Three lines, as asked.", picks: { open: 1, total: 2 }, runner: null }];
+  const html = draw(t, { ...FULL, wakes }, SAID, { size: "compact", href: "/abbots/bonjour?reading=3#talk", reports });
+  assert.match(html, /<div class="areading" role="note">.*You are reading <b>Standup sent<\/b>.*<a class="btn secondary" href="\/abbots\/bonjour\?report=3">Back to the report<\/a><\/div>/);
+  assert.match(html, /id="m-j8".*<li class="acard" id="m-report-3"><article aria-labelledby="report-3-title">.*<span class="mono">standup<\/span>.*<h2 id="report-3-title">Standup sent<\/h2><p class="acard-line">Three lines, as asked\.<\/p>.*1 pick open.*<a href="\/abbots\/bonjour\?report=3" aria-describedby="report-3-title">Open report<\/a>.*id="m-j9"/);
+  const plain = draw(t, FULL, SAID, { size: "compact", href: "/abbots/bonjour#talk", reports });
+  assert.doesNotMatch(plain, /areading|acard/, "a wake that names no report draws as before, with no strip");
 });

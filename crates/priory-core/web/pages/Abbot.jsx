@@ -15,7 +15,7 @@ import { OrderList, SortedAbbots, useTurns } from "../components/AbbotOrder.jsx"
 import { Segmented } from "../components/Segmented.jsx";
 import { useAsks, usePageReads } from "../hooks/useData.js";
 import { useAbbotList, useJournalEntries } from "../hooks/useJournals.js";
-import { useMinute, useShort } from "../hooks/useScreen.js";
+import { useBeside, useMinute, useShort } from "../hooks/useScreen.js";
 import { age, ago } from "../times.js";
 import { VIEWS, dayMeter, directoryLine, forYou, fromLine, nextLabel, nextWake, planRungs, stateLine, untilWords, viewOf } from "../abbots.js";
 import { pathOf, searchOf } from "../frame.js";
@@ -24,11 +24,11 @@ import { ladderWords } from "../ladder.js";
 import { abbot as abbotRead } from "../reads/abbots.js";
 import { decoded } from "../pages.js";
 import { replace } from "../router.js";
-import { Conversation, useNotSent, useThread } from "./AbbotTalk.jsx";
+import { Conversation, TalkDock, useNotSent, useThread } from "./AbbotTalk.jsx";
 import { Plan } from "./AbbotPlan.jsx";
 import { useDocked } from "./TaskPage.jsx";
 import { WakeBars, Watching } from "./AbbotWatching.jsx";
-import { LatestReports, OpenReport, OwnReports } from "./AbbotReports.jsx";
+import { LatestReports, OpenReport, OwnReports, ReadingStrip } from "./AbbotReports.jsx";
 import { usePlace } from "./place.js";
 
 export { AbbotDock } from "./AbbotTalk.jsx";
@@ -116,6 +116,8 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   // The ask the dock answers sits in the query and the view in the hash, so neither moves the other.
   const asked = query.get("ask");
   const opened = query.get("report");
+  // The report a phone left for the talk, which a strip above the talk leads back to.
+  const reading = query.get("reading");
   const target = asked ? `ask-${asked}` : hash.slice(1);
   const dockTo = (next) => {
     const to = new URLSearchParams(searchOf(href));
@@ -125,8 +127,11 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   // A view the person picks replaces the address, so a reload and a second tab open it too.
   const pick = (next) => replace(`${pathOf(href)}${searchOf(href)}#${next}`);
   const panel = read.data;
+  // A wide screen keeps the talk beside an open report; a narrower one reaches it with Ask.
+  const beside = useBeside();
+  const talking = Boolean(opened) && !compact && beside;
   // The head's "thinking" needs the exchange, so an awake abbot reads it while another view shows.
-  const thread = useThread(id, panel, view === "talk" || panel?.state === "awake");
+  const thread = useThread(id, panel, view === "talk" || talking || panel?.state === "awake");
   // While the person types on a short screen, as above a phone's keyboard, the head keeps its name
   // and the dock folds its options, so the conversation, the box and Send stay in view.
   const [typing, setTyping] = useState(false);
@@ -148,15 +153,22 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
       </div></div>
     );
   }
-  if (opened) {
-    const report = <OpenReport panel={panel} task={opened} />;
-    if (compact) return <div className="abbot v-report">{report}</div>;
+  if (talking) {
     return (
-      <div className="abbot v-report">
-        <div className="abody"><div className="amain">{report}</div>
-          <aside className="aaside" aria-label={`More about ${panel.name}`}><Aside panel={panel} view="report" open={opened} /></aside></div>
+      <div className="abbot v-report talking" onFocus={onFocus} onBlur={onBlur}>
+        <div className="abody"><div className="amain"><OpenReport panel={panel} task={opened} ask={null} /><TalkDock panel={panel} thread={thread} target={target} dockTo={dockTo} /></div>
+          <aside className="aaside atalkside" aria-label={`Talk with ${panel.name}`}><h2 className="ah">{`Talk with ${panel.name}`}</h2>
+            <Conversation panel={panel} thread={thread} target={target} dockTo={dockTo} dock={false} />
+            <p className="alatest"><a href={`${pathOf(href)}#talk`}>Open the whole talk<Icon name="chevron-right" size="s15" /></a></p></aside></div>
       </div>
     );
+  }
+  if (opened) {
+    // No room beside the report for the talk: Ask opens the talk, with a way back to the report.
+    const ask = { href: `${pathOf(href)}?reading=${encodeURIComponent(opened)}#talk`, name: panel.name, avatar: panel.avatar };
+    const report = <OpenReport panel={panel} task={opened} ask={ask} />;
+    if (compact) return <div className="abbot v-report">{report}</div>;
+    return <div className="abbot v-report"><div className="abody"><div className="amain">{report}</div></div></div>;
   }
   const views = failures ? VIEWS.map(([name, text, icon]) => [name, name === "talk" ? <>{text}<span className="t-danger">, not sent</span></> : text, icon]) : VIEWS;
   const shown = { plan: <Plan panel={panel} />, reports: <OwnReports panel={panel} /> }[view] ?? <Watching panel={panel} journal={journal} hash={hash} query={query} />;
@@ -165,6 +177,7 @@ const AbbotPage = memo(function AbbotPage({ id, href, compact = false }) {
   return (
     <div className={`abbot v-${view}`} onFocus={onFocus} onBlur={onBlur}>
       {top}
+      {reading && view === "talk" ? <ReadingStrip panel={panel} task={reading} href={`${pathOf(href)}?report=${encodeURIComponent(reading)}`} /> : null}
       <Head panel={panel} thread={thread.messages} folded={folded} asking={asking} target={target} dockTo={dockTo} />
       <Segmented className="seg aviews" label="View" options={views} value={view} onPick={pick} />
       <div className="abody">
@@ -252,13 +265,13 @@ const From = memo(function From({ from }) {
 
 // Beside the view: only what the head's line does not say, how far its plan has come, its last
 // wakes and its newest reports, leaving out the view that already shows it in full.
-const Aside = memo(function Aside({ panel, view, open = null }) {
+const Aside = memo(function Aside({ panel, view }) {
   const href = (to) => `/abbots/${encodeURIComponent(panel.id)}#${to}`;
   return (
     <>
       {view === "plan" ? null : <PlanBrief panel={panel} href={href("plan")} />}
       {view === "watching" ? null : <><WakeBars panel={panel} /><p className="alatest"><a href={href("watching")}>See what it watches<Icon name="chevron-right" size="s15" /></a></p></>}
-      {view === "reports" ? null : <LatestReports panel={panel} open={open} />}
+      {view === "reports" ? null : <LatestReports panel={panel} />}
     </>
   );
 });

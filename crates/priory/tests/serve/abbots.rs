@@ -310,7 +310,7 @@ fn spent(db: &rusqlite::Connection, task: i64, time: &str, dollars: f64) {
 }
 
 #[test]
-fn an_abbots_panel_prices_its_workers_and_wakes_from_the_spend_its_caps_count() {
+fn an_abbots_panel_prices_its_workers_and_wakes_and_names_the_report_each_wake_wrote() {
     let mut setup = with_abbot("abbots-activity");
     let factory = setup.dir.join("factory");
     fs::write(
@@ -336,7 +336,10 @@ fn an_abbots_panel_prices_its_workers_and_wakes_from_the_spend_its_caps_count() 
            (1, 'triage', 'priory-1', 's1', '2026-11-17T11:30:00Z', '2026-11-17T11:36:00Z'),
            (2, 'triage', 'priory-2', 's2', '2026-11-17T11:40:00Z', '2026-11-17T11:45:00Z');
          INSERT INTO journal_entries (id, trigger, kind, body, task, written, at) VALUES
-           ('j1', 'abbot-bonjour', 'triage', '{\"outcome\":\"act\",\"wake\":1}', 'schedule:standup@2026-11-17T11:30:00Z', '2026-11-17T11:31:00Z', 1);",
+           ('j1', 'abbot-bonjour', 'triage', '{\"outcome\":\"act\",\"wake\":1}', 'schedule:standup@2026-11-17T11:30:00Z', '2026-11-17T11:31:00Z', 1);
+         INSERT INTO reports (task, revision, report, put) VALUES
+           (1, 1, '{\"date\":\"2026-11-17\",\"sections\":[]}', '2026-11-17T11:35:00Z'),
+           (3, 1, '{\"date\":\"2026-11-17\",\"sections\":[]}', '2026-11-17T10:30:00Z');",
     )
     .unwrap();
     for (task, time, dollars) in [
@@ -378,6 +381,7 @@ fn an_abbots_panel_prices_its_workers_and_wakes_from_the_spend_its_caps_count() 
                 wake["at"],
                 wake["source"],
                 wake["verdict"],
+                wake["report"],
                 wake["cost"]
             ])
         })
@@ -385,8 +389,8 @@ fn an_abbots_panel_prices_its_workers_and_wakes_from_the_spend_its_caps_count() 
     assert_eq!(
         wakes,
         [
-            json!([2, "2026-11-17T11:40:00Z", "message", null, 0.5]),
-            json!([1, "2026-11-17T11:30:00Z", "schedule", "act", 0.4]),
+            json!([2, "2026-11-17T11:40:00Z", "message", null, null, 0.5]),
+            json!([1, "2026-11-17T11:30:00Z", "schedule", "act", 1, 0.4]),
         ]
     );
     assert_eq!(panel["journal"], "abbot-bonjour");

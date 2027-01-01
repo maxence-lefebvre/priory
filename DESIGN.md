@@ -2600,7 +2600,8 @@ shelf beside the reader; `/reports/{task}` opens that report in the reader, and 
   A row keeps the day and week, so the shelf never moves while the person reads.
 - **Reader**: with no report named, it shows the shelf's newest. On a phone the shelf is a page of
   its own and a report pushes over it, with a back link, "Reports", to the same day and week.
-- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, and the Comment button of [comment mode](#comment-mode-on-a-report).
+- **Toolbar**: above the scroll region, the report's date, Next pick, which scrolls to the next pick to agree and focuses its first option, a `search` button, Ask NAME when an abbot wrote it, and the Comment button of [comment mode](#comment-mode-on-a-report).
+- **Ask NAME**: a secondary button with the abbot's face at 20 px and "Ask Lark", and `a`. From 1121 px it opens `/abbots/ID?report=TASK`, the report beside its abbot's talk; narrower, `/abbots/ID?reading=TASK#talk`, the talk under its strip. It pushes the address, so Back returns to Reports. In a reader narrower than 560 px only the face shows, named by its words. A report that no abbot wrote has none.
   Search opens a field under the toolbar; its text
   keeps the rows whose key, text, meta, owner or comments hold it, with "3 found" beside it, and
   "Nothing in this report holds “x”." when none does.
@@ -3105,8 +3106,7 @@ the Desk's rows do. The page sits on `--surface`.
   2, waiting: TITLE", or "No project, so no plan."; then **Last 10 wakes** as wake bars and "See
   what it watches"; then **Reports**, its three newest, each its headline as a link in 14 px
   weight 600 `--action-text` over "Tue 29 Dec, 07:02. 4 picks open" in 13 px `--text-2`, then
-  "All its reports", or "All 7 of its reports" past three. The open report's link is `--text`,
-  underlined, with `aria-current="page"`. Each is left out beside its own view. Below 1120 px the column goes, and the
+  "All its reports", or "All 7 of its reports" past three. Each is left out beside its own view. Below 1120 px the column goes, and the
   view holds its facts in full, at most 680 px wide.
 - **Wake bars**: one 8 px bar per wake of `wakes`, 3 px apart and 24 px tall at most, oldest on the
   left. A bar is as tall as its cost against the dearest of them, from 30%, with a 2 px rounded top:
@@ -3149,10 +3149,17 @@ the Desk's rows do. The page sits on `--surface`.
   dot of the design wait for the server's series names, blocks and read state. A card opens
   `/abbots/ID?report=TASK#reports`.
 - **A report on its page**: the report in the [Reports reader](#reports), one component, under a
-  back link named after the abbot that returns to `#reports`. On a wide screen it fills the main
-  column, with the column beside it as for Reports, so the directory and the side column stay;
-  on a phone it takes the screen. The head and views go while it is open. The browser's Back
-  returns to where the person was, Talk or Reports.
+  back link named after the abbot that returns to `#reports`. The head and views go while it is
+  open. The browser's Back returns to where the person was, Talk or Reports.
+  - From 1121 px it fills the main column, and the side column holds "Talk with NAME" at 16 px,
+    the conversation, and "Open the whole talk". The dock with the one message box sits under the
+    report, so the report's drafts bar and the message box are two bars, each naming whom it
+    reaches. `a` puts the focus in the box.
+  - Narrower, the back link's bar holds Ask NAME, with the face, which opens
+    `?reading=TASK#talk`: the talk under a strip on `--action-soft`, with `file-text`, "You are
+    reading HEADLINE, Tue 29 Dec, 07:02" and a secondary "Back to the report". That returns to
+    `?report=TASK` at the place the person left it. Leaving a report keeps its drafts on the
+    device, the words of an open draft box too, and ends comment mode.
 - **Journal**: under Watching, with a link back to it, the journal as the [Journals
   panel](#journals-panel) draws it, with a Journal menu of each journal it owns that holds anything,
   its own first, when it owns two or more. The address's `?journal=NAME` picks one, and a name it
@@ -3222,6 +3229,15 @@ the Desk's rows do. The page sits on `--surface`.
   Retry. Its stopped items that are no ask stay in Plan. The newest entry sits over the dock,
   however few there are, and stays in view as the dock or an entry grows, unless the person
   scrolled up.
+- **Report card**: a report one of its last 10 wakes wrote, matched by the wake's `report`, is a
+  card on the rail under that wake: after the wake's last note, else at the time the report was written. On
+  `--surface` with a `--control-line` edge and `--radius-md`, padded 14 px by 16 px, it holds the
+  face at 20 px, what woke it in mono, or "Your message", and "Tue 29 Dec, 07:02" in 13 px
+  `--text-2`; the headline in 17 px weight 600; the line in `--text-2` cut at two lines; then,
+  over a `--line` rule, "4 picks open" with an `--action` edge when any are open, and "Open report"
+  in `--action-text` at the right, which opens `/abbots/ID?report=TASK`. It reads the rows of
+  `/api/reports?abbot=ID`, so it draws no chart: no row holds a chart's numbers. A wake that wrote
+  no report adds nothing, and while that read waits or fails the rail has no card.
 - **Dock**: the task page's dock over the message box. It answers the oldest open ask not snoozed,
   or the one `?ask=ID` or `#ask-ID` names, with its options: a normal answer goes out on one tap,
   held 5 s by the server with Undo; an irreversible option outside the ask's `undoable`, a review
