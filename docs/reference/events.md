@@ -3210,6 +3210,7 @@ A count that added up, whose numbers, pull requests or names changed since the l
 | ----- | ---- | ------- |
 | `commit` | string | The default branch's commit the script read, 40 hex digits |
 | `branch` | string | The default branch's name, such as `main` |
+| `repo` | string | The repository the count file names, `owner/name`, which each pull request in `count` belongs to |
 | `unit` | string | The unit's singular, from the count file |
 | `units` | string | The unit's plural, from the count file |
 | `count` | object | What the script printed, as [counts.md](counts.md#the-scripts-output) gives it, each pull request as `github:owner/name#N` |
@@ -3220,6 +3221,7 @@ A count that added up, whose numbers, pull requests or names changed since the l
   "started": "2027-01-21T14:05:00Z",
   "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
   "branch": "main",
+  "repo": "acme/api",
   "unit": "operation",
   "units": "operations",
   "count": {

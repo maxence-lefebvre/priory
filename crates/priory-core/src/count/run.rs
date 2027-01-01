@@ -1,7 +1,7 @@
 //! `priory count run`: the holder of a standalone runbook runs its count script once, in the
 //! checkout it keeps, and publishes what came of it.
 
-use super::{LONGEST_REASON, check};
+use super::check;
 use herdr_bus::Message;
 use priory_factory::factory::{Count, Factory};
 use priory_intake::intake::{COUNT_FAILED, COUNT_SAME, COUNT_TAKEN};
@@ -41,6 +41,7 @@ pub fn run(factory: &Factory, db: &Connection, home: &Path, runbook: &str) -> Re
         ));
     };
     let runner = held(factory, db, &key)?;
+    let _running = running(home, slug, &key)?;
     let started = priory_runtime::clock::now()?.to_string();
     let publish = |kind: &str, mut data: Value| -> Result<(), String> {
         data["runbook"] = json!(key);
@@ -55,7 +56,7 @@ pub fn run(factory: &Factory, db: &Connection, home: &Path, runbook: &str) -> Re
     };
     let count = &count.value;
     let fail = |commit: Option<&str>, branch: Option<&str>, reason: String, detail: String| {
-        let reason: String = reason.chars().take(LONGEST_REASON).collect();
+        let reason = super::reason(&reason);
         publish(
             COUNT_FAILED,
             json!({ "commit": commit, "branch": branch, "reason": reason }),
@@ -97,7 +98,7 @@ pub fn run(factory: &Factory, db: &Connection, home: &Path, runbook: &str) -> Re
         &script::Cancel::default(),
     );
     let errors = home.join("counts").join(format!("{slug}.stderr"));
-    let _ = std::fs::write(&errors, &ran.stderr);
+    let _ = owners_only(&errors, ran.stderr.as_bytes());
     let detail = format!("its stderr is in {}", errors.display());
     let refused = match ran.ended {
         Ended::Exit(0) => check::read(&ran.stdout, &count.repo),
@@ -118,7 +119,10 @@ pub fn run(factory: &Factory, db: &Connection, home: &Path, runbook: &str) -> Re
     let printed = serde_json::to_value(&counted).expect("a count serializes");
     let last = super::last_taken(db, &key).map_err(|error| error.to_string())?;
     let same = last.is_some_and(|last| {
-        last["count"] == printed && last["unit"] == count.unit && last["units"] == count.units
+        last["count"] == printed
+            && last["repo"] == count.repo
+            && last["unit"] == count.unit
+            && last["units"] == count.units
     });
     let sums = counted.sums();
     let shown = counted.total - sums.set_aside;
@@ -139,8 +143,8 @@ pub fn run(factory: &Factory, db: &Connection, home: &Path, runbook: &str) -> Re
         false => {
             publish(
                 COUNT_TAKEN,
-                json!({ "commit": commit, "branch": branch, "unit": count.unit,
-                        "units": count.units, "count": printed }),
+                json!({ "commit": commit, "branch": branch, "repo": count.repo,
+                        "unit": count.unit, "units": count.units, "count": printed }),
             )?;
             COUNT_TAKEN
         }
@@ -189,6 +193,40 @@ fn held(factory: &Factory, db: &Connection, key: &str) -> Result<Option<String>,
         return Err(format!("runner {holder} holds {key}: run the count there"));
     }
     Ok(me)
+}
+
+/// The lock of runbook `key`'s count, held by its open file, so a run that crashes frees it. A
+/// second run while one holds it is refused: they would share one checkout.
+fn running(home: &Path, slug: &str, key: &str) -> Result<std::fs::File, String> {
+    let counts = home.join("counts");
+    std::fs::create_dir_all(&counts).map_err(|error| error.to_string())?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(counts.join(format!("{slug}.lock")))
+        .map_err(|error| error.to_string())?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            Err(format!("a count of {key} is running: wait for it to end"))
+        }
+        Err(std::fs::TryLockError::Error(error)) => Err(error.to_string()),
+    }
+}
+
+/// Writes `bytes` to `path`, readable by its owner only: a script's stderr may hold what it read.
+fn owners_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(bytes)
 }
 
 /// `program` resolved inside the factory folder `dir`, which a link may not leave.

@@ -2,8 +2,9 @@ use super::*;
 
 /// The checkout of `repo` that the count of runbook `slug` keeps, `<home>/counts/<slug>`, at the
 /// head of its default branch: cloned once, then fetched and reset before each count, with no change
-/// of its own. Ignored files, such as installed packages, stay between counts. Returns its folder,
-/// the commit and the branch's name.
+/// of its own. Ignored files, such as installed packages, stay between counts. A checkout of another
+/// repository, once the count file names a new one, is cloned again. Returns its folder, the commit
+/// and the branch's name.
 pub fn count_checkout(
     home: &Path,
     repo: &str,
@@ -19,7 +20,11 @@ pub fn count_checkout(
     }
     let counts = home.join("counts");
     let path = counts.join(slug);
-    if !path.join(".git").exists() {
+    let url = github(repo);
+    // The URL as cloned, before any `insteadOf` rewrites it. A checkout with no origin is cloned
+    // again too.
+    let origin = || run(git(&path).args(["config", "--get", "remote.origin.url"]));
+    if !path.join(".git").exists() || !origin().is_ok_and(|origin| origin.trim() == url) {
         // A slug has no dot, so no runbook's checkout is ever named this.
         let partial = counts.join(format!(".{slug}.partial"));
         let _ = fs::remove_dir_all(&partial);
@@ -27,7 +32,7 @@ pub fn count_checkout(
         fs::create_dir_all(&counts).map_err(|error| error.to_string())?;
         run(Command::new("git")
             .args(["clone", "--quiet", "--no-checkout"])
-            .arg(github(repo))
+            .arg(&url)
             .arg(&partial))?;
         fs::rename(&partial, &path).map_err(|error| error.to_string())?;
     }

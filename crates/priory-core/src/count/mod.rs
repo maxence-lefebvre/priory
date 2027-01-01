@@ -12,12 +12,22 @@ use rusqlite::{Connection, Transaction};
 use serde_json::{Value, json};
 
 const TYPES: [&str; 3] = [COUNT_TAKEN, COUNT_SAME, COUNT_FAILED];
-/// The longest reason a failed count gives.
-pub const LONGEST_REASON: usize = 500;
+/// The longest reason a failed count gives, in bytes.
+const LONGEST_REASON: usize = 500;
+
+/// `reason` cut at a character boundary to fit the failed message, which refuses a longer one.
+pub(crate) fn reason(reason: &str) -> &str {
+    let mut end = reason.len().min(LONGEST_REASON);
+    while !reason.is_char_boundary(end) {
+        end -= 1;
+    }
+    &reason[..end]
+}
 
 /// Records a count message read from the log as `noted`, or `refused` when it is malformed, names
-/// a runner with no runner file, or a runbook the factory has no count file for, or carries a count
-/// that does not add up. `None` for any other message.
+/// a runner with no runner file, or carries a count that does not add up in the repository it
+/// names. It needs no count file here: this machine's copy of the factory may lag the holder's.
+/// `None` for any other message.
 pub(crate) fn handle(
     tx: &Transaction,
     factory: &Factory,
@@ -35,15 +45,9 @@ pub(crate) fn handle(
 }
 
 fn accepted(factory: &Factory, kind: &str, data: &Value) -> bool {
-    let Some(key) = data["runbook"].as_str() else {
-        return false;
-    };
-    let Some(count) = key
-        .strip_prefix("runbook:")
-        .and_then(|slug| factory.counts.get(slug))
-    else {
-        return false;
-    };
+    let runbook = data["runbook"]
+        .as_str()
+        .is_some_and(crate::runbook::fold::runbook_key);
     let runner = match &data["runner"] {
         Value::Null => true,
         Value::String(runner) => factory.runners.contains_key(runner),
@@ -68,7 +72,10 @@ fn accepted(factory: &Factory, kind: &str, data: &Value) -> bool {
                 && text("branch", 255)
                 && text("unit", 32)
                 && text("units", 32)
-                && check::read(data["count"].to_string().as_bytes(), &count.value.repo).is_ok()
+                && data["repo"].as_str().is_some_and(|repo| {
+                    priory_runtime::runtime::check_repo(repo).is_ok()
+                        && check::read(data["count"].to_string().as_bytes(), repo).is_ok()
+                })
         }
         COUNT_SAME => commit("commit") && text("branch", 255),
         _ => {
@@ -77,7 +84,7 @@ fn accepted(factory: &Factory, kind: &str, data: &Value) -> bool {
                 && text("reason", LONGEST_REASON)
         }
     };
-    runner && started && said
+    runbook && runner && started && said
 }
 
 /// The count of runbook `key` as `GET /api/runbooks` shows it: the newest count taken, the time and
@@ -148,4 +155,67 @@ fn last_taken(db: &Connection, key: &str) -> rusqlite::Result<Option<Value>> {
         )
         .optional()?;
     Ok(data.and_then(|data| serde_json::from_str(&data).ok()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn taken() -> Value {
+        json!({
+            "runbook": "runbook:framework-move", "started": "2027-01-21T14:05:00Z",
+            "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "branch": "main",
+            "unit": "operation", "units": "operations", "repo": "acme/api", "runner": null,
+            "count": { "version": 1, "total": 2, "groups": [{
+                "key": "billing", "title": "Billing", "issue": "github:acme/api#401", "total": 2,
+                "merged": 1, "in_pull_request": 1, "left": 0, "set_aside": [],
+                "pull_requests": [{ "pull_request": "acme/api#531", "count": 1 }],
+            }] },
+        })
+    }
+
+    #[test]
+    fn a_machine_whose_factory_has_no_count_file_yet_notes_a_count_by_its_shape_and_its_repo() {
+        let factory = Factory::default();
+        let mut stranger = taken();
+        stranger["runner"] = json!("laptop");
+        let mut unsummed = taken();
+        unsummed["count"]["total"] = json!(3);
+        let mut elsewhere = taken();
+        elsewhere["repo"] = json!("acme/web");
+
+        assert!(accepted(&factory, COUNT_TAKEN, &taken()));
+        assert!(
+            !accepted(&factory, COUNT_TAKEN, &stranger),
+            "a runner with no runner file"
+        );
+        assert!(
+            !accepted(&factory, COUNT_TAKEN, &unsummed),
+            "a count that does not add up"
+        );
+        assert!(
+            !accepted(&factory, COUNT_TAKEN, &elsewhere),
+            "a pull request outside its repo"
+        );
+    }
+
+    #[test]
+    fn a_long_reason_with_accents_is_cut_to_a_length_every_machine_notes() {
+        let long = format!(
+            "It does not add up: {} has no issue.",
+            "Équipe ".repeat(100)
+        );
+        let failed = |reason: &str| {
+            json!({ "runbook": "runbook:framework-move", "started": "2027-01-21T16:05:00Z",
+                    "commit": null, "branch": null, "reason": reason, "runner": null })
+        };
+
+        assert!(reason(&long).len() <= LONGEST_REASON);
+        assert!(accepted(
+            &Factory::default(),
+            COUNT_FAILED,
+            &failed(reason(&long))
+        ));
+        assert!(!accepted(&Factory::default(), COUNT_FAILED, &failed(&long)));
+    }
 }

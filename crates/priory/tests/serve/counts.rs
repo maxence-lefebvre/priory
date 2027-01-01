@@ -82,7 +82,8 @@ fn a_count_run_reaches_the_runbooks_endpoint_and_a_failed_one_says_why_over_the_
         "Backfill order numbers",
     ]));
     succeeded(&setup.priory(&["daemon", &factory, "--once"]));
-    let count = |mode: &str| {
+    // It takes `setup`, which `start` borrows mutably between counts.
+    let count = |setup: &Setup, mode: &str| {
         fs::write(dir.join("mode"), mode).unwrap();
         let output = setup
             .command()
@@ -102,18 +103,24 @@ fn a_count_run_reaches_the_runbooks_endpoint_and_a_failed_one_says_why_over_the_
             String::from_utf8_lossy(&output.stdout).into_owned(),
         )
     };
-    let first = count("good");
-    let again = count("good");
+    let first = count(&setup, "good");
+    let again = count(&setup, "good");
     fs::remove_file(work.join("todo/c")).unwrap();
     git(&work, &["commit", "-q", "-am", "port c"]);
     git(&work, &["push", "-q", "origin", "main"]);
     let head = git(&work, &["rev-parse", "HEAD"]);
-    let ported = count("good");
+    let ported = count(&setup, "good");
     succeeded(&setup.priory(&["daemon", &factory, "--once"]));
     let address = setup.start(&["serve", &factory]);
     let taken = api(&address, "/api/runbooks");
-    let bad = count("bad");
-    let slow = count("slow");
+    // A person's run and cron's at once would share one checkout: the second says so and
+    // publishes nothing.
+    let lock = fs::File::open(dir.join("home/counts/framework-move.lock")).unwrap();
+    lock.try_lock().unwrap();
+    let busy = count(&setup, "good");
+    drop(lock);
+    let bad = count(&setup, "bad");
+    let slow = count(&setup, "slow");
     succeeded(&setup.priory(&["daemon", &factory, "--once"]));
     let failed = api(&address, "/api/runbooks");
 
@@ -155,6 +162,11 @@ fn a_count_run_reaches_the_runbooks_endpoint_and_a_failed_one_says_why_over_the_
         "{shown}"
     );
     assert_eq!(shown["groups"][0]["issue"], "linear:ENG-412");
+    assert_eq!(
+        busy,
+        (false, String::new()),
+        "a second count at once publishes nothing"
+    );
     assert_eq!(bad, (false, "runbook:framework-move: the count failed: It does not add up: Billing's parts make 5, and its total is 4. Published priory.count.failed.\n".to_owned()));
     assert_eq!(slow, (false, "runbook:framework-move: the count failed: It timed out after 2 s. Published priory.count.failed.\n".to_owned()));
     let shown = &failed["runbooks"][0]["count"];
@@ -195,9 +207,15 @@ fn a_count_run_reaches_the_runbooks_endpoint_and_a_failed_one_says_why_over_the_
         (5, 0),
         "every count is on the log, and no stderr"
     );
+    let errors = dir.join("home/counts/framework-move.stderr");
     assert!(
-        fs::read_to_string(dir.join("home/counts/framework-move.stderr"))
+        fs::read_to_string(&errors)
             .unwrap()
             .contains("read a secret")
+    );
+    assert_eq!(
+        fs::metadata(&errors).unwrap().permissions().mode() & 0o777,
+        0o600,
+        "only its owner reads what the script read"
     );
 }

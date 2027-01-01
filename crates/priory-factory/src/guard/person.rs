@@ -28,6 +28,8 @@ pub const PERSON_VERBS: &[&str] = &[
     "subscribe",
     "unsubscribe",
     "give",
+    // A run would choose the `PATH` the count script runs with, and publish what it counts.
+    "count",
     "eval",
     "bench",
     "label",
@@ -149,6 +151,7 @@ mod tests {
             "env -u PRIORY_SESSION priory hook SessionEnd --outside",
             "priory batch edit 2 --expected 1 --drop 4",
             "priory runbook new --title Review",
+            "priory count run ~/factory framework-move",
             "priory runbook close ~/factory invoice-review --reason done",
             "env -u PRIORY_SESSION priory mcp --outside",
             "env -u PRIORY_SESSION priory journal read --trigger daily",

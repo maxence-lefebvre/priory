@@ -14,7 +14,9 @@ Only the factory names a script: `counts/<slug>.toml` binds one to the runbook `
 No run, runbook message, pull request or webhook has a field for one. A run that opens a runbook
 of that slug starts nothing new, and a count runs only while the runbook is open. `priory check`
 refuses a script outside the factory folder, a link that leads out of it included, and
-`priory count run` resolves the path again before each run.
+`priory count run` resolves the path again before each run. Only a person runs `priory count run`:
+in a run's shell it is refused, since the script gets the caller's `PATH` and `HOME`, and a run
+would choose what the script starts and then publish its count.
 
 ## Where it runs
 
@@ -33,8 +35,28 @@ view-only machine runs none.
 3. The script gets `PATH`, `LANG`, `HOME`, `PRIORY_FACTORY`, `PRIORY_RUNBOOK` and the variables its
    `env` names, and no other. A token it needs goes in `env`.
 4. It kills the process group at `timeout`, or once stdout or stderr passes 64 KiB. It keeps the
-   last 2,000 bytes of stderr in `PRIORY_HOME/counts/<slug>.stderr`, on this machine only: stderr
-   may hold what the script read.
+   last 2,000 bytes of stderr in `PRIORY_HOME/counts/<slug>.stderr`, on this machine only and
+   readable by its owner only: stderr may hold what the script read.
+
+When the count file names another `repo`, the next run clones the new repository in place of the
+old checkout. One count of a runbook runs at a time: the run holds `PRIORY_HOME/counts/<slug>.lock`
+while it lasts, so a person's run and cron's never share the checkout. A second run while one holds
+it says "a count of runbook:<slug> is running", publishes nothing and exits 1. The lock belongs to
+the open file, so a run that crashes frees it.
+
+### Starting over from a broken checkout
+
+A count whose checkout fails again and again, such as after a disk filled up mid-fetch, publishes
+"Its checkout of owner/name failed." each time. To start over, delete the checkout while no count
+runs. [home.md](home.md) says where `PRIORY_HOME` is when the variable is not set, by default
+`~/.local/state/priory-oss`:
+
+```sh
+rm -rf "${PRIORY_HOME:-$HOME/.local/state/priory-oss}/counts/<slug>"
+```
+
+The next run clones it again. The packages the script installed in it go too, so that run takes
+longer.
 
 A person runs it by hand or from cron for now. The holder's own timer and the runs on merges and
 pushes are a later slice.
@@ -55,9 +77,11 @@ A failed count carries its reason in words, such as "It does not add up: Billing
 and its total is 40.", and the command exits 1. [events.md](../reference/events.md#counts) lists
 each message's fields.
 
-Each runner and view-only machine notes the messages as it reads the log, and refuses a message
-that is malformed, names a runbook the factory has no count file for, or carries a count that does
-not add up. `GET /api/runbooks` reads the newest noted ones.
+Each runner and view-only machine notes the messages as it reads the log. It refuses a message
+that is malformed, names a runner with no runner file, or carries a count that does not add up,
+with a pull request outside the `repo` the message names. It needs no count file of its own: each
+machine's copy of the factory updates at its own time, and a machine whose copy lags still shows
+the count. `GET /api/runbooks` reads the newest noted ones.
 
 ## What the page shows
 

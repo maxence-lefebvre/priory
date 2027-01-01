@@ -3032,6 +3032,9 @@ pub struct CountTaken {
     pub commit: String,
     /// The default branch's name, such as `main`.
     pub branch: String,
+    /// The repository the count file names, `owner/name`. Each pull request in `count` is one of
+    /// its pull requests.
+    pub repo: String,
     /// The unit's singular, from the count file, such as `operation`.
     pub unit: String,
     /// The unit's plural, from the count file, such as `operations`.

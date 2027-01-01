@@ -256,6 +256,7 @@ pub const LOSES_RIGHTS: &[&[&str]] = &[
     &["bench"],
     &["check"],
     &["claim"],
+    &["count"],
     &["deliver"],
     &["eval"],
     &["hook"],
