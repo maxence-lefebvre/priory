@@ -140,7 +140,7 @@ fn the_usage_endpoint_names_each_account_of_the_runner_file_main_first() {
     fs::create_dir_all(setup.dir.join("factory/runners")).unwrap();
     fs::write(
         setup.dir.join("factory/runners/runner.toml"),
-        "platform = { os = \"linux\" }\naccounts = { second = \"~/.claude-second\" }\n",
+        "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\" }]\n",
     )
     .unwrap();
     let proc = setup.dir.join("proc");

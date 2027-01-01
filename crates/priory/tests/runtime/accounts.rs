@@ -29,8 +29,9 @@ fn kept(used: f64) -> String {
 }
 
 /// A factory capped at 40% of the seven-day window, whose runner file names `second` and
-/// `third`, both signed in to `acct-2`, with task 42 requested. The main account's folder is the
-/// setup's `claude`, signed in, and `second`'s is signed out. `kept` holds the readings the
+/// `third`, both signed in to `acct-2`, then `fourth`, which names the main account's folder, with
+/// task 42 requested. The main account's folder is the setup's `claude`, signed in, and
+/// `second`'s is signed out. `kept` holds the readings the
 /// daemon kept, by account id. The daemon starts with `env`, unless `env` is None.
 fn runner(name: &str, kept: &[(&str, String)], env: Option<&[(&str, &str)]>) -> Setup {
     let setup = Setup::new(name);
@@ -48,9 +49,8 @@ fn runner(name: &str, kept: &[(&str, String)], env: Option<&[(&str, &str)]>) -> 
     fs::write(
         setup.dir.join("factory/runners/runner.toml"),
         format!(
-            "platform = {{ os = \"linux\" }}\naccounts = {{ second = \"{}\", third = \"{}/\" }}\n",
-            setup.dir.join("second").display(),
-            setup.dir.join("third").display()
+            "platform = {{ os = \"linux\" }}\naccounts = [\n  {{ name = \"second\", dir = \"{dir}/second\" }},\n  {{ name = \"third\", dir = \"{dir}/third/\" }},\n  {{ name = \"fourth\", dir = \"{dir}/claude\" }},\n]\n",
+            dir = setup.dir.display()
         ),
     )
     .unwrap();
@@ -133,8 +133,15 @@ fn accounts_lists_each_folder_signed_in_or_out_with_its_readings_and_never_its_e
             format!("main\t{dir}/claude\tyes\tnone"),
             format!("second\t{dir}/second\tno\tseven_day 12.0%"),
             format!("third\t{dir}/third/\tno\tthose of second"),
+            format!("fourth\t{dir}/claude\tyes\tthose of main"),
+            format!(
+                "the daemon recorded no main account yet, so main is this shell's CLAUDE_CONFIG_DIR, {dir}/claude"
+            ),
             "third is signed in to the same account as second: one set of readings shows for both"
                 .to_owned(),
+            format!(
+                "fourth names the main account's folder, {dir}/claude: it shows main's readings, and main needs no entry"
+            ),
         ]
     );
     assert_eq!(json["accounts"][1]["name"], "second");
@@ -187,18 +194,45 @@ fn another_account_s_low_reading_never_starts_a_run_the_main_account_holds() {
     );
     let blocks: Vec<&str> = budget
         .lines()
-        .map(|line| line.split(" of today's").next().unwrap())
+        .map(|line| line.split("; read by").next().unwrap())
         .collect();
     assert_eq!(
         blocks,
         [
-            "main:",
-            "  seven_day: 90% used",
-            "second:",
-            "  seven_day: 10% used",
-            "third is signed in to the same account as second: one set of readings shows for both",
+            "main:".to_owned(),
+            "  seven_day: 90% used of today's ceiling of 40%; new runs wait".to_owned(),
+            "second:".to_owned(),
+            "  seven_day: 10% used of today's ceiling of 40%".to_owned(),
+            "third is signed in to the same account as second: one set of readings shows for both"
+                .to_owned(),
+            format!(
+                "fourth names the main account's folder, {dir}/claude: it shows main's readings, and main needs no entry"
+            ),
         ]
     );
+    let json: serde_json::Value = serde_json::from_str(&printed(
+        &setup,
+        &[
+            "budget",
+            setup.dir.join("factory").to_str().unwrap(),
+            "--json",
+        ],
+    ))
+    .unwrap();
+    let shown: Vec<_> = json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|cap| {
+            (
+                cap["account"].clone(),
+                cap["holds"].clone(),
+                cap["line"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(shown[1], (json!("second"), json!(null), json!(null)));
+    assert_eq!(shown[0].1, json!(true));
 }
 
 #[test]
@@ -231,10 +265,11 @@ fn with_a_token_set_the_daemon_probes_only_the_main_account_and_accounts_says_wh
 
     let dirs = probed(&setup, 1);
     std::thread::sleep(Duration::from_secs(5));
+    // A shell of the second account: main stays the daemon's folder, and its token still counts.
     let text = setup
         .command(env!("CARGO_BIN_EXE_priory"))
         .env("HOME", setup.dir.join("home"))
-        .env("ANTHROPIC_API_KEY", "not-a-key")
+        .env("CLAUDE_CONFIG_DIR", setup.dir.join("second"))
         .args(["accounts", setup.dir.join("factory").to_str().unwrap()])
         .output()
         .unwrap();
@@ -242,11 +277,17 @@ fn with_a_token_set_the_daemon_probes_only_the_main_account_and_accounts_says_wh
     assert_eq!(dirs, [format!("{dir}/claude")]);
     assert_eq!(probed(&setup, 1).len(), 1);
     let text = String::from_utf8(text.stdout).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines[1].starts_with(&format!("main\t{dir}/claude\tyes\tseven_day 90.0% at ")),
+        "{text}"
+    );
     assert_eq!(
-        text.lines().last(),
-        Some(
-            "ANTHROPIC_API_KEY is set, so every config folder would read one account: only main is probed"
-        ),
+        lines[2..],
+        [
+            format!("this shell sets CLAUDE_CONFIG_DIR to {dir}/second, but main is the daemon's folder, {dir}/claude"),
+            "CLAUDE_CODE_OAUTH_TOKEN is set in the daemon's environment, so every config folder would read one account: only main is probed".to_owned(),
+        ],
         "{text}"
     );
 }

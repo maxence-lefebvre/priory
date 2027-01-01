@@ -24,32 +24,73 @@ pub struct Runner {
     pub memory: MemoryGate,
     /// This machine's `[moves]`, in place of the factory's.
     pub moves: Option<super::Moves>,
-    /// This machine's other Claude accounts: a name, such as `second`, and the account's config
-    /// folder, such as `"~/.claude-second"`. The main account, the daemon's own, needs no entry.
+    /// This machine's other Claude accounts, in the order the daemon tries them after the main
+    /// account, the daemon's own, which needs no entry.
     #[serde(default)]
-    pub accounts: std::collections::BTreeMap<String, String>,
+    pub accounts: Vec<Account>,
+}
+
+/// One of a runner's other Claude accounts.
+#[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Account {
+    /// The account's name, such as `second`, the same on every runner that has the account.
+    pub name: String,
+    /// The account's config folder, such as `"~/.claude-second"`: `~/` and a path, or an absolute
+    /// path.
+    pub dir: String,
 }
 
 impl Runner {
-    /// Why `accounts` is refused, if it is: an entry named `main`, or two names with one folder.
+    /// Why `accounts` is refused, if it is: an entry named `main`, two entries with one name or
+    /// one folder, or a folder that is empty or relative.
     pub fn account_problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
-        if self.accounts.contains_key("main") {
-            problems.push(
-                "`accounts` names `main`, which is the daemon's own account and needs no entry"
-                    .to_owned(),
-            );
-        }
-        let mut seen: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
-        for (name, folder) in &self.accounts {
-            if let Some(first) = seen.insert(folder_path(folder), name) {
+        let mut names = std::collections::BTreeSet::new();
+        let mut dirs: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
+        for Account { name, dir } in &self.accounts {
+            if name == "main" {
+                problems.push(
+                    "`accounts` names `main`, which is the daemon's own account and needs no entry"
+                        .to_owned(),
+                );
+            }
+            if !names.insert(name) {
                 problems.push(format!(
-                    "`accounts` gives `{first}` and `{name}` one folder, {folder}: give each account its own"
+                    "`accounts` names `{name}` twice: give each account its own name"
+                ));
+            }
+            if !(dir.starts_with("~/") || dir.starts_with('/')) {
+                problems.push(format!(
+                    "`accounts` gives `{name}` the folder {dir:?}: give `~/` and a path, or an absolute path"
+                ));
+                continue;
+            }
+            if let Some(first) = dirs.insert(folder_path(dir), name) {
+                problems.push(format!(
+                    "`accounts` gives `{first}` and `{name}` one folder, {dir}: give each account its own"
                 ));
             }
         }
         problems
     }
+
+    /// The names of the entries of `accounts` whose folder is `main`, the main account's.
+    pub fn main_folder_entries(&self, main: &std::path::Path) -> Vec<&str> {
+        self.accounts
+            .iter()
+            .filter(|account| folder_path(&account.dir) == main)
+            .map(|account| account.name.as_str())
+            .collect()
+    }
+}
+
+/// The main account's config folder in this process: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
+pub fn main_folder() -> String {
+    std::env::var("CLAUDE_CONFIG_DIR")
+        .ok()
+        .filter(|dir| !dir.is_empty())
+        .unwrap_or_else(|| "~/.claude".to_owned())
 }
 
 /// An account's folder as a path: `~/` stands for `$HOME`, and a trailing `/` is dropped.

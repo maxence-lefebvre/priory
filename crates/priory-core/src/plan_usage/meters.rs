@@ -28,13 +28,11 @@ pub struct Account {
 pub fn read(
     home: &Path,
     caps: &BTreeMap<PlanWindow, UsageCap>,
-    named: &BTreeMap<String, String>,
+    named: &[priory_factory::factory::Account],
     now: Timestamp,
 ) -> Value {
-    let mut accounts = super::accounts::resolve(named);
-    if super::accounts::token().is_some() {
-        accounts.truncate(1);
-    }
+    let (daemon, _) = super::accounts::seen(home);
+    let accounts = super::accounts::resolve(named, &daemon);
     let read: Vec<(String, Account)> = accounts
         .iter()
         .filter_map(|account| {

@@ -40,8 +40,10 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 static LAST: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
 
 /// Keeps the reading of a probe that ended, or starts one of the first of this runner's accounts,
-/// `main` first, that `due` asks for and that was not probed for as long as it says. With a token
-/// in the daemon's environment, every folder reads one account, so only `main` is probed.
+/// `main` first, that `due` asks for and that was not probed for as long as it says, and at most
+/// once every `SLOW` for an account other than `main`. With a token in the daemon's environment,
+/// every folder reads one account, so only `main` is probed. It records the daemon's environment
+/// first, so a command from another shell names the same main account.
 pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite::Result<()> {
     let mut running = RUNNING
         .lock()
@@ -78,11 +80,8 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     }
     let caps = super::caps(factory);
     let now = priory_runtime::clock::wall();
-    let mut accounts = super::accounts::here(factory);
-    if super::accounts::token().is_some() {
-        accounts.truncate(1);
-    }
-    for account in &accounts {
+    super::accounts::record(home);
+    for account in &super::accounts::here(factory) {
         let Some(id) = account.readings() else {
             continue;
         };
@@ -141,9 +140,13 @@ fn start(
         )?;
         Ok(queued || crate::keep_busy::could_pick(db, factory)?)
     };
-    let Some(every) = due(&statuses, waiting)? else {
+    let Some(mut every) = due(&statuses, waiting)? else {
         return Ok(None);
     };
+    // No run waits on another account's reading yet, and each probe spends a little of its plan.
+    if !account.main() {
+        every = every.max(SLOW);
+    }
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if last
         .get(id)

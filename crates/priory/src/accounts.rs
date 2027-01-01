@@ -32,9 +32,9 @@ pub(crate) fn accounts(args: Vec<String>) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let (home, now, zone) = (runtime::home(), Timestamp::now(), TimeZone::system());
-    let all = accounts::here(&factory);
-    let mut notices: Vec<String> = all.iter().filter_map(accounts::same_notice).collect();
-    notices.extend(accounts::token().map(accounts::token_notice));
+    let (daemon, mut notices) = accounts::seen(&home);
+    let all = accounts::resolve(&accounts::named(&factory), &daemon);
+    notices.extend(all.iter().filter_map(accounts::same_notice));
     let listed: Vec<Value> = all
         .iter()
         .map(|account| listed(account, &home, now))
@@ -88,7 +88,10 @@ fn listed(account: &Account, home: &std::path::Path, now: Timestamp) -> Value {
         Some(dir) => {
             runtime::claude_signed_in(&Env::persons().set("CLAUDE_CONFIG_DIR", dir), TIMEOUT)
         }
-        None => runtime::claude_signed_in(&Env::persons(), TIMEOUT),
+        None => runtime::claude_signed_in(
+            &Env::scrubbed(vec!["CLAUDE_CONFIG_DIR".to_owned()]),
+            TIMEOUT,
+        ),
     };
     let windows: Vec<Value> = accounts::windows(home, account, now)
         .into_iter()

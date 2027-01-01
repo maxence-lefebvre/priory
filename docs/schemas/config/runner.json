@@ -3,6 +3,25 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "Account": {
+      "additionalProperties": false,
+      "description": "One of a runner's other Claude accounts.",
+      "properties": {
+        "dir": {
+          "description": "The account's config folder, such as `\"~/.claude-second\"`: `~/` and a path, or an absolute\npath.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The account's name, such as `second`, the same on every runner that has the account.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir",
+        "name"
+      ],
+      "type": "object"
+    },
     "Filter": {
       "additionalProperties": false,
       "description": "One filter of a runner file: the tasks it accepts, while its window is open.",
@@ -149,12 +168,12 @@
   "description": "`runners/<tailscale-hostname>.toml` or `.yaml`: a machine that runs agents. Capacity is\nmeasured live, so the file holds the platform and the share its agents may take.",
   "properties": {
     "accounts": {
-      "additionalProperties": {
-        "type": "string"
+      "default": [],
+      "description": "This machine's other Claude accounts, in the order the daemon tries them after the main\naccount, the daemon's own, which needs no entry.",
+      "items": {
+        "$ref": "#/definitions/Account"
       },
-      "default": {},
-      "description": "This machine's other Claude accounts: a name, such as `second`, and the account's config\nfolder, such as `\"~/.claude-second\"`. The main account, the daemon's own, needs no entry.",
-      "type": "object"
+      "type": "array"
     },
     "agents": {
       "anyOf": [

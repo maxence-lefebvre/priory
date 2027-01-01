@@ -52,7 +52,7 @@ pub(super) struct Served {
     /// The usage caps, for `GET /api/usage`.
     usage: BTreeMap<priory_factory::usage::PlanWindow, priory_factory::usage::UsageCap>,
     /// This machine's other Claude accounts, each name with its folder, for `GET /api/usage`.
-    accounts: BTreeMap<String, String>,
+    accounts: Vec<priory_factory::factory::Account>,
     pub(super) terminal: Terminal,
     /// Whether another runner's task page reads its detail, and its run's screen, over the log.
     pub(super) task_details: bool,

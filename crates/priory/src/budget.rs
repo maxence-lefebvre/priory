@@ -66,17 +66,13 @@ pub(crate) fn budget(args: Vec<String>) -> ExitCode {
             }
             for status in &statuses {
                 let applies = caps[&status.window].applies(now);
-                println!("{}", line(status, applies, &shown));
+                println!("{}", line(status, Some(applies), &shown));
             }
             return ExitCode::SUCCESS;
         }
-        let mut all = accounts::resolve(&named);
-        let token = accounts::token();
-        if token.is_some() {
-            all.truncate(1);
-        }
-        let (mut listed, mut notices) = (Vec::new(), Vec::new());
-        for account in &all {
+        let (daemon, mut notices) = accounts::seen(&home);
+        let mut listed = Vec::new();
+        for account in &accounts::resolve(&named, &daemon) {
             if let Some(notice) = accounts::same_notice(account) {
                 notices.push(notice);
                 continue;
@@ -94,16 +90,13 @@ pub(crate) fn budget(args: Vec<String>) -> ExitCode {
             }
             for status in &statuses {
                 if json {
-                    let mut entry = status.json();
-                    entry["account"] = account.name.clone().into();
-                    listed.push(entry);
+                    listed.push(entry(status, &account.name, account.main()));
                     continue;
                 }
-                let applies = caps[&status.window].applies(now);
+                let applies = account.main().then(|| caps[&status.window].applies(now));
                 println!("  {}", line(status, applies, &shown));
             }
         }
-        notices.extend(token.map(accounts::token_notice));
         if json {
             println!("{}", serde_json::Value::from(listed));
             return ExitCode::SUCCESS;
@@ -135,8 +128,22 @@ pub(crate) fn budget(args: Vec<String>) -> ExitCode {
     super::exit("budget", done)
 }
 
-/// One cap's line: its reading against today's ceiling, then what it does to new runs.
-fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> String {
+/// `status` as `--json` gives it for `account`. An account other than `main` holds and starts no
+/// run, so its `holds` is null and its `line` says only why it has no fresh reading.
+fn entry(status: &Status, account: &str, main: bool) -> serde_json::Value {
+    let mut entry = status.json();
+    entry["account"] = account.into();
+    if !main {
+        entry["holds"] = serde_json::Value::Null;
+        entry["line"] = status.reading.as_ref().err().cloned().into();
+    }
+    entry
+}
+
+/// One cap's line: its reading against today's ceiling, then what it does to new runs. `applies`
+/// says whether the cap's `when` holds now, and is none for an account no run uses, whose line
+/// says nothing of new runs.
+fn line(status: &Status, applies: Option<bool>, shown: &dyn Fn(Timestamp) -> String) -> String {
     let window = status.window;
     let used = match &status.reading {
         Ok((_, reading)) => format!("{}% used", reading.used),
@@ -150,14 +157,17 @@ fn line(status: &Status, applies: bool, shown: &dyn Fn(Timestamp) -> String) -> 
         .set_until
         .map(|until| format!(", set until {}", shown(until)))
         .unwrap_or_default();
-    let state = match &status.verdict {
-        Verdict::Holds { .. } => "new runs wait",
-        Verdict::Unbilled { .. } => "holds nothing: the account is billed by use",
-        Verdict::Open if !applies => "holds nothing outside its when",
-        Verdict::Open => status.starts.as_deref().unwrap_or("new runs start"),
+    let state = match (&status.verdict, applies) {
+        (_, None) => String::new(),
+        (Verdict::Holds { .. }, _) => "; new runs wait".to_owned(),
+        (Verdict::Unbilled { .. }, _) => "; holds nothing: the account is billed by use".to_owned(),
+        (Verdict::Open, Some(false)) => "; holds nothing outside its when".to_owned(),
+        (Verdict::Open, Some(true)) => {
+            format!("; {}", status.starts.as_deref().unwrap_or("new runs start"))
+        }
     };
     let mut line = format!(
-        "{window}: {used} of today's ceiling of {}%{set}; {state}",
+        "{window}: {used} of today's ceiling of {}%{set}{state}",
         status.today.ceiling
     );
     let Some(seen) = &status.shown else {

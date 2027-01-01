@@ -147,15 +147,23 @@ of another account holds or releases a run of `main`.
   `oauthAccount.accountUuid`. A folder whose `.claude.json` names no account has no readings.
 - Only the probe reads another account. It runs with that account's `CLAUDE_CONFIG_DIR`, and the
   [probe's](#the-probe) rules and limits count for each account on its own: a cap that holds for
-  want of a fresh reading, with work waiting, asks for a probe of that account too. The snapshot
-  file and a cap's `source` hold the person's own sessions, so they count for `main` alone.
+  want of a fresh reading, with work waiting, asks for a probe of that account too. No run waits
+  on another account's reading, so the daemon probes one at most once every 30 minutes. The
+  snapshot file and a cap's `source` hold the person's own sessions, so they count for `main`
+  alone.
+- The daemon records its own `CLAUDE_CONFIG_DIR` and token variables in `usage/daemon.json` of
+  Priory home. `priory accounts`, `priory budget` and `GET /api/usage` read `main` from it, so a
+  shell of another account still names the daemon's account `main`, and says that its own
+  `CLAUDE_CONFIG_DIR` differs. Before the daemon recorded anything, they read their own shell's, and
+  say so.
 - Two names whose folders are signed in to one account share one set of readings, and
   `priory accounts` and `priory budget` say so.
 - With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set, every folder would read the one
   account of that credential. The daemon then probes only `main`, and `priory accounts` says why.
 
 `priory budget` shows one block per account, `main` first, and `GET /api/usage` gives each account
-its `name`. The web view's meters show the first account, `main`, alone.
+its `name`. Another account's block says nothing of new runs: its `holds` is null. The web view's
+meters show the first account, `main`, alone.
 
 ### When readings disagree
 
