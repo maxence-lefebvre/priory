@@ -23,7 +23,6 @@ const ITEMS = [
   { kind: "lead", at: ago(240), task: 13, key: "github:acme/shop#219", line: "Open the pull request for ENG-219", ask: 42, answer: "open", by: "agent:lead-7", why: null },
   { kind: "journal", at: ago(10), task: null, key: null, line: "note: deps upgrade, 11 patches merged, 2 majors held", trigger: "deps-upgrade", entry: 3 },
 ];
-const REPORTS = [{ task: 21, date: "2026-12-25", greeting: "Good morning, 3 picks wait on you", put: ago(60), runner: null, key: null }];
 // The server sends the range's failures whole, apart from the paged items.
 const page = (items, more = false) => {
   const failures = items.filter((item) => item.kind === "failed");
@@ -94,12 +93,11 @@ const INBOX = {
   unrouted: { owned: [{ resource: "example/shop#212", task: { id: 12, key: "ENG-212", state: "done", workflow: "implement" }, events: [event("review")] }], other: [], unheard: [], dropped: [] },
 };
 
-const seeded = (read, reports = REPORTS) => (cache) => {
+const seeded = (read) => (cache) => {
   cache.setQueryData(keyOf("links"), []);
   cache.setQueryData(costs("workflow").queryKey, COSTS);
   cache.setQueryData(attention().queryKey, ATTENTION);
   cache.setQueryData(inbox().queryKey, INBOX);
-  cache.setQueryData(keyOf("reports"), reports);
   if (read instanceof Error) cache.getQueryCache().build(cache, { queryKey: history(null).queryKey }).setState({ status: "error", error: read, data: undefined });
   else if (read) cache.setQueryData(history(null).queryKey, { pages: [read], pageParams: [null] });
 };
@@ -114,14 +112,12 @@ export default {
 /** The night in one feed: what went wrong, what a machine answered, what landed, the notes. */
 export const Night = { parameters: { seed: seeded(page(ITEMS, true)) } };
 
-export const Empty = { parameters: { seed: seeded(page([]), []) } };
+export const Empty = { parameters: { seed: seeded(page([])) } };
 
 export const Failed = { parameters: { seed: seeded(Object.assign(new Error("/api/history answered 503"), { status: 503, path: "/api/history" })) } };
 
 /** A read that has not answered yet. */
 export const Slow = { parameters: { seed: seeded(null) } };
-
-export const Reports = { args: { href: "/history?kind=report" }, parameters: { seed: seeded(null) } };
 
 /** The feed at 1440 px with Machine coverage beside it: the offline laptop is named once, with what reaches here. */
 export const Coverage = {
@@ -131,7 +127,7 @@ export const Coverage = {
     await waitFor(() => expect(canvasElement.querySelector(".haside .offline")).not.toBeNull());
     await expect(canvasElement.querySelectorAll(".offline")).toHaveLength(1);
     await expect(canvasElement.querySelector(".haside .offline").textContent).toMatch(/^laptop is offline, last seen /);
-    await expect(canvasElement.querySelector(".haside").textContent).toContain("only its merges, reports and journal entries reach here");
+    await expect(canvasElement.querySelector(".haside").textContent).toContain("only its merges and journal entries reach here");
   },
 };
 
@@ -140,7 +136,7 @@ const many = Array.from({ length: 500 }, (_, at) => ({ kind: at % 4 ? "merge" : 
 /** A week of 500 entries in one read: every row draws, and the page scrolls. */
 export const FiveHundred = {
   args: { href: "/history?range=week" },
-  parameters: { seed: (cache) => { seeded(null, [])(cache); cache.setQueryData(history(sinceOf("week", Date.now())).queryKey, { pages: [page(many)], pageParams: [null] }); } },
+  parameters: { seed: (cache) => { seeded(null)(cache); cache.setQueryData(history(sinceOf("week", Date.now())).queryKey, { pages: [page(many)], pageParams: [null] }); } },
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelectorAll(".hrow")).toHaveLength(500));
   },

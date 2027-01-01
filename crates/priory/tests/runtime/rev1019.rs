@@ -27,7 +27,7 @@ fn rev1019_a_duration_called_again_leaves_one_check() {
 #[test]
 fn rev1019_a_revived_parent_can_leave_its_dropped_check_again() {
     let mut setup = leaving("rev-again");
-    let call = check_later("Compare errors", "2026-12-31T00:00:00Z");
+    let call = check_later("Compare errors", &in_30_days());
     setup.calls(&[
         json!([call.clone(), result("failed")]),
         json!([call, result("passed")]),

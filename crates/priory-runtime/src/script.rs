@@ -15,6 +15,7 @@ pub struct Script {
     log: PathBuf,
     timeout: Duration,
     started: Instant,
+    kept: usize,
 }
 
 /// Starts `run` with `sh -c` and `env` in `home`, writing its output to `log`.
@@ -264,6 +265,7 @@ fn start(
         log: log.to_path_buf(),
         timeout,
         started: crate::clock::stopwatch(),
+        kept: KEPT,
     })
 }
 
@@ -326,6 +328,11 @@ impl Script {
         self.child.id()
     }
 
+    /// Keeps the last `bytes` of its output in place of `KEPT`, for a line longer than that.
+    pub fn keep(&mut self, bytes: usize) {
+        self.kept = bytes;
+    }
+
     /// Lets a script from `spawn_held` run its command.
     pub fn release(&mut self) {
         if let Some(mut stdin) = self.child.stdin.take() {
@@ -350,7 +357,7 @@ impl Script {
             }
             Err(error) => format!("cannot wait for it: {error}"),
         };
-        Some((status, collect(&self.log)))
+        Some((status, collect_tail(&self.log, self.kept)))
     }
 }
 
@@ -361,11 +368,23 @@ pub fn timed_out(timeout: Duration) -> String {
 
 /// The last `KEPT` bytes of `log`, read without loading the rest, then removes it.
 pub fn collect(log: &Path) -> String {
+    collect_tail(log, KEPT)
+}
+
+/// The last `KEPT` bytes of `text`, as `collect` keeps them of a log.
+pub fn tail(text: &str) -> String {
+    let bytes = text.as_bytes();
+    String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(KEPT)..])
+        .trim()
+        .to_owned()
+}
+
+fn collect_tail(log: &Path, bytes: usize) -> String {
     let mut kept = Vec::new();
     if let Ok(mut file) = File::open(log) {
         let length = file.metadata().map_or(0, |metadata| metadata.len());
-        let _ = file.seek(SeekFrom::Start(length.saturating_sub(KEPT as u64)));
-        let _ = file.take(KEPT as u64).read_to_end(&mut kept);
+        let _ = file.seek(SeekFrom::Start(length.saturating_sub(bytes as u64)));
+        let _ = file.take(bytes as u64).read_to_end(&mut kept);
     }
     let _ = fs::remove_file(log);
     String::from_utf8_lossy(&kept).trim().to_owned()

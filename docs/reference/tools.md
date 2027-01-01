@@ -5,6 +5,10 @@ sleep until an event. This page lists each tool with its arguments, and with its
 refusals where it has them. [Tools](../daemon/tools.md) explains how a run uses them: which tools end a turn, how a
 subscription carries events, and how the task moves on.
 
+An argument whose schema is an object or an array may also come as a JSON string of that type,
+such as `"any": "[{\"type\": \"time\", \"until\": \"1 hour\"}]"`. The server parses it before the
+tool reads it. A string that does not parse to that type reaches the tool as it is.
+
 ## `result(outcome, summary, evidence?, commit?, reason?, confidence?, rationale?, branches?, risk?, goal?, testing?, brief?, verification?, feedback?, replies?, batch?, links?)`
 
 `result` stores the run's result and ends the step. Nothing can change or delete a stored result.
@@ -96,7 +100,7 @@ it sorts an item as `persons-call` and no ask of the task names the item's URL i
 so a later result need not name it. One refusal names every item without a class. A `result`
 cannot coexist with an open ask, so the agent asks, reads the answer in its next turn and then
 sends the result. That holds for an earlier run's open ask too: a run woken by a schedule tick or an
-event gets `run <id> already waits on ask <n>` until the person answers. The refusals read:
+event gets `run <id> already waits on ask <n>: end your turn; the answer or event arrives as your next prompt` until the person answers. The refusals read:
 
 ```text
 feedback item https://github.com/owner/name/pull/57#discussion_r803 has no class: feedback must be an object from each item's URL to trivial, nothing-to-do or persons-call
@@ -230,7 +234,7 @@ turn and sleeps with no process. The person's answer arrives as its next prompt 
 | `nextAction` | What the agent does once it has the answer                           |
 | `command`    | An object: a command that an answer runs (see Commands an answer runs) |
 | `confidence` | `high`, `medium` or `low`: how sure the agent is that its recommendation is what the person would pick (see Confidence) |
-| `rationale`  | Why, in one line of at most 200 characters a person can check later |
+| `rationale`  | Why, in one line of at most 200 characters a person can check later. Without a `confidence`: why the agent has no preference |
 | `review`     | A boolean: `true` when the ask asks a person to look at a design, an artifact, screenshots or a recording (see Review asks) |
 | `links`      | Up to 10 links a person opens before answering (see Links)          |
 | `plans`      | Up to 2 paths of Markdown files in the task's worktree, shown in the ask's Plan section (see [Plans an asker attaches](../daemon/asks.md#plans-an-asker-attaches)) |
@@ -241,9 +245,10 @@ An ask whose question, title or text names a local Markdown file, by absolute pa
 pass it in `plans`.
 
 The ask's text, and any plan it shows, can show pictures and videos beneath `.priory/` as Markdown
-images, such as `![Before: 12 rows](.priory/before.png)`. The reply ends with `<path> shows no
-picture: <why>` for each one Priory refused, and the ask is stored all the same (see [Pictures in
-an ask](../daemon/asks.md#pictures-in-an-ask)).
+images, such as `![Before: 12 rows](.priory/before.png)`. When a picture's own file keeps it from
+showing, the ask is refused and stores nothing: the reply says `<path> shows no picture: <why>` for
+each such picture. A picture only the shared limits refuse is listed the same way in the reply of
+a stored ask (see [Pictures in an ask](../daemon/asks.md#pictures-in-an-ask)).
 
 `priory asks` and `priory asks --json` show them, the JSON as `title`, `text`, `what_waits`,
 `next_action` and `command`. `priory asks --all --json`, `/api/asks` and the task page's API carry
@@ -254,8 +259,14 @@ an ask](../daemon/asks.md#pictures-in-an-ask)).
 The tool refuses a `confidence` with no `rationale`, a rationale with a line break or over 200
 characters, a confidence other than `high`, `medium` or `low`, and a confidence on an ask whose
 `recommendation` is not one of its `options`, word for word. Each refusal names its reason, such as
-`a confidence needs a rationale: one line on why`. An ask without a confidence behaves as one did
-before, and an ask with no options takes no confidence.
+`a confidence needs a rationale: one line on why`. An ask with no options takes no confidence.
+
+An ask with options needs a `confidence`, a `rationale`, or both. The tool refuses one with neither,
+whatever its recommendation, with `an ask with options needs a confidence: add confidence (high,
+medium or low) and a one-line rationale on why. With no preference, leave confidence out, and say
+why in rationale`. A `rationale` with no confidence says why the agent has no preference: its
+recommendation may then be empty. Such an ask stores no confidence, so no automatic answer takes it.
+An outside ask, from `priory ask`, needs neither.
 
 With a confidence, the tool also takes a recommendation that starts with one option and goes on
 with its why, such as `sqlite: one file`. The option ends at a `:`, `,`, `;`, `.` or ` -` followed
@@ -481,6 +492,14 @@ Or until the pull request closes or a Linear blocker is Done, whichever comes fi
   { "type": "pull_request", "repo": "owner/name", "pull_request": 57 },
   { "type": "linear_state", "issue": "ENG-7", "state": "Done" }
 ] }
+```
+
+When red checks come from outside the pull request, such as a broken base branch that another pull
+request repairs, the agent waits on that pull request instead of sending its result again. Every
+red-check wake line says so. The close of #9, merged or not, wakes it:
+
+```json
+{ "on": { "type": "pull_request", "repo": "owner/name", "pull_request": 9 } }
 ```
 
 [waits.md](../daemon/waits.md) lists every condition.
@@ -1119,9 +1138,11 @@ its next tool call. The tool refuses a task without a live run that holds a gran
 task, and a seventh ask of one task within an hour. The note's title is `The jam agent asked task
 <id> to release its <memory> grant`. The reply is `task 1 has your message; a person gets a note`.
 
-## `report(date, since, greeting, sections, links?)`
+## `report(date, since, greeting, headline?, line?, sections, links?)`
 
-`report` stores the task's report: ordered sections of rows, some with a pick. It replaces the
+`report` stores the task's report: ordered sections of rows, some with a pick, or of blocks:
+numbers, a chart, a table or prose ([Blocks](../daemon/reports.md#blocks)). `headline` titles it in
+the list of reports and `line` sums it up. It replaces the
 task's report and keeps the choices already made. It does not end the turn. A pick or a comment on
 a row arrives as the next prompt; the agent answers a comment with `priory report reply`. See
 [reports.md](../daemon/reports.md). `links` lists up to 10 links, which the report page draws under

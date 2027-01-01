@@ -3,6 +3,7 @@
 //! runner's report goes to that runner, which applies it and says so (docs/daemon/runners.md).
 
 use super::{Error, send, stamped, submission};
+use crate::sections::anchors::Anchor;
 use crate::sections::{self, Choice, Comment, Remark};
 use crate::trace::Trace;
 use herdr_bus::Message;
@@ -339,11 +340,38 @@ pub(super) fn apply(
     // A refused write leaves nothing behind, while the message itself is still recorded.
     tx.execute_batch("SAVEPOINT reported")?;
     let done = match message.kind.as_str() {
+        // Several comments say `several`, which a release before them refuses as malformed.
+        REPORT_COMMENTED if data["comment"] == "several" => {
+            match sections::comments::from_message(data) {
+                Ok(sent) => sections::comments::send_in(tx, &sent, trace.factory)?,
+                Err(why) => Err(why),
+            }
+        }
+        // A comment on a part other than a row by its id says `anchor`, which a release before
+        // anchors refuses as malformed rather than storing it on a row.
+        REPORT_COMMENTED if data["comment"] == "anchor" => {
+            match serde_json::from_value::<Anchor>(data["anchor"].clone()) {
+                Ok(anchor) => {
+                    let comment = Comment {
+                        comment: Remark::Comment,
+                        on: String::new(),
+                        anchor: Some(anchor),
+                        text: data["text"].as_str().map(str::to_owned),
+                        expected: data["expected"].as_i64(),
+                        session: None,
+                        report: Some(task.to_string()),
+                    };
+                    sections::comment_in(tx, &comment, None, trace.factory)?
+                }
+                Err(error) => Err(format!("a malformed anchor: {error}")),
+            }
+        }
         REPORT_COMMENTED => match serde_json::from_value::<Remark>(data["comment"].clone()) {
             Ok(remark) => {
                 let comment = Comment {
                     comment: remark,
                     on: data["on"].as_str().unwrap_or_default().to_owned(),
+                    anchor: None,
                     text: data["text"].as_str().map(str::to_owned),
                     expected: data["expected"].as_i64(),
                     session: None,
@@ -594,5 +622,41 @@ mod tests {
             (superseded, older, waiting(&tx)),
             (vec![(3, 1)], None, vec![])
         );
+    }
+
+    #[test]
+    fn several_comments_from_another_machine_apply_together_and_an_unknown_kind_stores_nothing() {
+        let factory = sections::comments::tests::factory();
+        let mut db = sections::comments::tests::reported(&factory);
+        let trace = Trace {
+            factory: &factory,
+            revision: None,
+            machine: None,
+            runner: Some("a".into()),
+            usage: |_, _| None,
+        };
+        let comments = json!([{ "row": "r1", "text": "One" }, { "row": "r2", "text": "Two" }]);
+        let sent = |comment: &str, submission: &str| {
+            let data = json!({ "task": 1, "comment": comment, "comments": comments,
+                               "expected": 1, "submission": submission });
+            Message::new(REPORT_COMMENTED, data)
+        };
+        let threads = |tx: &Transaction| -> (i64, i64) {
+            tx.query_row(
+                "SELECT (SELECT count(*) FROM row_comments), revision FROM reports",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+        };
+        let tx = db.transaction().unwrap();
+
+        // A release before several comments reads `several` as it reads this unknown kind.
+        let unknown = apply(&tx, &sent("plural", "s1"), "a", &trace).unwrap();
+        let before = threads(&tx);
+        let several = apply(&tx, &sent("several", "s2"), "a", &trace).unwrap();
+
+        assert_eq!((unknown, before), ("refused", (0, 1)));
+        assert_eq!((several, threads(&tx)), ("applied", (2, 2)));
     }
 }

@@ -37,6 +37,8 @@ pub(super) enum Write<'a> {
     Ack,
     Add,
     Comment(sections::Remark),
+    /// A person's comments on one report, sent together.
+    Comments,
     Pick,
     Act(&'a str, &'a str),
     Subscribe,
@@ -77,6 +79,7 @@ impl<'a> Write<'a> {
             "/api/request" => return Some(Write::Add),
             "/api/reports/pick" => return Some(Write::Pick),
             "/api/reports/comment" => return Some(Write::Comment(sections::Remark::Comment)),
+            "/api/reports/comments" => return Some(Write::Comments),
             "/api/reports/reply" => return Some(Write::Comment(sections::Remark::Reply)),
             "/api/reports/resolve" => return Some(Write::Comment(sections::Remark::Resolve)),
             "/api/reports/reopen" => return Some(Write::Comment(sections::Remark::Reopen)),
@@ -346,11 +349,13 @@ struct PickBody {
     report: Option<String>,
 }
 
-/// A comment endpoint's body: `row` for a new thread, else `comment`; `revision` as `--expected`.
+/// A comment endpoint's body: `row` or `anchor` for a new thread, else `comment`; `revision` as
+/// `--expected`.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CommentBody {
     row: Option<String>,
+    anchor: Option<sections::anchors::Anchor>,
     comment: Option<SnoozeId>,
     text: Option<String>,
     revision: Option<i64>,
@@ -363,12 +368,23 @@ pub(super) fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<section
     let body: CommentBody =
         serde_json::from_slice(body).map_err(|error| Reply::error(400, &error.to_string()))?;
     let new = remark == sections::Remark::Comment;
-    let on = match (new, body.row, body.comment) {
-        (true, Some(row), None) => row,
-        (false, None, Some(SnoozeId::Number(comment))) => comment.to_string(),
-        (false, None, Some(SnoozeId::Name(comment))) => comment,
-        (true, ..) => return Err(Reply::error(400, "send the row, not a comment")),
-        (false, ..) => return Err(Reply::error(400, "send the comment, not a row")),
+    let (on, anchor) = match (new, body.row, body.anchor, body.comment) {
+        (true, Some(row), None, None) => (row, None),
+        (true, None, Some(anchor), None) => (String::new(), Some(anchor)),
+        (false, None, None, Some(SnoozeId::Number(comment))) => (comment.to_string(), None),
+        (false, None, None, Some(SnoozeId::Name(comment))) => (comment, None),
+        (true, ..) => {
+            return Err(Reply::error(
+                400,
+                "send the row or the anchor, not both, and no comment",
+            ));
+        }
+        (false, ..) => {
+            return Err(Reply::error(
+                400,
+                "send the comment, not a row or an anchor",
+            ));
+        }
     };
     if new != body.revision.is_some() {
         return Err(Reply::error(400, "send revision with a new comment only"));
@@ -383,11 +399,33 @@ pub(super) fn remark_of(remark: sections::Remark, body: &[u8]) -> Result<section
     Ok(sections::Comment {
         comment: remark,
         on,
+        anchor,
         text: body.text,
         expected: body.revision,
         session: None,
         report: body.report,
     })
+}
+
+/// The comments line the comments endpoint's body sends, with its call id.
+pub(super) fn comments_of(
+    body: &[u8],
+) -> Result<crate::tools::Called<sections::comments::Line>, Reply> {
+    serde_json::from_slice::<sections::comments::Body>(body)
+        .map(sections::comments::Body::line)
+        .map_err(|error| Reply::error(400, &error.to_string()))
+}
+
+/// A refusal of comments sent together: `422` names the comment refused by its place, counted from
+/// 1, so the page keeps the drafts and marks that one.
+pub(super) fn comments_refusal(status: u16, refused: &str) -> Reply {
+    match sections::comments::refused_at(refused) {
+        Some(comment) => Reply::json(
+            422,
+            serde_json::json!({ "error": refused, "comment": comment }).to_string(),
+        ),
+        None => Reply::error(status, refused),
+    }
 }
 
 /// The choice the pick endpoint's body sends.

@@ -89,10 +89,12 @@ It redacts the text, and prints at most `N` bytes."#,
         summary: "Stores and reads reports, or measures steps",
         usage: &[
             "priory report put TASK FILE|- [--link TITLE=URL]...",
-            "priory report show [TASK] [--json]",
-            "priory report list [--json]",
+            "priory report show [TASK | --series SERIES [--date YYYY-MM-DD]] [--json]",
+            "priory report list [--series SERIES] [--abbot ABBOT] [--json]",
             "priory report pick PICK OPTION --expected REVISION [--task TASK]",
             "priory report comment ROW --expected REVISION TEXT [--task TASK]",
+            "priory report comment --anchor KIND [--section SECTION] [--label LABEL] [--index N] --expected REVISION TEXT --task TASK",
+            "priory report comment --batch FILE",
             "priory report (reply COMMENT TEXT | resolve COMMENT | reopen COMMENT) [--task TASK]",
             "priory report [DIR] --workflow <name> [--since <instant-or-duration>] [--cost] [--by lane]",
             "priory report risk [DIR] [--workflow <name>] [--since <instant-or-duration>] [--by lane] [--json]",
@@ -105,11 +107,20 @@ It redacts the text, and prints at most `N` bytes."#,
         about: r#"Stores and reads the reports workflows write, acts on their picks and comments, or measures
 steps.
 
-`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them. They
-include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`put` stores a report a workflow wrote, `show` prints the last one, and `list` lists them by
+headline. They include every runner's reports: `TASK` is `<runner>:<number>` for another runner's.
+`list --series` and `--abbot` keep the reports of one series or one abbot, and `list --series` also
+lists the runs of that series that wrote no report, under `missing`. `show --series` prints the
+series' newest report, or with `--date` the last one written of that date, and fails naming the
+nearest dates when that date has none. `show` prints a section's block as text: each number or
+chart point on a line, a table in aligned columns, and prose line by line.
 
-`pick` picks an option of a report, and `comment` comments on a row. `reply`, `resolve` and
-`reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
+`pick` picks an option of a report, and `comment` comments on a row, or with `--anchor` on any
+part: `headline`, a `stat` or `chart` point by `--label`, a `prose` paragraph, a `table` row or a
+`row` without an id by `--index`, each in `--section`. `comment --batch` sends up to 20 comments on
+one report from a JSON file, as `POST /api/reports/comments` takes them: it stores all or none and
+wakes the report's agent once. `show` prints every thread under Comments.
+`reply`, `resolve` and `reopen` act on a comment. On another runner's report, `COMMENT` is `<runner>:<id>`, and the write
 goes to that runner through the log. A run cannot write on another runner's report.
 
 The other forms measure: `--workflow` prints outcome counts and rates per step, `risk` the share of
@@ -135,12 +146,41 @@ investigators and debate steps did."#,
                 "adds a link to the report put stores, checked and warned on as priory ask does",
             ),
             (
+                "--anchor KIND",
+                "with comment: the kind of part, row, headline, stat, chart, prose or table",
+            ),
+            (
+                "--batch FILE",
+                "with comment: sends the comments of a JSON file of report, revision, call and comments together",
+            ),
+            ("--section SECTION", "with --anchor: the section's id"),
+            (
+                "--label LABEL",
+                "with --anchor stat or chart: the number's or the point's label",
+            ),
+            (
+                "--index N",
+                "with --anchor prose, table or row: the paragraph's or row's place, from 0",
+            ),
+            (
                 "--expected REVISION",
                 "refuses it once the report's revision differs",
             ),
             (
                 "--task TASK",
                 "the report a pick or comment is on: a number here, RUNNER:TASK on another runner; needed when reports of more than one machine hold the pick or row",
+            ),
+            (
+                "--series SERIES",
+                "lists only the reports of that series, such as trigger/morning, and its runs that wrote none; show prints its newest report",
+            ),
+            (
+                "--abbot ABBOT",
+                "lists only the reports that abbot wrote, by its id, and those with no writer whose series is a trigger it owns in PRIORY_FACTORY's factory",
+            ),
+            (
+                "--date YYYY-MM-DD",
+                "with show --series, the report of that date, the last written when it has several",
             ),
             ("--workflow <name>", "the workflow to measure"),
             ("--since <instant-or-duration>", "the window to measure"),
@@ -263,7 +303,7 @@ compares two commits of the factory on a benchmark."#,
         verb: "cases",
         summary: "Mines cases from a repository's past commits, and seals a share of them",
         usage: &[
-            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
+            "priory cases mine [REPO] --out DIR --state DIR [--commit REV]... [--since REV] [--stop-at N] [--minutes N] [--tries N] [--sealed DIR] [--work DIR] [--target DIR] [--workflow NAME] [--ends-at STEP] [--repo OWNER/NAME]",
             "priory cases seal BANK --sealed DIR --salt FILE [--share FRACTION]",
         ],
         about: r#"Mines cases from a repository's past commits, and seals a share of them.
@@ -273,9 +313,12 @@ Rust tests pass 3 times at the commit, and fail or do not compile on its parent 
 tests applied, becomes a case folder in the `--out` folder, with its tests and the fixtures they
 read in `hidden.patch`. No model runs, but the old commits' code runs as you, with no sandbox. It
 logs each commit tried in `mined.jsonl` in the `--state` folder, which also holds the worktree it
-makes and the cargo target, outside the case bank and every git checkout. It skips the commits already logged, and
-prints how many it tried, the valid cases by kind and the others by reason. A signal stops it,
-with cargo and the tests cargo runs.
+makes and the cargo target, outside the case bank and every git checkout. It builds and tests in
+four phases: the commit, then the parent with the hidden files, each in its own target folder.
+Each run works for `--minutes` and resumes the phases an earlier run left. It skips the commits
+already logged and the cases in `--sealed`, and prints how many it tried, the valid cases by kind
+and the others by reason. It exits 75 when a commit is left to try again: run it again, as with
+`priory memory acquire`. A signal stops it, with cargo and the tests cargo runs.
 
 `seal` moves the cases that a salted hash of their key puts in the sealed share, 0.3 by default,
 from BANK to DIR. It makes DIR with mode 700 and refuses one inside the bank or a git work tree.
@@ -291,10 +334,17 @@ it."#,
             ),
             ("--commit REV", "a commit to try, instead of the history"),
             ("--since REV", "try only the commits after REV"),
-            ("--stop-at N", "stop once DIR holds N valid cases"),
+            (
+                "--stop-at N",
+                "stop once DIR and the `--sealed` folder hold N cases",
+            ),
             (
                 "--minutes N",
-                "how long one cargo test may run, 20 by default",
+                "how long one run works, 9 by default, so it ends inside a 10 minute memory grant",
+            ),
+            (
+                "--tries N",
+                "the tries a commit gets before a timeout or a fault is its verdict, 3 by default",
             ),
             (
                 "--work DIR",
@@ -313,7 +363,10 @@ it."#,
                 "the step a replay ends at, open-pr by default",
             ),
             ("--repo OWNER/NAME", "the repository a case names"),
-            ("--sealed DIR", "where the sealed cases go"),
+            (
+                "--sealed DIR",
+                "where the sealed cases go. `mine` skips the commits whose case is there",
+            ),
             ("--salt FILE", "the salt of the hash"),
             (
                 "--share FRACTION",

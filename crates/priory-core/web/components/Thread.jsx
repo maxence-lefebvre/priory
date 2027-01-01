@@ -8,9 +8,10 @@ import { droppedLinks } from "../cards.js";
 import { handled, eventWords } from "../inbox.js";
 import { STATES, role } from "../icons.js";
 import { tokenText } from "../runs.js";
-import { taskLabel } from "../tasks.js";
+import { sayId, taskLabel } from "../tasks.js";
 import { useMinute } from "../hooks/useScreen.js";
 import { Icon, Tile } from "./Icon.jsx";
+import { countOf } from "./Chart.jsx";
 import { LinkCards } from "./LinkCards.jsx";
 import { Mark } from "./Mark.jsx";
 import { Markdown } from "./Md.jsx";
@@ -95,6 +96,22 @@ const Result = memo(function Result({ id, result, repo }) {
   );
 });
 
+// A code step's JSON result: program output, so its summary is plain text and the object sits in a fold.
+const CodeStep = memo(function CodeStep({ id, step }) {
+  const summary = typeof step.result.summary === "string" ? step.result.summary : "";
+  const lines = JSON.stringify(step.result, null, 2).split("\n");
+  return (
+    <Entry id={id} kind="code" mark={<Tile state={STATES[step.status] ? step.status : "done"} size="sm" />} who={<>{`${step.step}, ${step.status}`}<span className="meta"><Icon name="terminal" size="s15" />Code step</span></>} time={step.created}>
+      {summary ? <p className="said">{summary}</p> : null}
+      <details className="jres">
+        <summary><Icon name="chevron-right" size="s15" /><span>JSON result</span><span className="count">{countOf(lines, "line")}</span></summary>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the object scrolls inside its box, so a keyboard must reach it */}
+        <div className="jbox" role="region" tabIndex={0} aria-label={`JSON result of ${step.step}`}><pre className="mono">{lines.join("\n")}</pre></div>
+      </details>
+    </Entry>
+  );
+});
+
 // A prompt's state as a tile: delivered, waiting to be typed, being typed, or withdrawn.
 const INBOX_TILES = { confirmed: "done", queued: "queued", attempted: "running", uncertain: "prompt", withdrawn: "dropped" };
 
@@ -141,10 +158,11 @@ const Carried = memo(function Carried({ id, carried }) {
 
 const Row = memo(function Row({ row, task, nameOf }) {
   if (row.kind === "carried") return <Carried id={row.id} carried={row.item} />;
-  if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state)} level={task.auto_answer} />;
+  if (row.kind === "ask") return <Answered id={row.id} ask={row.item} live={!ENDED.includes(task.state) && sayId(task) != null} level={task.auto_answer} />;
   if (row.kind === "withdrawn") return <Withdrawn id={row.id} ask={row.item} />;
   if (row.kind === "event") return <Event id={row.id} event={row.item} task={task.id} nameOf={nameOf} />;
   if (row.kind === "result") return <Result id={row.id} result={row.item} repo={task.repo} />;
+  if (row.kind === "step") return <CodeStep id={row.id} step={row.item} />;
   const run = String(row.item.id);
   return <Run id={row.id} run={row.item} runner={task.runner} scores={(task.scores || []).filter((score) => score.run === run)} context={(task.context || []).filter((line) => line.run === run)} />;
 });

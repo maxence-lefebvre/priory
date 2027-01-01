@@ -40,6 +40,9 @@ fn checked(
     Ok((confidence, rationale))
 }
 
+/// Why the tool refuses an ask with options that states neither a confidence nor a rationale.
+const UNSTATED: &str = "an ask with options needs a confidence: add confidence (high, medium or low) and a one-line rationale on why. With no preference, leave confidence out, and say why in rationale";
+
 /// What may follow an option, then a space, to start the why an agent wrote after it. An em
 /// dash or a bracket after a space starts one too.
 const SEPARATORS: [&str; 5] = [":", ",", ";", ".", " -"];
@@ -160,6 +163,9 @@ pub(super) fn ask(
             stated,
             why,
         } = confidence(arguments, &options, text(arguments, "recommendation")?)?;
+        if !options.is_empty() && stated == (None, None) {
+            return Err(UNSTATED.to_owned());
+        }
         let links = crate::links::check(&arguments["links"], &crate::evidence::secrets(factory))?;
         let review = match &arguments["review"] {
             Value::Null => false,
@@ -195,6 +201,16 @@ pub(super) fn ask(
             Err(error) => return Ok(Err(error)),
         };
     let (links, attached, approves) = links;
+    let shown = [Some(question.as_str()), described[1].as_deref()]
+        .into_iter()
+        .flatten()
+        .map(Into::into)
+        .chain(attached.iter().flat_map(crate::plan::Attachment::texts));
+    let folder = worktree.as_deref().map(Path::new);
+    let pictures = crate::pictures::Pictures::read_for_task(tx, run.task, folder, shown)?;
+    if let Some(refused) = unfit(&pictures) {
+        return Ok(Err(refused));
+    }
     let unattached = match attached {
         Some(_) => None,
         None => unattached(&question, &described),
@@ -265,7 +281,7 @@ pub(super) fn ask(
         attached.store(tx, id)?;
     }
     crate::plan::carried::mark(tx, id, &approves, None)?;
-    let unshown = crate::pictures::take(tx, id, worktree.as_deref().map(Path::new))?;
+    pictures.store(tx, id)?;
     if review {
         tx.execute("INSERT INTO ask_reviews (ask) VALUES (?1)", [id])?;
     }
@@ -295,10 +311,21 @@ pub(super) fn ask(
     let hint = unattached
         .map(|path| plan_hint(&path, "the plans field"))
         .unwrap_or_default();
-    let unshown = unshown_hint(&unshown);
+    let unshown = unshown_hint(&pictures.refused());
     Ok(Ok(format!(
         "ask {id} stored: end your turn now; the answer arrives as your next prompt{hint}{unshown}"
     )))
+}
+
+/// Why an ask is not stored when a picture it names will not show because of its own file.
+fn unfit(pictures: &crate::pictures::Pictures) -> Option<String> {
+    let unfit = pictures.unfit();
+    (!unfit.is_empty()).then(|| {
+        format!(
+            "ask not stored, since a picture it names will not show: {}. Put each file in place, or take the picture out of the text, then ask again. An image inside a fenced code block names no file",
+            unfit.join("; ")
+        )
+    })
 }
 
 /// The local Markdown file an ask's question, title or text names, when it attaches no plan.
@@ -451,9 +478,12 @@ pub fn ask_outside(
     let shown = [Some(&question), texts[3].as_ref()]
         .into_iter()
         .flatten()
-        .map(String::as_str)
+        .map(|text| text.as_str().into())
         .chain(attached.iter().flat_map(crate::plan::Attachment::texts));
     let pictures = crate::pictures::Pictures::read(folder, shown);
+    if let Some(refused) = unfit(&pictures) {
+        return Ok(Err(refused));
+    }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO asks (kind, name, question, options, recommendation, tradeoff, title, text,

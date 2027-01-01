@@ -245,11 +245,17 @@ a plan the asker attaches. Priory reads each file when the ask is stored, from t
 It keeps the bytes with that revision. The web view draws the stored bytes, never the file as it
 is now, so a person approves what they saw.
 
-Priory reads a relative path from that folder first. When the folder has no such file, it reads
-the path beneath `.priory/`, so a plan in `.priory/` can name `![Shot](shot.png)` beside itself,
-as a Markdown renderer resolves it. The path from the folder wins when both files exist, even when
-it lies outside `.priory/` and is refused. A plan in a subfolder of `.priory/` names its pictures
-from `.priory/` or from the folder, not from its own subfolder.
+Priory looks for a relative path in up to three places, in this order:
+
+1. Beside the plan that names it, when that plan lies in `.priory/` or one of its subfolders. A
+   plan at `.priory/shots/plan.md` can name `![Shot](shot.png)` as a Markdown renderer resolves it.
+2. Beneath `.priory/`.
+3. In the folder itself.
+
+The first file that would show wins, so a copy or a symlink at the folder's root never hides the
+good file in `.priory/`. A path that starts with `.priory/` and an absolute path are read from the
+folder only. When no place shows a picture, the reason comes from the first file Priory found and
+refused. When it found no file at all, the reason says so.
 
 The web view draws a picture where its text names it, in the Desk's card, on the ask page and in
 the task's thread. Its caption is the image's alt text, with the path under it. A tap opens it
@@ -270,17 +276,39 @@ A file shows when all of these hold, or the ask shows its caption and why in its
 4. Its first bytes are a PNG, JPEG, WebP, GIF, MP4 or WebM file, whatever its name. An SVG or an
    HTML file is refused, since it can carry script.
 
-The ask is stored all the same. The `ask` tool's reply, and `priory ask` on stderr, says `<path>
-shows no picture: <why>` for each file refused. An image on the web, an image inside a code fence
-and a path Markdown does not mark as an image stay text and are not read. Past 20 pictures, one
-more row says that it and the rest are not shown, and Priory reads no further names.
+When a rule from 1, 2 or 4, or the 10 MB of one file, keeps a picture from showing, the ask is
+refused and stores nothing. The `ask` tool's reply, and `priory ask` on stderr with exit 1, says
+`<path> shows no picture: <why>` for each such picture, then: put each file in place, or take the
+picture out of the text, then ask again. A refused call opens no ask, ends no turn, wakes no lead
+and sends no push. The same ask again is refused the same way until its files are fixed, and an
+outside ask's earlier revision stays as it was.
+
+A picture that only the shared limits refuse, the 20 files or the 50 MB of a task or an outside
+ask, does not refuse the ask. Nor does an ask with no folder to read from. Such an ask is stored
+with each refused picture's caption and reason in its place, and the reply lists them the same
+way. An image on the web, an image inside a code fence and a path Markdown does not mark as an
+image stay text and are not read, so quote a Markdown image in a fenced block. Past 20 pictures,
+one more row says that it and the rest are not shown, and Priory reads no further names.
+
+A reason names no machine path. It names the folder the file belongs in, such as `there is no file
+shot.png in .priory/shots/` or `put the file itself in .priory/, not a symlink or a file outside
+.priory/`. An asker that attaches a committed document whose images lie outside `.priory/`
+attaches a copy in `.priory/` with its images beside it.
+
+Only an agent's `ask` and an outside ask are refused. The asks Priory opens itself, such as an
+approval step's or the next revision an answer asks, are stored with their refused pictures in
+place, as above.
 
 An answer checks the pictures as it checks a plan. When one changed, went or can no longer be
-read, Priory refuses the answer and asks again as the next revision, with the new bytes. A
-picture the limits refused is not compared, since another ask's pictures move them. An
-outside ask asked again with other pictures gets a new revision. `priory asks --json` lists them
-as the ask's `pictures`, and `priory task ID --json` as its `plan_file`'s, and
-`/api/asks/{ask}/pictures/{n}?v=SHA256` serves each by the hash of its bytes ([serve.md](../reference/serve.md#an-asks-pictures)).
+read, Priory refuses the answer and asks again as the next revision, with the new bytes. When a
+picture showed none and still shows none, nothing changed, whatever the reason. A picture the
+limits refused is not compared, since another ask's pictures move them. An outside ask asked again
+with other pictures gets a new revision. `priory asks --json` lists them as the ask's `pictures`,
+and `priory task ID --json` as its `plan_file`'s, and `/api/asks/{ask}/pictures/{n}?v=SHA256`
+serves each by the hash of its bytes ([serve.md](../reference/serve.md#an-asks-pictures)).
+
+An ask that an older release stored read the folder first and `.priory/` second. It keeps its
+answer while that order still finds the same file.
 
 Priory drops the bytes 30 days after the ask is answered or withdrawn, or after its task ends,
 and those of an outside ask still open after 90 days. The rows keep each picture's hash, with the
@@ -299,8 +327,25 @@ local one does. Its post carries no bytes: only each picture's place, caption, s
 SHA-256 of its bytes, about 250 bytes each. So an ask with 50 MB of pictures reaches the other
 desk as fast as one with none.
 
-A machine fetches the bytes only when a page reads a picture, so a machine whose desk nobody
-opens fetches nothing, and a video still loads nothing before Play video:
+A runner's daemon fetches the bytes only when a page reads a picture, so a runner whose desk
+nobody opens fetches nothing. A view-only machine is the desk a person opens, often on a phone, so
+it fetches an open ask's images as soon as it reads the ask's post. The person who opens the ask
+then finds them there, and its answer is never locked waiting for them:
+
+- It wants the first images of each open ask, in the post's order, up to 2 MB an ask. That is
+  about 21 seconds of the owner's pace, so ten such asks posted in a minute all arrive within 4
+  minutes. The other images of a larger ask wait for a page, and a video still waits for Play video.
+- It wants them only once it read the whole log, so after a restart or a time offline it wants
+  what is missing for the asks still open, and nothing for an ask answered meanwhile.
+- It wants nothing that it keeps a copy of, that it wanted within the last minute, or whose owner
+  refused it within the last 10 minutes, and nothing while the owner is away.
+- It sends the same want a page sends, and the owner applies the same checks, limits and pace.
+
+On a link 120 ms from the log at 20 Mbit/s, an ask's five images of 0.5 MB in all reach the view
+about 27 seconds after the ask is posted. A page that opens it later draws them in milliseconds,
+where a page that fetched them waited about 22 seconds from the open.
+
+A page fetches the rest:
 
 1. The page reads `/api/asks/<runner>:<ask>/pictures/<n>?v=SHA256`. With no copy, the server
    publishes [`priory.ask.picture.wanted`](../reference/events.md#prioryaskpicturewanted) and
@@ -362,7 +407,8 @@ older machine ignores the hashes in a post and shows no picture.
 Known limits:
 
 - The parts stay on the log: a 5 MB video adds about 7 MB of base64 to it for each desk that
-  fetches it.
+  fetches it. Each view now fetches every open ask's images, about 1.33 bytes of log for each
+  byte of image, so 0.5 MB of images a week add about 0.7 MB a week for each view.
   `priory log compact` deletes journal messages only.
 - A machine on an older release records each part it reads as `ignored` in its inbox, with the
   part's bytes.

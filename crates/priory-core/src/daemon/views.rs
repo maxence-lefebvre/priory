@@ -61,7 +61,11 @@ pub(super) fn view(
             let drained = view_drain(&*bus, &consumer, &mut db, &viewer, &trace);
             metered(&*bus, drained.as_ref().map(|_| ()));
             behind = matches!(drained, Ok(false));
+            let read_all = matches!(drained, Ok(true));
             link.tried(&db, drained.map(drop))?;
+            if read_all {
+                want_early(&*bus, &db, &consumer)?;
+            }
         }
         push::tick(&db, &home, &mut pushing)?;
         let wait = if behind { Duration::ZERO } else { EVERY };
@@ -71,6 +75,28 @@ pub(super) fn view(
             Err(RecvTimeoutError::Disconnected) => return Err("the signal socket closed".into()),
         }
     }
+}
+
+/// Wants the images of the open asks this view mirrors before a page reads them, once it read the
+/// whole log, so an ask answered since is not one it wants for.
+fn want_early(bus: &dyn Log, db: &Connection, consumer: &str) -> Result<(), Error> {
+    let now = intake::now()?;
+    let wants = runners::pictures::early(db, now)?;
+    if wants.is_empty() {
+        return Ok(());
+    }
+    let messages: Vec<_> = wants
+        .iter()
+        .map(|want| runners::pictures::wanted_message(consumer, want, now).time(now))
+        .collect();
+    match bus.publish_all(OUTPUT, &messages) {
+        Ok(()) => runners::pictures::noted(db, &wants)?,
+        Err(error) => eprintln!(
+            "priory daemon: the wants of {} pictures did not reach the log: {error}",
+            wants.len()
+        ),
+    }
+    Ok(())
 }
 
 /// A view-only machine runs no sweep, yet it keeps copies of what other runners sent it: their

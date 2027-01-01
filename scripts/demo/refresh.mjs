@@ -113,6 +113,11 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
       views.views.default.layout = hook.layout;
       return new Response(JSON.stringify(views));
     }
+    // \`hang\` never answers a POST to its path, as a page closed while it posts.
+    if (options?.method === "POST" && hook.hang === path) {
+      posts.push([path, JSON.parse(options.body)]);
+      return new Promise(() => {});
+    }
     // \`reply\` refuses a POST and \`accept\` takes it, as a daemon would, each after \`postMs\`.
     if (options?.method === "POST" && (hook.reply || hook.accept) && path !== "/api/seen") {
       posts.push([path, JSON.parse(options.body)]);
@@ -137,7 +142,8 @@ await page("Page.addScriptToEvaluateOnNewDocument", { source: `
 
 // Changes a task the page does not show, so the listings change and the page reads again.
 let changes = 0;
-const change = () => execFileSync("sqlite3", [join(dir, "state.db"), `UPDATE tasks SET tldr = 'Probe ${++changes}' WHERE id = 2; UPDATE revision SET value = value + 1;`]);
+// `sql` changes the state too, in the same write.
+const change = (sql = "") => execFileSync("sqlite3", [join(dir, "state.db"), `${sql} UPDATE tasks SET tldr = 'Probe ${++changes}' WHERE id = 2; UPDATE revision SET value = value + 1;`]);
 
 // Samples every frame until the page read again and a second passed, then returns what it saw.
 const SAMPLE = (probe) => `new Promise((done) => {
@@ -499,19 +505,19 @@ await hooked("a link that does not decode draws its page in the frame", "/menu",
   return true;
 });
 
-// The frame: from 761 px the top bar holds the places and Settings, below it the bottom bar holds Add, and
+// The frame: from 761 px the top bar holds the places and Settings, below it the bottom bar holds the places and the page top Add, and
 // Settings' index and groups reach each group and the Flows, Journals and Memory candidates panels.
-await hooked("the top bar holds the places and Settings, the bottom bar Add, and Settings the rest", "/", 'document.querySelector("#app nav")', {}, async () => {
+await hooked("the top bar holds the places and Settings, the bottom bar the places with Add in the page top, and Settings the rest", "/", 'document.querySelector("#app nav")', {}, async () => {
   const top = await evaluate('[...document.querySelectorAll("#app .wtop .places a"), document.querySelector("#app .wtop a[aria-label=Settings]")].map((link) => link?.getAttribute("href")).join(" ")');
   await screen(760, 900);
-  await until('document.querySelector("#app nav.tabbar button.add") && !document.querySelector("#app .wtop .places")', "the bottom bar's Add");
+  await until('document.querySelector("#app nav.tabbar a[href=\'/reports\']") && !document.querySelector("#app nav.tabbar .add") && document.querySelector("#app [data-action=add-open]") && !document.querySelector("#app .wtop .places")', "the bottom bar's places and the top's Add");
   await screen(1440, 900);
   await until('document.querySelector("#app .wtop .places")', "the top bar's places");
   await evaluate('document.querySelector("#app .wtop a[aria-label=Settings]").click()');
   await until('location.pathname === "/menu" && document.querySelector("#app #sign-out") && [...document.querySelectorAll("#app .setmore")].some((link) => link.pathname === "/menu/journals")', "Settings and its journals");
   const rows = (await evaluate('[...document.querySelectorAll("#app .setpane a")].map((link) => link.getAttribute("href")).join(" ")')).split(" ");
   const missing = ["/menu?group=appearance", "/menu?group=factory", "/menu?group=notifications", "/menu/workflows", "/menu/journals", "/menu/memories"].filter((href) => !rows.includes(href));
-  return /^\/ \/work \/history\S* \/abbots \/menu$/.test(top) && !missing.length ? true : { top, missing };
+  return /^\/ \/work \/history\S* \/abbots \/reports \/menu$/.test(top) && !missing.length ? true : { top, missing };
 });
 
 // A phone's Desk is the reader, which scrolls only once its turn is taller than the screen.

@@ -24,7 +24,7 @@ export function marked(text, words) {
 }
 
 // Work took the Tasks, Queue, Runs and Terminal pages, so their names find it.
-const PLACES = [["Work", "/work", "tasks", ["Tasks", "Queue", "Runs", "Terminal"]], ["Runbooks", "/work/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Settings", "/menu", "settings", ["Factory menu", "More", "Menu"]]];
+const PLACES = [["Work", "/work", "tasks", ["Tasks", "Queue", "Runs", "Terminal"]], ["Reports", "/reports", "reports"], ["Runbooks", "/work/runbooks", "book-open"], ["Journals", "/menu/journals", "journal"], ["Workflows", "/menu/workflows", "workflow", ["Flows"]], ["Memories", "/menu/memories", "brain"], ["Settings", "/menu", "settings", ["Factory menu", "More", "Menu"]]];
 const SETTINGS = [
   ["Appearance", "/menu?group=appearance", "Mode, theme and keyboard", ["Settings"]],
   ["Factory", "/menu?group=factory", "Machines, repositories and autopilot", ["Machines", "Autopilot"]],
@@ -32,7 +32,7 @@ const SETTINGS = [
   ["Sign out", "/menu?group=signout", "Forget this device's token", ["Log out"]],
 ];
 // The pages that are gone, by their old name, so a person who types it finds the new place.
-const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted"], ["Reports", "Reports, in History", "/history?kind=report"], ["Costs", "Costs, in History", "/history?lens=costs"], ["Changed", "What changed, in History", "/history"]];
+const FORMER = [["Inbox", "Unrouted events, in History", "/history?kind=unrouted"], ["Costs", "Costs, in History", "/history?lens=costs"], ["Changed", "What changed, in History", "/history"]];
 
 /**
  * What this device can find with no server: each page, setting and command, then what the reads it
@@ -56,7 +56,7 @@ export function localItems({ layout, desk, journals, reports }) {
     .map((candidate) => ({ group: "Memories", id: candidate.id, title: candidate.name ?? "", meta: candidate.description ?? "", href: "/menu/memories", icon: "brain" }));
   const kept = (journals?.journals ?? [])
     .map((journal) => ({ group: "Journals", title: journal.trigger, meta: journal.summary ?? "", href: `/journals/${encodeURIComponent(journal.trigger)}`, icon: "journal", mono: true }));
-  const read = (reports ?? []).map((report) => ({ group: "Reports", title: report.greeting ?? "", meta: report.date ?? "", href: `/history?report=${encodeURIComponent(report.task)}`, icon: "reports" }));
+  const read = (reports ?? []).map((report) => ({ group: "Reports", title: report.greeting ?? "", meta: report.date ?? "", href: `/reports/${encodeURIComponent(report.task)}`, icon: "reports" }));
   return [...pages, ...former, ...settings, ...asks, ...memories, ...kept, ...read];
 }
 

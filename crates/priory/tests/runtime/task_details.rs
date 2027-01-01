@@ -93,7 +93,7 @@ fn without_the_key_no_machine_wants_or_sends_a_detail() {
     let alive = on_log(&a, "priory.runner.alive");
     assert_eq!(
         alive.last().unwrap().data["features"],
-        json!(["carried-says"])
+        json!(["carried-says", "report-abbot-comments"])
     );
 }
 

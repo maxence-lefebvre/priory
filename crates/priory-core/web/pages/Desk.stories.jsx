@@ -521,6 +521,74 @@ export const Bands = {
   },
 };
 
+// A wide reader with a list open and no turn selected draws the caught-up page, titled by what waits.
+const quietReader = (canvasElement) => within(canvasElement.querySelector(".drawer"));
+
+/** A list with no turn: the reader beside it says the person is caught up. */
+export const ListCaughtUp = {
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?list=all" },
+  parameters: { seed: seeded(desk([])) },
+  play: async ({ canvasElement }) => {
+    const reader = quietReader(canvasElement);
+    await expect(await reader.findByRole("heading", { level: 2, name: "You're caught up." })).toBeVisible();
+    await expect(reader.queryByText(/Select a turn/)).toBeNull();
+  },
+};
+
+/** A list with turns and none selected: the reader counts them and names the first, with Show it. */
+export const ListWithTurnsNoneSelected = {
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?list=all" },
+  parameters: { seed: seeded(BANDED) },
+  play: async ({ canvasElement }) => {
+    const reader = quietReader(canvasElement);
+    await expect(await reader.findByRole("heading", { level: 2, name: "5 turns wait on you now." })).toBeVisible();
+    await expect(reader.getByText(/^First: /)).toBeVisible();
+    await expect(reader.getByRole("link", { name: "Show it" })).toBeVisible();
+    await expect(reader.queryByText(/caught up/)).toBeNull();
+  },
+};
+
+/** An empty list beside lists that hold turns: the reader says what waits elsewhere, never caught up. */
+export const EmptyListBesideTurns = {
+  ...ListWithTurnsNoneSelected,
+  args: { href: "/?list=limits" },
+};
+
+/** A press on a ladder cell keeps the focus on the cell, and the caught-up page stays one page as the list changes. */
+export const LadderKeepsFocus = {
+  render: ({ href }) => <Linked href={href} />,
+  globals: { viewport: { value: "desktop" } },
+  args: { href: "/?card=ask:3&list=all" },
+  parameters: { seed: seeded(BANDED) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    const ladder = await page.findByRole("navigation", { name: "Show one band" });
+    await page.findByRole("heading", { level: 2, name: /staging cluster/ });
+    const press = async (name) => {
+      const cell = within(ladder).getByRole("link", { name });
+      cell.focus();
+      await userEvent.keyboard("{Enter}");
+      return cell;
+    };
+    let shown;
+    await step("Enter on Decide swaps the turn for the caught-up page, and the focus stays on the cell", async () => {
+      const cell = await press("Decide 3");
+      shown = await quietReader(canvasElement).findByRole("heading", { level: 2, name: "5 turns wait on you now." });
+      await expect(cell).toHaveFocus();
+    });
+    await step("Enter on the empty Limits keeps the same page and the focus on its cell", async () => {
+      const cell = await press("Limits 0");
+      await waitFor(() => expect(within(ladder).getByRole("link", { name: "Limits 0" })).toHaveAttribute("aria-current", "true"));
+      await expect(cell).toHaveFocus();
+      await expect(quietReader(canvasElement).getByRole("heading", { level: 2, name: "5 turns wait on you now." })).toBe(shown);
+    });
+  },
+};
+
 /** A phone opens on the list, whose Start names the first turn and why it is first. */
 export const PhoneStarts = {
   render: ({ href }) => <Linked href={href} />,

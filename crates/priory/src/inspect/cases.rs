@@ -100,6 +100,44 @@ fn one(flags: &Flags, name: &str) -> Option<String> {
     flags.get(name).and_then(|values| values.first()).cloned()
 }
 
+/// Writes the final `line` of `commit` to the log, with its tries when it took more than one.
+fn record(
+    file: &mut fs::File,
+    log: &mut BTreeMap<String, Value>,
+    commit: String,
+    mut line: Value,
+    tries: u32,
+) -> Result<(), String> {
+    if tries > 1 {
+        line["tries"] = json!(tries);
+    }
+    eprintln!("{line}");
+    writeln!(file, "{line}").map_err(|error| error.to_string())?;
+    log.insert(commit, line);
+    Ok(())
+}
+
+/// The case folders in `folder`: those that hold a `case.toml`.
+fn cases_in(folder: &Path) -> Result<u64, String> {
+    match fs::read_dir(folder) {
+        Ok(entries) => Ok(entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().join("case.toml").is_file())
+            .count() as u64),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(error) => Err(format!("{}: {error}", folder.display())),
+    }
+}
+
+/// The folder of the case mined from `commit`, under the bank or the sealed folder.
+fn case_folder(under: &Path, commit: &str) -> PathBuf {
+    under.join(&commit[..12.min(commit.len())])
+}
+
+/// The exit of a run that left a commit to try again, as `priory memory acquire` exits when its
+/// wait gives up: run it again.
+const AGAIN: u8 = 75;
+
 fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
     let known = [
         "--out",
@@ -110,6 +148,8 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
         "--since",
         "--stop-at",
         "--minutes",
+        "--tries",
+        "--sealed",
         "--workflow",
         "--ends-at",
         "--repo",
@@ -132,10 +172,15 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
         Some(value) => value.parse::<u64>().ok().filter(|value| *value > 0),
         None => Some(default),
     };
-    let (Some(stop_at), Some(minutes)) = (number("--stop-at", u64::MAX), number("--minutes", 20))
-    else {
+    let (Some(stop_at), Some(minutes), Some(tries)) = (
+        number("--stop-at", u64::MAX),
+        number("--minutes", 9),
+        number("--tries", 3).and_then(|tries| u32::try_from(tries).ok()),
+    ) else {
         return usage();
     };
+    let sealed = one(&flags, "--sealed").map(PathBuf::from);
+    let began = std::time::Instant::now();
     let done = (|| {
         fs::create_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
         let out = fs::canonicalize(&out).map_err(|error| error.to_string())?;
@@ -145,14 +190,20 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                 std::path::absolute(path).unwrap_or_default()
             })
         };
+        let repo =
+            fs::canonicalize(&repo).map_err(|error| format!("{}: {error}", repo.display()))?;
         let miner = Miner {
-            repo: fs::canonicalize(&repo)
-                .map_err(|error| format!("{}: {error}", repo.display()))?,
+            repo,
             work: path("--work", "work"),
             target: path("--target", "target"),
-            timeout: Duration::from_secs(minutes * 60),
+            state: state.clone(),
+            began,
+            limit: Duration::from_secs(minutes.saturating_mul(60)),
+            tries,
             runs: 3,
             stop: mine::stop_on_signals()?,
+            worked: Default::default(),
+            held: Default::default(),
         };
         let commits = match flags.get("--commit") {
             Some(commits) => commits
@@ -162,42 +213,78 @@ fn mine_cases(flags: Flags, words: Vec<String>) -> ExitCode {
             None => miner.candidates(one(&flags, "--since").as_deref())?,
         };
         mine::state(&state, &out, &[&miner.work, &miner.target])?;
-        fs::create_dir_all(&state).map_err(|error| format!("{}: {error}", state.display()))?;
+        miner.claim()?;
         let mut log = mined(&state)?;
         let mut file = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(state.join(LOG))
             .map_err(|error| error.to_string())?;
+        let mut left = false;
+        let mut faults = Vec::new();
         for commit in commits {
-            let valid = log.values().filter(|line| line["kind"].is_string()).count() as u64;
+            let valid = cases_in(&out)? + sealed.as_deref().map_or(Ok(0), cases_in)?;
             if valid >= stop_at {
                 break;
             }
-            if log.contains_key(&commit) {
+            if log.contains_key(&commit)
+                || sealed
+                    .as_deref()
+                    .is_some_and(|sealed| case_folder(sealed, &commit).join("case.toml").is_file())
+            {
                 continue;
             }
-            let line = match miner.mine(&commit)? {
-                Ok(found) => {
+            let (line, tries) = match miner.mine(&commit)? {
+                mine::Mined::Case { found, tries } => {
                     write_case(&out, &found, &flags)?;
-                    json!({ "commit": commit, "kind": found.kind })
+                    (json!({ "commit": commit, "kind": found.kind }), tries)
                 }
-                // Cargo stopped before any test, or the machine failed the run: the commit is
-                // tried again on the next run.
-                Err(why) if why == mine::cargo::EARLY || why == mine::cargo::FAULT => {
-                    eprintln!("{}", json!({ "commit": commit, "why": why }));
+                mine::Mined::Not { why, tries } => (json!({ "commit": commit, "why": why }), tries),
+                mine::Mined::Fault { why } => {
+                    eprintln!("{}", json!({ "commit": commit, "again": why }));
+                    faults.push((commit, why));
                     continue;
                 }
-                Err(why) => json!({ "commit": commit, "why": why }),
+                mine::Mined::Again { why, tries } => {
+                    eprintln!(
+                        "{}",
+                        json!({ "commit": commit, "again": why, "tries": tries })
+                    );
+                    left = true;
+                    if why == mine::CUT {
+                        break;
+                    }
+                    continue;
+                }
             };
-            eprintln!("{line}");
-            writeln!(file, "{line}").map_err(|error| error.to_string())?;
-            log.insert(commit, line);
+            record(&mut file, &mut log, commit, line, tries)?;
+        }
+        // An outage fails every step: a fault counts as a try only when another step worked.
+        if !faults.is_empty() && !miner.worked() {
+            println!("{}", summary(&log));
+            return Err(format!(
+                "cargo or the machine failed every step of this run ({}), so no commit's try was \
+                 counted: fix that, then run again",
+                faults[0].1
+            ));
+        }
+        for (commit, why) in faults {
+            match miner.settle(&commit, &why)? {
+                mine::Mined::Not { why, tries } => {
+                    let line = json!({ "commit": commit, "why": why });
+                    record(&mut file, &mut log, commit, line, tries)?;
+                }
+                _ => left = true,
+            }
         }
         println!("{}", summary(&log));
-        Ok(())
+        Ok(left)
     })();
-    exit("cases mine", done)
+    match done {
+        Ok(true) => ExitCode::from(AGAIN),
+        Ok(false) => ExitCode::SUCCESS,
+        Err(error) => exit("cases mine", Err(error)),
+    }
 }
 
 fn write_case(out: &Path, found: &mine::Found, flags: &Flags) -> Result<(), String> {
@@ -229,7 +316,7 @@ fn write_case(out: &Path, found: &mine::Found, flags: &Flags) -> Result<(), Stri
                 .collect(),
         }),
     };
-    let folder = out.join(&found.commit[..12.min(found.commit.len())]);
+    let folder = case_folder(out, &found.commit);
     fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     for (name, text) in case::mined_files(&case, &found.patch)? {
         fs::write(folder.join(name), text).map_err(|error| error.to_string())?;
@@ -258,7 +345,7 @@ fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
         let bank = Path::new(bank);
         let sealed = seal::folder(Path::new(&sealed), bank)?;
         let salt = seal::salt(Path::new(&salt), &sealed, bank)?;
-        let (mut moved, mut open) = (0, 0);
+        let (mut moved, mut open, mut dropped) = (0, 0, 0);
         let mut entries: Vec<_> = fs::read_dir(bank)
             .map_err(|error| format!("{}: {error}", bank.display()))?
             .filter_map(Result::ok)
@@ -275,7 +362,17 @@ fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                 continue;
             }
             let name = folder.file_name().unwrap_or_default();
-            fs::rename(&folder, sealed.join(name)).map_err(|error| {
+            // A case mined again, as after a lost --state, is already sealed: drop its copy.
+            let there = sealed.join(name);
+            if there.join("case.toml").is_file()
+                && priory_factory::case::load(&there)?.case.key == case.key
+            {
+                fs::remove_dir_all(&folder)
+                    .map_err(|error| format!("{}: {error}", folder.display()))?;
+                dropped += 1;
+                continue;
+            }
+            fs::rename(&folder, there).map_err(|error| {
                 match error.kind() == std::io::ErrorKind::CrossesDevices {
                     true => format!(
                         "{}: the sealed folder must be on the bank's file system",
@@ -294,7 +391,12 @@ fn seal_cases(flags: Flags, words: Vec<String>) -> ExitCode {
                     .is_ok_and(|entry| entry.path().join("case.toml").exists())
             })
             .count();
-        println!("sealed {moved} now, {total} in all; {open} open");
+        match dropped {
+            0 => println!("sealed {moved} now, {total} in all; {open} open"),
+            _ => println!(
+                "sealed {moved} now, {total} in all; {open} open; dropped {dropped} already sealed"
+            ),
+        }
         Ok(())
     })();
     exit("cases seal", done)

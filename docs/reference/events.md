@@ -492,7 +492,7 @@ pull request fields, at the poll, and:
 ### `github.branch.check_runs`
 
 The newest run of each check at the tip of a base branch that an open pull request with a red check
-merges into. A poll publishes it once per tip and set of red and pending checks. Subject:
+merges into, or of a branch under that base in a stack. A poll publishes it once per tip and set of red and pending checks. Subject:
 `owner/name@<branch>`. It carries no pull request fields. See
 [pull-requests.md](../intake/pull-requests.md#check-runs-on-the-base-branch).
 
@@ -506,6 +506,7 @@ merges into. A poll publishes it once per tip and set of red and pending checks.
 | `pending` | array of strings | The checks whose newest run there has not concluded |
 | `passed` | array of strings | The checks whose newest run there succeeded, was neutral or skipped |
 | `errors` | object | The first error line of each red check that has one, by name |
+| `base_branch` | string | Only when an open pull request heads `branch`, as in a stack: that pull request's base |
 
 ```json
 {
@@ -1500,12 +1501,14 @@ key.
 | `spec` | object or null | The task's open hold, null when it has none. The owner publishes it again when it changes. A runner given the task holds it so; a message without it leaves the hold to the task's request |
 | `spec.reason` | string | Why the task waits |
 | `spec.conditions` | array | Its unmet conditions, each with `kind`: `person`, `time` with `until`, `task` with the other task's `key`, `merge` with `resource` and `if_closed`, `blockers`, `issue` or `parked` with `resource`. A batch entry's edge and an `after_merge` condition stay behind, and a hold left with none waits for a person |
+| `spec.conditions[].deploy` | object, optional | On a `person` condition, the [deploy hold](../daemon/runs.md#waiting-for-a-deploy) it stands for: `repo`, `environment`, `pull_request` and `sha` (either may be null), `then` in minutes or `full_utc_day`, `give_up_days`, `give_up`, and its phase: `deployed`, `until` and `rolled_back` (RFC 3339 or null), `unreadable` (the intake's error or null) and `unknown` (whether GitHub does not know the commit). The owner publishes the hold again when the phase changes. A build before it, or a field it cannot read, leaves a person's hold |
 | `state` | string, optional | The task's state, such as `queued`, `running`, `asleep`, `done` or `dropped`. The owner publishes it again when the state or the step changes. Every other machine shows the task in this state, and lists it as ended once it is `done`, `failed` or `dropped`. A build before it sends none |
 | `step` | string, optional | The task's step. Left out before its first |
 | `changed` | string, optional | When the task's state last changed, RFC 3339. An ended task counts as ended at this time |
 | `outcome` | string, optional | How an `ended` task ended: `done`, `failed`, `workflow` (dropped by its workflow), `person` (dropped by a person) or `moved` (dropped because another runner took its key). Ended holds only |
 | `by` | string, optional | Who decided the end: `person`, `settled` for a [settled repeat](../intake/task-requests.md#subjects), else the task's workflow and step as `<workflow>/<step>`. Ended holds only |
 | `says` | array, optional | The person's says the task keeps for its next run, at most the newest 20, oldest first. Only a person's own say, never another task's message. A `done`, `failed` or `dropped` task lists only its late says. The owner publishes it again when it changes. A runner that takes the task over keeps them for its first run, as [runners.md](../daemon/runners.md#a-say-moves-with-its-task) says. A build before it sends none, and a held without it clears the says before it |
+| `say_refusal` | string or null, optional | Why the owner would refuse a person's say to the task because no agent runs its step, else null. Absent from an `ended` hold. The owner publishes it again when it changes. Another runner keeps it for the task's page, which then draws no Say. A held without it, from a build before it, clears the kept one |
 | `says[].id` | string | The say's name on every runner: `<runner>:<prompt>`, after the runner that first kept it. A say kept for a done task is `<runner>:late/<n>` |
 | `says[].said` | string | The person's words, without the `A person says: ` the prompt adds |
 | `to` | string, optional | The runner a move gives the task to. With `offer` and outcome `moved`, the held is the owner's consent: every runner moves the key to `to` |
@@ -1795,7 +1798,7 @@ message's `time`. Subject: the runner.
 | ----- | ---- | ------- |
 | `runner` | string | The runner, named by its hostname |
 | `jam` | boolean, optional | Whether its queue is jammed, with the jam an alarm. A diocese ends its copy of the runner's jam when it is `false`. An older runner sends none |
-| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. `task-details`: it answers [`priory.task.detail.wanted`](#priorytaskdetailwanted), named only while its factory sets `[log] task_details`. `run-screens`: it answers [`priory.run.screen.wanted`](#prioryrunscreenwanted), named only while its factory sets `[log] task_screens`. A message without it names none. `priory runners` shows the newest list |
+| `features` | array of strings, optional | What its build knows beyond older builds. `carried-says`: it keeps the `says` of a task it takes over. `report-abbot-comments`: it sends comments on its ended tasks' reports to their abbot ([reports.md](../daemon/reports.md#another-runners-report)). `task-details`: it answers [`priory.task.detail.wanted`](#priorytaskdetailwanted), named only while its factory sets `[log] task_details`. `run-screens`: it answers [`priory.run.screen.wanted`](#prioryrunscreenwanted), named only while its factory sets `[log] task_screens`. A message without it names none. `priory runners` shows the newest list |
 
 ```json
 { "runner": "desktop", "jam": false }
@@ -2054,7 +2057,8 @@ never posted. Subject: `<runner>:<ask>`.
 ### `priory.ask.picture.wanted`
 
 A machine whose page reads a picture of another runner's ask, and holds no copy of it, wants its
-bytes. It sends one want a minute at most while the page waits. Only the runner that owns the ask
+bytes. It sends one want a minute at most while the page waits. A view-only machine also wants the
+images of each open ask as soon as it reads the ask's post. Only the runner that owns the ask
 answers, with [`priory.ask.picture.sent`](#prioryaskpicturesent), and only the machine named in
 `from` keeps the parts. The owner answers only another runner's consumer or a view-only machine's,
 `priory.view.<host>`. See [asks.md](../daemon/asks.md#another-runners-pictures). Subject:
@@ -2504,18 +2508,20 @@ what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
 ### `priory.report.commented`
 
-A person on another machine commented on a row of a runner's report, or replied in, resolved or
-reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
+A person on another machine commented on a part of a runner's report, sent several comments on
+it at once, or replied in, resolved or reopened one of its threads. Only that runner applies it, with the checks of the same local verb,
 and says what became of it in `priory.report.applied`. Subject: `<runner>:<task>`.
 
 | Field | Type | Meaning |
 | ----- | ---- | ------- |
 | `runner` | string | The runner that holds the report |
 | `task` | integer | The report's task, by its number on that runner |
-| `comment` | `comment`, `reply`, `resolve` or `reopen` | The verb |
-| `on` | string | The row's id or key for `comment`, else the comment's number on that runner |
+| `comment` | `comment`, `reply`, `resolve`, `reopen`, `anchor` or `several` | The verb. `anchor` is a comment on a part that is no row named by its id or key, which a runner on a release before anchors refuses. `several` carries `comments`, which a runner on a release before them refuses whole |
+| `on` | string | The row's id or key for `comment`, the comment's number on that runner for the others, and empty for `anchor` and `several` |
+| `anchor` | object, optional | With `anchor`: the part, as [`POST /api/reports/comment`](serve-writes.md#writes) takes it |
+| `comments` | array, optional | With `several`: up to 20 comments, each a `text` and a `row` or an `anchor`, as [`POST /api/reports/comments`](serve-writes.md#writes) takes them. The runner stores all of them or none |
 | `text` | string, optional | The text of a comment or a reply |
-| `expected` | integer, optional | The report's revision the person saw, for `comment` |
+| `expected` | integer, optional | The report's revision the person saw, for `comment`, `anchor` and `several` |
 | `by` | string | `cli` or `serve` |
 | `submission` | UUID string | The message's own `id`, which `priory.report.applied` names |
 

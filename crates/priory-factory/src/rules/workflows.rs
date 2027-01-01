@@ -147,6 +147,12 @@ pub(super) fn check_workflow(
             ),
             (!step.options.is_empty(), Decider::Human, "`options`"),
             (step.question.is_some(), Decider::Human, "a `question`"),
+            (
+                step.recommendation.is_some(),
+                Decider::Human,
+                "a `recommendation`",
+            ),
+            (step.rationale.is_some(), Decider::Human, "a `rationale`"),
             (!step.approves.is_empty(), Decider::Human, "`approves`"),
             (
                 step.approves_plan.is_some(),
@@ -167,6 +173,7 @@ pub(super) fn check_workflow(
             ),
             (step.action.is_some(), Decider::Code, "an `action`"),
             (step.run.is_some(), Decider::Code, "a `run` command"),
+            (step.result.is_some(), Decider::Code, "`result`"),
         ];
         for (_, owner, field) in fields
             .iter()
@@ -336,6 +343,9 @@ pub(super) fn check_workflow(
             Decider::Code => match (step.action.as_deref() == Some("run"), &step.run) {
                 (true, None) => report("a `run` action needs a `run` command".into()),
                 (false, Some(_)) => report("only a `run` action has a `run` command".into()),
+                (false, None) if step.result.is_some() => {
+                    report("only a `run` action has `result`".into())
+                }
                 _ if step.action.as_deref() == Some(OPEN_MEMORIES_PR)
                     && factory.settings.as_ref().is_none_or(|settings| {
                         settings.value.kit.is_none() && settings.value.memories.is_none()
@@ -416,6 +426,21 @@ pub(super) fn check_workflow(
             && let Some(why) = plan_carry_refused(step, option, &steps)
         {
             report(format!("`approves_plan` is `{option}`, but {why}"));
+        }
+        if let Some(option) = &step.recommendation
+            && step.decides == Decider::Human
+            && !step.options.contains(option)
+        {
+            report(format!(
+                "`recommendation` is `{option}`, which is not one of its options"
+            ));
+        }
+        if let Some(rationale) = &step.rationale
+            && (rationale.trim().is_empty()
+                || rationale.contains(['\n', '\r'])
+                || rationale.chars().count() > 200)
+        {
+            report("`rationale` needs one line of at most 200 characters".into());
         }
         let autonomous = step
             .autonomous

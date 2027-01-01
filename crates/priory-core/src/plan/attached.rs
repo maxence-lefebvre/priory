@@ -73,8 +73,11 @@ impl Attachment {
     }
 
     /// The text the ask shows of each document.
-    pub(crate) fn texts(&self) -> impl Iterator<Item = &str> {
-        self.files.iter().map(|file| file.text.as_str())
+    pub(crate) fn texts(&self) -> impl Iterator<Item = crate::pictures::Text<'_>> {
+        self.files.iter().map(|file| crate::pictures::Text {
+            plan: file.path.as_deref(),
+            text: &file.text,
+        })
     }
 
     /// The hash of each document, as `ask_outside` compares it with the stored one.

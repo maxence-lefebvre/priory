@@ -116,7 +116,7 @@ with `DESK_DB` on the copy.
 ## 7. Time the browser
 
 `scripts/bench/browser.mjs` times what the page itself costs: the first draw and one refresh of
-the Desk, Work, a task, Review and Abbots, with no CPU throttle and at 4 times, which is close to
+the Desk, Work, a task, Review, Abbots and a report, with no CPU throttle and at 4 times, which is close to
 a mid-range phone. It needs Node.js 22 or later, `sqlite3`, a Chromium and a `priory` binary. It
 seeds the demo's state with 500 more tasks, 300 asks and 5,000 inbox rows from
 `scripts/bench/browser-state.sql`, and serves the page from this checkout's

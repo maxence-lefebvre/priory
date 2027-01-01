@@ -131,6 +131,23 @@ pub(crate) fn handle(
                     ],
                 )?;
             }
+            // A build before refusals sends none, and its task's page keeps Say.
+            if text("runner") != me {
+                match message.data["say_refusal"].as_str() {
+                    Some(refusal) => tx.execute(
+                        "INSERT INTO claim_say_refusals (key, runner, refusal)
+                         SELECT ?1, ?2, ?3 WHERE EXISTS
+                           (SELECT 1 FROM claims WHERE key = ?1 AND runner = ?2)
+                         ON CONFLICT (key) DO UPDATE SET runner = excluded.runner,
+                           refusal = excluded.refusal",
+                        params![text("key"), text("runner"), refusal],
+                    )?,
+                    None => tx.execute(
+                        "DELETE FROM claim_say_refusals WHERE key = ?1",
+                        [text("key")],
+                    )?,
+                };
+            }
             // A build before held specs sends none: its key's hold stays unknown.
             if let Some(spec) = message.data.get("spec") {
                 tx.execute(

@@ -48,13 +48,107 @@ function choice(pick) {
   return { id: pick.id, state: "open", options, note: null, chosen: null, recommended: pick.recommended ?? null };
 }
 
+/** The longest quote of a part the web view shows, in characters, as the daemon cuts its own. */
+const QUOTE = 280;
+
+/** `text` cut at `QUOTE` characters, not UTF-16 units, with `…` when it was longer. @param {string} text */
+const cut = (text) => {
+  const chars = Array.from(text);
+  return chars.length > QUOTE ? `${chars.slice(0, QUOTE).join("")}…` : text;
+};
+
+/** The reader id of the part an anchor names, as `part` gives it. @param {any} anchor */
+function placeOfAnchor(anchor) {
+  if (anchor.kind === "headline") return JSON.stringify(["headline"]);
+  if (anchor.kind === "row") return anchor.row == null ? JSON.stringify([anchor.section, anchor.index]) : null;
+  return JSON.stringify([anchor.kind, anchor.section, anchor.label ?? anchor.index]);
+}
+
+/** @param {any} thread @param {number} now */
+const threadOf = (thread, now) => ({
+  ...comment(thread, now),
+  resolved: thread.resolved,
+  quote: thread.quote ?? null,
+  part: thread.part ?? "here",
+  replies: thread.replies.map((/** @type {any} */ reply) => comment(reply, now)),
+});
+
 /**
- * @param {any} section @param {any} row @param {number} index @param {number} now
+ * A part of a block, or the headline: its reader id, its anchor, and its quote as the daemon makes it.
+ * @param {string} kind @param {string | null} section @param {string | number | null} key @param {string} text @param {Map<string, any[]>} on
  */
-function row(section, row, index, now) {
+function part(kind, section, key, text, on) {
+  const id = kind === "headline" ? JSON.stringify(["headline"]) : JSON.stringify([kind, section, key]);
+  const named = typeof key === "string" ? { label: key } : { index: key };
+  return {
+    id,
+    kind,
+    section,
+    index: typeof key === "number" ? key : null,
+    target: null,
+    anchor: kind === "headline" ? { kind } : { kind, section, ...named },
+    text,
+    quote: cut(text),
+    commentable: true,
+    threads: on.get(id) ?? [],
+  };
+}
+
+/** The paragraphs of `text` as the daemon splits them: its lines between blank lines. @param {string} text */
+const paragraphs = (text) => text.split("\n").reduce((found, line) => {
+  if (!line.trim()) found.push([]);
+  else found.at(-1).push(line);
+  return found;
+}, [[]]).filter((lines) => lines.length).map((lines) => lines.join("\n"));
+
+/**
+ * What a block section draws, each of its parts with its threads: numbers, chart points, table rows
+ * or paragraphs. A number's and a point's text is the row that stands in for it.
+ * @param {any} section @param {Map<string, any[]>} on
+ */
+function block(section, on) {
+  const lines = section.rows.map((/** @type {any} */ row) => row.text);
+  if (section.kind === "stats") {
+    return { kind: "stats", stats: section.stats.map((/** @type {any} */ stat, /** @type {number} */ at) => ({ ...stat, part: part("stat", section.id, stat.label, lines[at] ?? stat.label, on) })) };
+  }
+  if (section.kind === "chart") {
+    const { chart } = section;
+    const points = chart.labels.map((/** @type {string} */ label, /** @type {number} */ at) => ({
+      label, value: chart.values[at], previous: chart.previous?.[at] ?? null, part: part("chart", section.id, label, lines[at] ?? label, on),
+    }));
+    return { kind: "chart", form: chart.form, unit: chart.unit ?? null, note: chart.note ?? null, points, most: Math.max(0, ...chart.values, ...(chart.previous ?? [])) };
+  }
+  if (section.kind === "table") {
+    const { columns, cells } = section.table;
+    return { kind: "table", columns, rows: cells.map((/** @type {string[]} */ row, /** @type {number} */ at) => ({ cells: row, part: part("table", section.id, at, row.join(" · "), on) })) };
+  }
+  if (section.kind === "prose") return { kind: "prose", paragraphs: paragraphs(section.text ?? "").map((text, at) => part("prose", section.id, at, text, on)) };
+  return null;
+}
+
+/** The parts of a block, in the order it draws them. @param {NonNullable<ReturnType<typeof block>>} drawn */
+const blockParts = (drawn) => {
+  if (drawn.kind === "stats") return drawn.stats.map((stat) => stat.part);
+  if (drawn.kind === "chart") return drawn.points.map((point) => point.part);
+  if (drawn.kind === "table") return drawn.rows.map((each) => each.part);
+  return drawn.paragraphs;
+};
+
+/**
+ * @param {any} section @param {any} row @param {number} index @param {number} now @param {Map<string, any[]>} on
+ *   the report's threads by the reader id of their part
+ * @param {Map<number, any>} anchored each thread of the report by its id, with its quote and part
+ */
+function row(section, row, index, now, on, anchored) {
+  const quote = [row.key, row.text].filter(Boolean).join(" ");
+  const id = JSON.stringify([section.id, row.id ?? index]);
+  const own = row.id == null
+    ? on.get(id) ?? []
+    : (row.comments ?? []).map((/** @type {any} */ thread) => threadOf({ ...anchored.get(thread.id), ...thread }, now));
   return {
     // A row without an id goes by its place: a number, which no row id (a string) equals.
-    id: JSON.stringify([section.id, row.id ?? index]),
+    id,
+    kind: "row",
     tile: row.state ?? null,
     key: row.key ?? null,
     text: row.text,
@@ -62,13 +156,14 @@ function row(section, row, index, now) {
     owner: row.owner ?? null,
     time: when(row.time, now),
     pick: row.pick ? choice(row.pick) : null,
-    // The row's own id, which a comment names; a row without one takes no comments.
+    // The row's own id, which a comment names; a row without one is named by its section and place.
     target: row.id ?? null,
-    threads: (row.comments ?? []).map((/** @type {any} */ thread) => ({
-      ...comment(thread, now),
-      resolved: thread.resolved,
-      replies: thread.replies.map((/** @type {any} */ reply) => comment(reply, now)),
-    })),
+    section: section.id,
+    index,
+    anchor: { kind: "row", section: section.id, index },
+    commentable: true,
+    quote: cut(quote),
+    threads: own,
   };
 }
 
@@ -83,6 +178,15 @@ const comment = (entry, now) => ({ id: entry.id, author: entry.author, when: whe
  */
 export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const { report } = read;
+  const threads = report.comments ?? [];
+  const anchored = new Map(threads.map((/** @type {any} */ thread) => [thread.id, thread]));
+  /** @type {Map<string, any[]>} */
+  const on = new Map();
+  for (const thread of threads) {
+    const at = thread.anchor && thread.part !== "gone" ? placeOfAnchor(thread.anchor) : null;
+    if (at) on.set(at, [...(on.get(at) ?? []), threadOf(thread, now)]);
+  }
+  const headline = part("headline", null, null, report.headline ?? report.greeting, on);
   const needle = query.trim().toLowerCase();
   const picks = report.sections.flatMap((/** @type {any} */ section) => section.rows).map((/** @type {any} */ row) => row.pick).filter(Boolean);
   const agreed = picks.filter((/** @type {any} */ pick) => pick.chosen != null).length;
@@ -92,8 +196,12 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
   const left = !picks.length ? "" : open ? ` ${open} ${open === 1 ? "pick" : "picks"} to agree.` : " Every pick is agreed.";
   /** @type {Section[]} */
   const sections = report.sections.map((/** @type {any} */ section) => {
-    const all = section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now))
+    // A block draws itself, and the rows that stand in for it are left out.
+    const drawn = section.kind ? block(section, on) : null;
+    const all = drawn ? [] : section.rows.map((/** @type {any} */ candidate, /** @type {number} */ index) => row(section, candidate, index, now, on, anchored))
       .filter((/** @type {Row} */ candidate) => view !== "picks" || candidate.pick?.state === "open");
+    const parts = drawn ? blockParts(drawn) : [];
+    const found = needle ? parts.filter((candidate) => holds(candidate, needle)).length : parts.length;
     // A filter kept from another report applies only through the chips this section still shows.
     const state = filters[section.id]?.state ?? "all";
     const offered = chips(all, state);
@@ -104,15 +212,18 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
     return {
       id: section.id,
       title: section.title,
-      count: section.count ?? section.rows.length,
+      count: section.count ?? (drawn ? parts.length : section.rows.length),
       rows,
+      block: drawn && view !== "picks" && (!needle || found) ? drawn : null,
+      parts,
+      found,
       chips: offered,
       filter,
       recommended: rows.flatMap((candidate) => (candidate.pick?.state === "open" && candidate.pick.recommended != null
         ? [{ row: candidate.id, pick: candidate.pick.id, option: candidate.pick.recommended }] : [])),
     };
   });
-  const shown = sections.filter((section) => (view !== "picks" && !needle) || section.rows.length);
+  const shown = sections.filter((section) => (view !== "picks" && !needle) || section.rows.length || section.block);
   return {
     task: report.task,
     revision: report.revision,
@@ -124,7 +235,10 @@ export function dossier(read, { now, view = "all", query = "", filters = {} }) {
     views: [{ id: "all", label: "All sections", count: null }, { id: "picks", label: "Picks", count: open }],
     sections: shown,
     // How many rows a search found; null without one.
-    found: needle ? shown.reduce((sum, section) => sum + section.rows.length, 0) : null,
+    found: needle ? shown.reduce((sum, section) => sum + section.rows.length + (section.block ? section.found : 0), 0) : null,
+    headline,
+    // The threads whose part the report no longer shows, each with its quote.
+    gone: threads.filter((/** @type {any} */ thread) => thread.part === "gone" && thread.quote != null).map((/** @type {any} */ thread) => threadOf(thread, now)),
   };
 }
 
@@ -190,4 +304,41 @@ export function refusal(sent, fresh, error) {
   if (pick.chosen != null && (pick.chosen !== sent.from || pick.applied != null)) return `Already picked ${pick.chosen}.`;
   if (fresh.report.revision !== sent.revision) return `The report changed to revision ${fresh.report.revision}. Read it and pick again.`;
   return `Not sent: ${error}.`;
+}
+
+/** Every part of the report that takes a comment: the headline, then each section's rows or block parts. @param {ReturnType<typeof dossier>} view */
+export const everyPart = (view) => [view.headline, ...view.sections.flatMap((section) => (section.block ? section.parts : section.rows))];
+
+const ENDED = ["done", "failed", "dropped"];
+
+/**
+ * Who reads a new comment on `report`, as its `reader` says, or, from a server before it, as the
+ * task's `state` on this machine says: `closed` with the task's state and why once nobody does,
+ * else `abbot` once its task ended, and `to`, the name the page gives the receiver.
+ * @param {any} report @param {string | undefined} state the task's state, for this machine's report
+ * @returns {{ closed: { task: string, why: string | null } | null, abbot: { name: string, task: string, state: string | null, until: string | null } | null, to: string }}
+ */
+export function readerOf(report, state) {
+  const reader = report.reader;
+  const named = report.writer?.abbot?.name ?? "the agent";
+  if (reader?.kind === "nobody") return { closed: { task: reader.task, why: reader.why ?? null }, abbot: null, to: named };
+  if (reader?.kind === "abbot") {
+    const { name, state: now, until } = reader.abbot;
+    const abbotName = name ?? reader.abbot.id;
+    return { closed: null, abbot: { name: abbotName, task: reader.task, state: now ?? null, until: until ?? null }, to: abbotName };
+  }
+  if (!reader && !report.runner && ENDED.includes(state ?? "")) return { closed: { task: state ?? "", why: null }, abbot: null, to: named };
+  return { closed: null, abbot: null, to: named };
+}
+
+/**
+ * What the page says of an abbot's state when it reads comments later, or null when it reads them now.
+ * @param {{ name: string, state: string | null, until: string | null }} abbot @param {(at: string) => string} at a time of day
+ */
+export function abbotLater({ name, state, until }, at) {
+  const by = until ? ` until ${at(until)}` : "";
+  if (state === "paused") return `${name} is paused by its breaker: it reads them once a person answers its ask.`;
+  if (state === "capped") return `${name} is at its day cap: it reads them${by ? ` after${by.slice(" until".length)}` : " once the next budget day starts"}.`;
+  if (state === "retired") return `${name} is retired. Its message wakes still read them.`;
+  return null;
 }

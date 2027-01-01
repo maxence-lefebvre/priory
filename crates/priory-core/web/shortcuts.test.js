@@ -21,14 +21,12 @@ test("? opens the shortcuts sheet", () => {
 });
 
 test("G then a letter opens its panel, and G then any other key acts as that key", () => {
-  for (const [letter, href] of [["d", "/"], ["a", "/history?kind=asks"], ["w", "/work"], ["h", "/history"], ["b", "/work/runbooks"]]) {
+  for (const [letter, href] of [["d", "/"], ["a", "/history?kind=asks"], ["w", "/work"], ["h", "/history"], ["r", "/reports"], ["b", "/work/runbooks"]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(letter))], [[], ["prevented", href]], letter);
   }
   later();
   assert.deepEqual([press("g"), (later(200), press("x")), (later(200), press("t"))], [[], [], []]);
-  later();
-  assert.deepEqual([press("g"), (later(200), press("r"))], [[], []], "Runs has no chord: a run opens from its task");
   for (const [key, done] of [["Escape", ["/?view=needs"]], ["Enter", ["/asks/2"]], ["N", ["prevented", "add"]], ["j", ["/asks/3"]]]) {
     later();
     assert.deepEqual([press("g"), (later(200), press(key))], [[], done], key);

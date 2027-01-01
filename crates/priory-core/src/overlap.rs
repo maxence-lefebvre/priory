@@ -67,10 +67,7 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, i6
     let waiting: Vec<(i64, Vec<String>)> = db
         .prepare(
             "SELECT id, files, workflow FROM tasks WHERE state IN ('queued', 'ready')
-             AND json_array_length(files) > 0
-             AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE state = 'open'
-               AND (task = tasks.id OR tasks.key IN (resource, 'cli:' || resource)))
-             ORDER BY id",
+             AND json_array_length(files) > 0 ORDER BY id",
         )?
         .query_map([], |row| {
             Ok((
@@ -91,7 +88,7 @@ fn overlaps(db: &Connection, factory: &Factory) -> rusqlite::Result<Vec<(i64, i6
         .collect::<rusqlite::Result<_>>()?;
     let mut holds = Vec::new();
     for (task, files) in waiting {
-        if crate::tools::all_merged(db, task)? {
+        if open_pull(db, task)?.is_some() || crate::tools::all_merged(db, task)? {
             continue;
         }
         let earlier: Vec<(i64, Vec<String>)> = db
@@ -177,8 +174,15 @@ fn release_stale(db: &mut Connection, home: &Path) -> rusqlite::Result<()> {
             format!("task {task} merged")
         } else if changed_nothing(db, other)? {
             format!("task {other} changed no file")
-        } else if let Some(resource) = own_open(db, task)? {
-            format!("task {task} has its own open pull request {resource}")
+        } else if let Some(open) = open_pull(db, task)? {
+            match open {
+                Open::Recorded(resource) => {
+                    format!("task {task} has its own open pull request {resource}")
+                }
+                Open::Named(resource) => {
+                    format!("task {task} works on open pull request {resource}")
+                }
+            }
         } else if works_on_open(db, home, task)? == Some(true) {
             format!("task {task} works on an open pull request")
         } else {
@@ -196,17 +200,69 @@ fn release_stale(db: &mut Connection, home: &Path) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-/// The open pull request recorded for `task`, or that its key names, with or without `cli:`.
-fn own_open(db: &Connection, task: i64) -> rusqlite::Result<Option<String>> {
-    db.query_row(
-        "SELECT resource FROM pull_requests JOIN tasks ON tasks.id = ?1
-         WHERE pull_requests.state = 'open'
-         AND (pull_requests.task = tasks.id OR tasks.key IN (resource, 'cli:' || resource))
-         ORDER BY pull_requests.created, resource LIMIT 1",
-        [task],
-        |row| row.get(0),
-    )
-    .optional()
+/// An open pull request a task works on, and how the check knows it is open.
+#[derive(Debug, PartialEq)]
+enum Open {
+    /// A `pull_requests` row says so.
+    Recorded(String),
+    /// The task's key names it, and its newest event reads it open.
+    Named(String),
+}
+
+/// The open pull request recorded for the task `?1`.
+const RECORDED: &str = "SELECT resource FROM pull_requests WHERE task = ?1 AND state = 'open'
+     ORDER BY created, resource LIMIT 1";
+/// Whether the pull request `?1` has an `opened` event. It repeats the expression of the
+/// `inbox_by_pull_nocase` index, so the lookup seeks it.
+const OPENED: &str = "SELECT 'open' FROM inbox
+     WHERE 'github:' || json_extract(data, '$.repo') || '#' || json_extract(data, '$.pull_request')
+       = ?1 COLLATE NOCASE
+     AND json_extract(data, '$.pull_request') IS NOT NULL
+     AND type = 'github.pull_request.opened' LIMIT 1";
+/// The pull request `?1`, if a row records it open.
+const RECORDED_NAMED: &str =
+    "SELECT resource FROM pull_requests WHERE resource = ?1 AND state = 'open' LIMIT 1";
+
+/// The open pull request `task` works on: one recorded for it, else the one its key names, with
+/// or without `cli:`. The newest event of the named one gives its state, as `pull_state` reads it
+/// or an `opened` event alone; with no event, a `pull_requests` row for it decides.
+fn open_pull(db: &Connection, task: i64) -> rusqlite::Result<Option<Open>> {
+    let own: Option<String> = db
+        .query_row(RECORDED, [task], |row| row.get(0))
+        .optional()?;
+    if let Some(resource) = own {
+        return Ok(Some(Open::Recorded(resource)));
+    }
+    let key: Option<String> = db
+        .query_row("SELECT key FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(resource) = key.as_deref().and_then(named_pull) else {
+        return Ok(None);
+    };
+    let state = match crate::tools::pull_state(db, resource)? {
+        Some(state) => Some(state),
+        None => db
+            .query_row(OPENED, [resource], |row| row.get(0))
+            .optional()?,
+    };
+    match state.as_deref() {
+        Some("open") => Ok(Some(Open::Named(resource.to_owned()))),
+        Some(_) => Ok(None),
+        None => db
+            .query_row(RECORDED_NAMED, [resource], |row| row.get(0))
+            .optional()
+            .map(|found| found.map(Open::Recorded)),
+    }
+}
+
+/// The pull request resource a task key names, `github:owner/name#N`, with or without `cli:`.
+fn named_pull(key: &str) -> Option<&str> {
+    let resource = key.strip_prefix("cli:").unwrap_or(key);
+    let (repo, number) = resource.strip_prefix("github:")?.rsplit_once('#')?;
+    (repo.contains('/') && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(resource)
 }
 
 /// Whether `task` is gone or its latest recorded run left its branch with no changed file.
@@ -666,5 +722,248 @@ mod tests {
         .unwrap();
 
         assert_eq!(reasons(&db), []);
+    }
+
+    /// Tasks 1 and 2 of one repository on `shared.txt`, task 2 keyed by pull request 8, which a
+    /// task of another runner opened: no `pull_requests` row names it.
+    fn keyed(states: [&str; 2]) -> Connection {
+        let db = chain([states[0], states[1], "done"]);
+        db.execute(
+            "UPDATE tasks SET key = 'github:owner/repo#8' WHERE id = 2",
+            [],
+        )
+        .unwrap();
+        db
+    }
+
+    /// Adds an event of `kind` on pull request 8 with `data` beside its repository and number.
+    fn on_eight(db: &Connection, kind: &str, data: serde_json::Value) {
+        let mut data = data;
+        data["repo"] = "owner/repo".into();
+        data["pull_request"] = 8.into();
+        db.execute(
+            "INSERT INTO inbox (id, type, time, data, links, outcome)
+             VALUES ('e' || (SELECT count(*) FROM inbox), ?1, '2026-01-01T00:00:00Z', ?2, '[]', 'kept')",
+            params![kind, data.to_string()],
+        )
+        .unwrap();
+    }
+
+    const OPENED_EVENT: &str = "github.pull_request.opened";
+    const CLOSED_EVENT: &str = "github.pull_request.closed";
+
+    #[test]
+    fn a_task_keyed_by_a_pull_request_another_runner_opened_is_not_held() {
+        let db = keyed(["running", "ready"]);
+        on_eight(&db, OPENED_EVENT, serde_json::json!({}));
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn a_keyed_task_held_before_its_pull_request_opened_is_released_and_held_again_once_it_closed()
+    {
+        let mut db = keyed(["running", "ready"]);
+        held_on(&mut db, 2, 1, true);
+        on_eight(&db, OPENED_EVENT, serde_json::json!({}));
+        on_eight(
+            &db,
+            "github.pull_request.comment",
+            serde_json::json!({"open": true, "pull_state": "open"}),
+        );
+
+        release_stale(&mut db, Path::new("/home")).unwrap();
+
+        assert_eq!(states(&db)[1], (2, "ready".to_owned()));
+        assert_eq!(
+            met(&db),
+            [Some(
+                "task 2 works on open pull request github:owner/repo#8".to_owned()
+            )]
+        );
+        on_eight(&db, CLOSED_EVENT, serde_json::json!({"merged": false}));
+        assert_eq!(
+            reasons(&db),
+            [(2, "overlaps task 1 on shared.txt".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_keyed_task_is_spared_again_once_an_event_reads_its_pull_request_open_after_a_close() {
+        let db = keyed(["running", "ready"]);
+        on_eight(&db, OPENED_EVENT, serde_json::json!({}));
+        on_eight(&db, CLOSED_EVENT, serde_json::json!({"merged": false}));
+        assert_eq!(
+            reasons(&db),
+            [(2, "overlaps task 1 on shared.txt".to_owned())]
+        );
+
+        on_eight(
+            &db,
+            "github.pull_request.comment",
+            serde_json::json!({"open": true, "pull_state": "open"}),
+        );
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn a_persons_hold_on_a_keyed_task_survives_its_open_pull_request() {
+        let mut db = keyed(["running", "queued"]);
+        held_on(&mut db, 2, 1, false);
+        on_eight(&db, OPENED_EVENT, serde_json::json!({}));
+
+        release_stale(&mut db, Path::new("/home")).unwrap();
+
+        assert_eq!(states(&db)[1], (2, "held".to_owned()));
+        assert_eq!(met(&db), [None]);
+    }
+
+    #[test]
+    fn with_no_event_the_recorded_pull_request_decides() {
+        let db = keyed(["running", "ready"]);
+        assert_eq!(
+            reasons(&db),
+            [(2, "overlaps task 1 on shared.txt".to_owned())]
+        );
+
+        db.execute(
+            "INSERT INTO pull_requests (task, resource, branch, base, state)
+             VALUES (1, 'github:owner/repo#8', 'priory/1', 'main', 'open')",
+            [],
+        )
+        .unwrap();
+
+        assert_eq!(reasons(&db), []);
+    }
+
+    #[test]
+    fn the_open_pull_request_lookups_seek_their_indexes() {
+        let db = crate::state::memory();
+        for (sql, index) in [
+            (RECORDED, "pull_requests_open"),
+            (OPENED, "inbox_by_pull_nocase"),
+            (RECORDED_NAMED, "pull_requests_by_resource"),
+        ] {
+            let plan = crate::state::query_plan(&db, sql);
+            assert!(
+                plan.contains(&format!("USING INDEX {index}")) && !plan.contains("SCAN"),
+                "{plan}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_github_pull_request_key_names_one() {
+        assert_eq!(named_pull("cli:github:o/n#8"), Some("github:o/n#8"));
+        assert_eq!(named_pull("github:o/n#8"), Some("github:o/n#8"));
+        for key in [
+            "cli:task-1",
+            "github:o/n#8.2",
+            "github:o/n#",
+            "linear:ENG-8",
+            "github:n#8",
+        ] {
+            assert_eq!(named_pull(key), None, "{key}");
+        }
+    }
+
+    /// Run it with `cargo test --release -p priory-core --lib overlap::tests::the_overlap_tick -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a benchmark: run it with --release --ignored --nocapture"]
+    fn the_overlap_tick_on_1000_tasks_and_50000_inbox_rows() {
+        let path = std::env::temp_dir().join(format!("priory-overlap-{}.db", std::process::id()));
+        let mut db = crate::state::open_at(&path).unwrap();
+        // 550 queued or ready tasks, 50 held, the rest done; tasks 1 to 200 are keyed by a pull
+        // request. 2,500 pull requests of 20 events each: opened, comments, and a close for a third.
+        db.execute_batch(
+            "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < 1000)
+             INSERT INTO tasks (id, key, workflow, step, state, trigger, source, worktree, files)
+             SELECT n, iif(n <= 200, 'github:owner/repo#' || n, 'cli:t' || n), 'implement', 'check',
+               CASE WHEN n % 20 = 0 THEN 'held' WHEN n % 10 < 3 THEN 'ready'
+                 WHEN n % 10 < 6 THEN 'queued' ELSE 'done' END,
+               't', 's' || n, '/w/worktrees/owner/repo/' || n,
+               json_array('f' || (n % 40) || '.rs', 'shared.rs') FROM n;
+             WITH RECURSIVE n (n) AS (SELECT 600 UNION ALL SELECT n + 1 FROM n WHERE n < 799)
+             INSERT INTO pull_requests (task, resource, branch, base, state)
+             SELECT n, 'github:owner/repo#' || n, 'priory/' || n, 'main',
+               iif(n % 3 = 0, 'merged', 'open') FROM n;
+             WITH RECURSIVE n (n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM n WHERE n < 49999)
+             INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+             SELECT 'e' || n,
+               CASE WHEN n % 20 = 0 THEN 'github.pull_request.opened'
+                 WHEN n % 20 = 19 AND (n / 20) % 3 = 0 THEN 'github.pull_request.closed'
+                 ELSE 'github.pull_request.comment' END,
+               'owner/repo#' || (n / 20 + 1), '2026-12-01T00:00:00Z',
+               CASE WHEN n % 20 = 19 AND (n / 20) % 3 = 0 THEN json_object('repo', 'owner/repo',
+                   'pull_request', n / 20 + 1, 'merged', json('false'))
+                 WHEN n % 20 = 0 THEN json_object('repo', 'owner/repo', 'pull_request', n / 20 + 1)
+                 ELSE json_object('repo', 'owner/repo', 'pull_request', n / 20 + 1,
+                   'open', json('true'), 'pull_state', 'open') END,
+               '[]', 'kept' FROM n;
+             INSERT INTO holds (task, reason, kind, target, resume)
+             SELECT id, 'overlaps task 1 on shared.rs', 'task', 1, 'ready' FROM tasks
+             WHERE state = 'held';
+             INSERT INTO overlap_holds (hold, other) SELECT id, 1 FROM holds;
+             ANALYZE;",
+        )
+        .unwrap();
+        let home = Path::new("/nonexistent");
+
+        let began = priory_runtime::clock::stopwatch();
+        tick(&mut db, &Factory::default(), home).unwrap();
+        let first = began.elapsed();
+        let began = priory_runtime::clock::stopwatch();
+        for _ in 0..10 {
+            tick(&mut db, &Factory::default(), home).unwrap();
+        }
+        let later = began.elapsed() / 10;
+        let held: i64 = db
+            .query_row(
+                "SELECT count(*) FROM tasks WHERE state = 'held'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        // The exemption alone: the subquery it replaced, then one lookup per waiting task.
+        let waiting = "SELECT id FROM tasks WHERE state IN ('queued', 'ready')
+             AND json_array_length(files) > 0";
+        let began = priory_runtime::clock::stopwatch();
+        let before: Vec<i64> = db
+            .prepare(&format!(
+                "{waiting} AND NOT EXISTS (SELECT 1 FROM pull_requests WHERE state = 'open'
+                   AND (task = tasks.id OR tasks.key IN (resource, 'cli:' || resource)))"
+            ))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let subquery = began.elapsed();
+        let began = priory_runtime::clock::stopwatch();
+        let all: Vec<i64> = db
+            .prepare(waiting)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut spared = 0;
+        for task in &all {
+            spared += usize::from(open_pull(&db, *task).unwrap().is_some());
+        }
+        let lookups = began.elapsed();
+
+        eprintln!("the overlap tick: {first:?} first, {later:?} each later; {held} held");
+        eprintln!(
+            "the exemption: {subquery:?} by the subquery, sparing {}; {lookups:?} by {} lookups, sparing {spared}",
+            all.len() - before.len(),
+            all.len()
+        );
+        drop(db);
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+        }
     }
 }

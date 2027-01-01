@@ -55,10 +55,16 @@ what came back once it cleared. Hand to lead (`H`) gives the open ask to its tas
 for Undo, and "foreman can take 6" above the bands opens a page that hands several at once, with
 the daemon's reason beside each ask it cannot take. A handed ask sits under With foreman, where Take
 back returns it. "Answered for you while away" (`W`) lists what autopilot, an auto level and the
-lead answered since the person's line, with Overturn where the server still takes one. A task page's dock and an ask's own page answer the same way; only an ask with no
+lead answered since the person's line, with Overturn where the server still takes one. The plan
+usage meters sit in the top bar from 1024 px, and in a row above the bands under it; a press or
+`U` says per window how full it is, against the cap that holds now, how old the reading is and
+when it resets ([spend.md](../daemon/spend.md#usage-caps)). A usage cap's row in Limits names its
+window and leaves the numbers to them. A task page's dock and an ask's own page answer the same way; only an ask with no
 options keeps Answer…, which opens it. A plan part and a brief show their paragraphs joined, as
 GitHub shows a Markdown file. The dock is one row: the options, then Write an answer, Later and More. On a phone the
-reader fills the screen, and its row is All, which opens the list, the options and More. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
+reader fills the screen, and its row is All, which opens the list, the options and More. On a wider
+screen, a list with no turn selected, as `/?list=decide`, has the caught-up page in the reader: its
+title counts every turn that waits, whichever list is open. History's Answered and Asks filters list every ask. Opening the Desk records the visit as
 `priory seen` does, which the changed marks count from.
 
 The Desk's lists before the bands, and where each is now:
@@ -71,7 +77,7 @@ The Desk's lists before the bands, and where each is now:
 | Stopped | `/?list=stopped` | none | Stopped, `/?list=stopped` |
 | Later | `/?list=later` | none | Later, `/?list=later`, and a band under All's bands |
 
-![The Desk on a 1440 px screen in dark mode: the list of 6 turns under the ladder All, Stopped, Decide, Limits and Anytime, in the bands Stopped and Decide, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with its high confidence, a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
+![The Desk on a 1440 px screen in dark mode: the plan usage meters in the top bar, 5h at 46% and 7d at 54% with Near cap, the list of 6 turns under the ladder All, Stopped, Decide, Limits and Anytime, in the bands Stopped and Decide, and beside it the reader for "Pick the retry policy for webhooks", 6 of 6, under the implementer's name, with its high confidence, a table of three policies, the facts in a rail, and one row of three options, the first filled and starred, then Write an answer, Later and More.](../images/web-view-desk-1440-dark.png)
 
 ![The same card on a phone in light mode: 6 of 6, the question and its table, and one row of All, the options and More.](../images/web-view-desk-390-light.png)
 
@@ -158,15 +164,15 @@ The `history` panel, History, has two tabs. Feed says what happened, and Costs s
 Machine coverage sits beside both: a runner whose costs have not reached this machine is named
 once, so an offline laptop never reads as idle. The Feed answers what happened since you last
 looked at the Desk. It groups what went wrong, what autopilot, an auto level or a lead answered for you, what landed, and the
-reports and journal entries, under a since line and a tally of merges, answers, failures and spend.
+notes and journal entries, under a since line and a tally of merges, answers, failures and spend.
 An answer the machine made carries a double chevron and opens its ask. Older entries load below the
-groups, so nothing you read moves. Its filters live in the address: `?kind=report`, `answered`,
+groups, so nothing you read moves. Its filters live in the address: `?kind=answered`,
 `snoozed`, `asks`, `ended` and `unrouted`. The Asks filter lists every ask by section, open first,
 with its band, risk and runner facets in the address too. The Costs tab is `?lens=costs`, with
 `&machine=RUNNER` for one runner's week, and `?lens=attention` opens it at Your attention.
-Another runner's answers, failures and notes stay on that runner: only its merges, reports and
-journal entries reach History. A view file's `inbox`, `reports` and `costs` panels draw History,
-and the old `/inbox`, `/reports` and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
+Another runner's answers, failures and notes stay on that runner: only its merges and journal
+entries reach History. A view file's `inbox` and `costs` panels draw History, and the old `/inbox`
+and `/costs` addresses, and `/tasks?view=changed`, redirect to it.
 
 ![History's Feed on a 1440 px screen in light mode: the since line, the tally, then the groups Answered for you, Landed, and Reports and journals, beside Machine coverage, which names the offline desktop.](../images/web-view-history-1440-light.png)
 
@@ -179,8 +185,21 @@ History's Unrouted filter, `/history?kind=unrouted`, opens from the Desk's Unrou
 ![History's unrouted events on a phone in dark mode.](../images/web-view-inbox-390-dark.png)
 
 A workflow can write a report for you, such as a morning dossier: `priory report show` prints the
-last one, and `priory report list` lists the earlier ones. In the web view a report opens from its row in History, at `/history?report=<task>`, and takes its picks and row comments as
-`priory report pick` and `priory report comment` do. See [docs/daemon/reports.md](../daemon/reports.md).
+last one, and `priory report list` lists the earlier ones. The `reports` panel, Reports, is a
+place of its own, after Abbots. It lists every report on a shelf by day, under a week strip, and
+opens one in the reader beside it, at `/reports/<task>`. Pick a day in the strip, `?day=YYYY-MM-DD`,
+to list that day's reports alone. The strip's arrows, or `[` and `]`, move it a week, `?week=` its
+last day. `j` and `k` open the next and previous report, and `/` searches the one open. On a phone
+the shelf and the reader are pages of their own. The reader draws a report's blocks: its numbers, charts, tables and
+paragraphs. A chart point shows its value and the last report's on hover, focus or a tap, and
+"Show as a table" lists them all. It takes picks as `priory report pick` does. Its Comment button, or `c`, turns on
+comment mode: tap anything in the report to write a draft on it, the headline, a row, a number, a
+chart point, a paragraph or a table row. On a chart, the arrow keys move between points. Each
+part keeps its threads, with the quote each was written on, and a thread whose part is gone shows
+under the report's head. Send sends every draft together after 5 s with Undo, as
+`priory report comment --batch` does, so the agent wakes once. Drafts stay in the browser until
+they are sent. A report whose task is done, failed or dropped says comments are closed. The old `/history?report=<task>` and
+`/history?kind=report` addresses redirect to Reports. See [docs/daemon/reports.md](../daemon/reports.md).
 
 History's Costs tab opens on the week's total against last week, then a column per day from Monday,
 this week filled beside the same weekday a week earlier, outlined. Pick a day's column to read its
@@ -231,12 +250,18 @@ The web view's Abbots page is no panel of a view either, and no view file names 
 directory of every abbot: its face and name, the last thing it said, today's spend against its cap,
 its next wake, its plan's step and how many of its asks wait on the person. It is a tab on a phone,
 before Menu, and a group on the rail under the view's panels. Each [abbot](abbots.md) gets a page at
-`/abbots/<id>`, beside the directory on a wide screen, with three views. Talk is the conversation
-with the person, who writes to the abbot there and answers its asks. Watching is its next wake, the
+`/abbots/<id>`, beside the directory on a wide screen, with four views. Talk is the conversation
+with the person, who writes to the abbot there and answers its asks. Reports lists the reports it
+wrote, newest first, each with its date, its headline and its open picks, from
+`/api/reports?abbot=<id>`, which also keeps its older reports with no writer, as
+[reports.md](../daemon/reports.md#an-abbots-reports) says. `/abbots/<id>?report=<task>#reports` opens one in the
+reader Reports uses, on the abbot's page: its back link returns to the Reports view, and the
+browser's Back to where the person was. On a wide screen the column beside the view lists its three
+newest reports, with a link to all of them. Watching is its next wake, the
 triggers it owns with their latest reading, the log of its last wakes with each wake's cause, its
 triage's words and its cost, and its caps and journal. Plan is each project's issues as a ladder,
 with the tasks the abbot gave out under their step, the tasks no step holds and its items closed in
-the last 7 days. The address's hash picks the view: `#talk`, `#watching` or `#plan`. `#work` opens
+the last 7 days. The address's hash picks the view: `#talk`, `#reports`, `#watching` or `#plan`. `#work` opens
 Plan and `#journal` the journal under Watching. A row opens the ask or the task, as the Desk's rows
 do. See [serve.md's Abbots](serve.md#abbots).
 

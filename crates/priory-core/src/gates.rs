@@ -743,15 +743,16 @@ fn ask(
             );
             let title = format!("gate held: {}", lines.join("; "));
             tx.execute(
-                "INSERT INTO asks (task, step, kind, name, question, options, title)
-                 VALUES (?1, ?2, 'agent', ?3, ?4, ?5, ?6)",
+                "INSERT INTO asks (task, step, kind, name, question, options, title, recommendation)
+                 VALUES (?1, ?2, 'agent', ?3, ?4, ?5, ?6, ?7)",
                 params![
                     task,
                     step,
                     format!("gate-{id}-{}", asked + 1),
                     question,
                     serde_json::json!([GRADE_AGAIN, LET_THROUGH]).to_string(),
-                    title
+                    title,
+                    GRADE_AGAIN
                 ],
             )?;
             tx.last_insert_rowid()

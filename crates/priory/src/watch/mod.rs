@@ -504,12 +504,18 @@ pub(crate) fn task_json(task: &str) -> ExitCode {
         };
         // Priced as serve prices it, from the factory PRIORY_FACTORY names, else from no prices.
         let factory = priory_factory::factory::named_folder(None).and_then(|dir| crate::load(&dir));
-        let book = spend::Book::new(&factory.unwrap_or_default());
+        let unnamed = priory_factory::factory::Factory::default();
+        let book = spend::Book::new(factory.as_ref().unwrap_or(&unnamed));
         match listing::revised(&db, "task", |db| {
             let Some(mut task) = listing::task(db, id)? else {
                 return Ok(None);
             };
             task["spent_usd"] = spend::spent_usd(db, &book, id)?.into();
+            // Without a factory no step's agent is known, so it refuses nothing.
+            let refused = factory
+                .as_ref()
+                .map(|factory| priory_core::tools::say_refusal(db, &factory.workflows, id));
+            task["say_refusal"] = refused.transpose()?.flatten().into();
             Ok(Some(task))
         })
         .and_then(|task| priory_core::diff::attach(&db, &runtime::home(), id, task))

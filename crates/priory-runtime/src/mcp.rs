@@ -182,10 +182,13 @@ pub fn respond_tasks(
     call: &Call,
     tasks: Option<&Tasks>,
 ) -> Option<Value> {
-    let Ok(request) = serde_json::from_str::<Value>(line) else {
+    let Ok(mut request) = serde_json::from_str::<Value>(line) else {
         return Some(error(Value::Null, -32700, "parse error"));
     };
     let id = request.get("id")?.clone();
+    if request["method"] == "tools/call" {
+        decode(tools, &mut request["params"]);
+    }
     let params = &request["params"];
     let method = request["method"].as_str().unwrap_or_default();
     if revision::modern(params) || method == "server/discover" {
@@ -222,6 +225,30 @@ pub fn respond_tasks(
         method => return Some(error(id, -32601, &format!("unknown method {method}"))),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+}
+
+/// Parses each argument of a `tools/call` that came as a JSON string where the tool's schema wants an
+/// object or an array, as some models send them. Any other string stays, for the tool to refuse.
+fn decode(tools: &Value, params: &mut Value) {
+    let properties = tools
+        .as_array()
+        .and_then(|tools| tools.iter().find(|tool| tool["name"] == params["name"]))
+        .and_then(|tool| tool["inputSchema"]["properties"].as_object());
+    let (Some(properties), Some(arguments)) = (properties, params["arguments"].as_object_mut())
+    else {
+        return;
+    };
+    for (key, value) in arguments.iter_mut() {
+        let wanted = properties
+            .get(key)
+            .and_then(|schema| schema["type"].as_str());
+        if let (Some(wanted @ ("object" | "array")), Value::String(text)) = (wanted, &*value)
+            && let Ok(parsed) = serde_json::from_str::<Value>(text)
+            && (wanted == "object" && parsed.is_object() || wanted == "array" && parsed.is_array())
+        {
+            *value = parsed;
+        }
+    }
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
@@ -447,7 +474,7 @@ pub fn outside_tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask the person a question that outlives this session. It goes to the desk. In a client that follows MCP tasks, the call becomes a background task that completes with the answer, which wakes this session. Otherwise the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer.",
+            "description": "Ask the person a question that outlives this session. It goes to the desk. In a client that follows MCP tasks, the call becomes a background task that completes with the answer, which wakes this session. Otherwise the reply says whether the answer will arrive here as a message or must be read with asks. It does not wait: go on with the work that does not depend on the answer. An ask whose Markdown image will not show, such as a missing file or one outside .priory/, is refused and stores nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": ask_properties,
@@ -689,7 +716,7 @@ pub(crate) fn tools() -> Value {
         },
         {
             "name": "ask",
-            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording.",
+            "description": "Ask a person a question, then end your turn. Priory puts you to sleep; the answer arrives as your next prompt. You may also call wait in the same turn: an answer withdraws the wait, and an event wakes you with the ask still open. Set review to true when you ask a person to review a design, an artifact, screenshots or a recording. Name a picture as a Markdown image of a PNG, JPEG, WebP, GIF, MP4 or WebM file of at most 10 MB beneath .priory/, not a symlink: an ask whose picture will not show is refused and stores nothing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -699,9 +726,9 @@ pub(crate) fn tools() -> Value {
                     "tradeoff": text("What each option costs."),
                     "confidence": {
                         "enum": ["high", "medium", "low"],
-                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when you cannot say, or when the ask has no options.",
+                        "description": "How sure you are that the person would pick your recommendation. With it, rationale says why. Leave it out when the ask has no options, or when you have no preference: then rationale says why.",
                     },
-                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later."),
+                    "rationale": text("With confidence: why, in one line of at most 200 characters a person can check later. Without it, on an ask with options: why you have no preference. An ask with options needs one or both."),
                     "review": {
                         "type": "boolean",
                         "description": "True when you ask a person to look at a design, an artifact, screenshots or a recording. Priory then never answers the ask itself, whatever your confidence: only a person does.",
@@ -977,9 +1004,11 @@ pub(crate) fn tools() -> Value {
                     "date": text("The day the report is for, such as 2026-11-20."),
                     "since": text("The RFC 3339 instant the report covers changes from."),
                     "greeting": text("The line the report opens with."),
+                    "headline": text("Optional title in the reports list, at most 120 characters."),
+                    "line": text("Optional one-line summary, at most 280 characters."),
                     "sections": {
                         "type": "array",
-                        "description": "In order. Each: {id, title, count?, rows}. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
+                        "description": "In order. Each: {id, title, count?, rows}, or a block {id, title, kind, ...}: stats {stats: [{label, value, previous?, unit?, better?: up|down}]} for up to 8 key numbers; chart {chart: {form: bars|line, labels, values, previous?, unit?, note?}} for up to 60 numbers over time; table {table: {columns: [{title, align?}], cells}} for a grid of text; prose {text} for Markdown. A row: {text, id?, key?, meta?, state?, owner?, time?, pick?, comments: []}. A pick: {id, options, recommended?, applied?, requests?}, where requests maps an option to a task request {workflow, key, text, band?, lane?, repo?, tldr?, hold?} that Priory starts instead of waking you.",
                         "items": { "type": "object" },
                     },
                     "links": links,
@@ -1104,6 +1133,34 @@ pub(crate) fn tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_json_string_decodes_only_where_the_schema_wants_that_type() {
+        let call = |arguments: Value| {
+            let mut params = json!({ "name": "wait", "arguments": arguments });
+            decode(&tools(), &mut params);
+            params["arguments"].clone()
+        };
+        let condition = json!({ "type": "time", "until": "1 hour" });
+        assert_eq!(
+            call(json!({ "any": json!([condition]).to_string() })),
+            json!({ "any": [condition] })
+        );
+        assert_eq!(
+            call(json!({ "on": condition.to_string() })),
+            json!({ "on": condition })
+        );
+        for kept in ["[{\"type\"", "5", "[1]"] {
+            assert_eq!(call(json!({ "on": kept })), json!({ "on": kept }), "{kept}");
+        }
+        assert_eq!(call(json!({ "any": "{}" })), json!({ "any": "{}" }));
+        let mut params = json!({ "name": "check_later", "arguments": { "title": "[1]", "when": "{\"until\": \"2 days\"}" } });
+        decode(&tools(), &mut params);
+        assert_eq!(
+            params["arguments"],
+            json!({ "title": "[1]", "when": { "until": "2 days" } })
+        );
+    }
 
     #[test]
     fn the_batch_schema_lists_every_field_and_moment_the_plan_check_takes() {

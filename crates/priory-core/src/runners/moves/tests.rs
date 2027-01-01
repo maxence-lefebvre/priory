@@ -480,7 +480,10 @@ fn without_moves_a_runner_offers_nothing_and_says_no_new_feature() {
         .into_iter()
         .find(|message| message.kind == ALIVE)
         .unwrap();
-    assert_eq!(alive.data["features"], json!(["carried-says"]));
+    assert_eq!(
+        alive.data["features"],
+        json!(["carried-says", "report-abbot-comments"])
+    );
 }
 
 mod races;

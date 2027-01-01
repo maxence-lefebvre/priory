@@ -43,6 +43,12 @@ printf 'name = "Scribe"\ndescription = "Writes the weekly retro."\nagent = "look
 # its avatar: a 64 by 64 viewBox with no width or height, as an abbot's SVG usually is
 printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f6f73"/><circle cx="32" cy="27" r="11" fill="#f2efe6"/><path d="M14 56c3-11 10-16 18-16s15 5 18 16z" fill="#f2efe6"/></svg>\n' > "$dir/factory/abbots/lookout.svg"
 printf '\n[serve]\nlisten = "127.0.0.1:%s"\ntoken_env = "PRIORY_TOKEN"\n' "$port" >> "$dir/factory/factory.toml"
+# A weekday cap on the 7-day window, and a reading of both windows near it, so the top bar's plan
+# usage meters show. HOME is the folder's own, so no reading of this machine's account reaches the page.
+printf '\n[caps.usage.seven_day]\nceiling = 60\nwhen = { days = ["mon", "tue", "wed", "thu", "fri"] }\n' >> "$dir/factory/factory.toml"
+mkdir -p "$dir/userhome/.cache/over9k/usage"
+now=$(date +%s)
+printf '{"at": %s, "five_hour": {"used_percentage": 46, "resets_at": %s}, "seven_day": {"used_percentage": 54, "resets_at": %s}}\n' "$now" $((now + 7800)) $((now + 280000)) > "$dir/userhome/.cache/over9k/usage/claude.json"
 unset PRIORY_FACTORY
 # The page's writes go to a log of the folder's own, and no GitHub login reaches the folds.
 mkdir -p "$dir/gh"
@@ -104,5 +110,7 @@ fold() {
     PRIORY_PROC="$dir/proc" "$bin" daemon --once "$dir/factory" > /dev/null 2>&1 || true
   done
 }
+export HOME="$dir/userhome"
+unset CLAUDE_CONFIG_DIR
 fold &
 exec timeout 900 "$bin" serve "$dir/factory"

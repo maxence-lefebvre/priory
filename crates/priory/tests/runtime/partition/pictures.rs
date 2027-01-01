@@ -196,3 +196,115 @@ fn the_wants_of_40_pictures_a_page_reads_reach_the_log_from_a_distant_runner_in_
     eprintln!("40 wants reached the log {took:?} after the first read");
     assert!(took < Duration::from_secs(30), "40 wants took {took:?}");
 }
+
+/// The sizes of the five images of an ask a person opened on a phone.
+const FIVE: [usize; 5] = [106_327, 125_121, 109_010, 116_324, 39_771];
+
+/// Ask `name` of `a` with five images of `FIVE`'s sizes, distinct for each `seed`.
+fn five(a: &Setup, folder: &Path, name: &str, seed: u32) {
+    let shown: Vec<String> = FIVE
+        .iter()
+        .enumerate()
+        .map(|(n, size)| {
+            let path = format!(".priory/{name}-{n}.png");
+            let mut bytes = png(seed * 10 + n as u32 + 1, 100);
+            bytes.resize(*size, 0);
+            fs::write(folder.join(&path), bytes).unwrap();
+            format!("![{n}]({path})")
+        })
+        .collect();
+    assert!(ask_in(a, folder, name, &shown.join(" ")).status.success());
+}
+
+/// The addresses of the pictures of each ask of `a` that the view at `address` lists, oldest first.
+fn viewed(address: &str) -> Vec<Vec<String>> {
+    let (status, asks) = runner_http(address, "GET", "/api/asks?all=1", "");
+    assert_eq!(status, 200, "{asks}");
+    let mut asks: Vec<&serde_json::Value> = asks["asks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|ask| ask["runner"] == "a")
+        .collect();
+    let number = |ask: &serde_json::Value| {
+        let id = ask["id"].as_str().unwrap();
+        id.strip_prefix("a:").unwrap().parse::<i64>().unwrap()
+    };
+    asks.sort_by_key(|ask| number(ask));
+    asks.iter()
+        .map(|ask| {
+            let pictures = ask["pictures"].as_array().unwrap();
+            let urls = pictures
+                .iter()
+                .filter_map(|picture| picture["url"].as_str());
+            urls.map(str::to_owned).collect()
+        })
+        .collect()
+}
+
+/// How many of the pictures at `urls` `laptop` keeps a copy of, read from its state.
+fn kept(laptop: &Setup, urls: &[String]) -> usize {
+    let db = rusqlite::Connection::open(laptop.dir.join("priory.db")).unwrap();
+    let held = |url: &String| {
+        let sha256 = url.split_once("?v=").unwrap().1;
+        db.query_row(
+            "SELECT 1 FROM remote_pictures WHERE sha256 = ?1 AND bytes IS NOT NULL",
+            [sha256],
+            |_| Ok(()),
+        )
+        .is_ok()
+    };
+    urls.iter().filter(|url| held(url)).count()
+}
+
+/// How many of `urls` the view at `address` serves now, as a page that opens the ask reads them.
+fn served(address: &str, urls: &[String]) -> usize {
+    let statuses = urls.iter().map(|url| get(address, url, true).0);
+    statuses.filter(|status| *status == 200).count()
+}
+
+/// Waits until `done` holds, and returns how long it took.
+fn until(what: &str, done: impl Fn() -> bool) -> Duration {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(120), "{what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    start.elapsed()
+}
+
+#[test]
+fn a_view_on_a_slow_link_holds_an_asks_images_before_a_page_opens_it() {
+    let Some(database) = Database::new("early") else {
+        return;
+    };
+    let (mut a, a_link) = runner_on(&database, "early", "a");
+    let (mut laptop, laptop_link) = runner_on(&database, "early", "laptop");
+    with_serve(&laptop);
+    a.start_as(Path::new(env!("CARGO_BIN_EXE_priory")));
+    listening(&a);
+    let address = laptop.start_viewing(T0);
+    let folder = work(&a);
+    a_link.slow(SLOW, DISTANT);
+    laptop_link.slow(SLOW, DISTANT);
+
+    let asked = Instant::now();
+    five(&a, &folder, "page.one", 0);
+    until("the ask never reached the view", || {
+        viewed(&address).len() == 1
+    });
+    let urls = viewed(&address).remove(0);
+    until("the view never held the images", || {
+        kept(&laptop, &urls) == 5
+    });
+    let held = asked.elapsed();
+    let opened = Instant::now();
+    let first = served(&address, &urls);
+    let drawn = opened.elapsed();
+    laptop.crash();
+
+    eprintln!("an ask's five images: held {held:?} after its post, drawn {drawn:?} after the open");
+    assert_eq!(first, 5, "the first read of each picture finds it");
+    // 27 s at the pace of 8 parts a second, against 22 s from the open when a page fetched them.
+    assert!(held < Duration::from_secs(60), "the images took {held:?}");
+}

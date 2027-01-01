@@ -642,3 +642,183 @@ fn a_file_at_243_gains_one_guide_per_head_and_the_release_before_still_opens_it(
     assert!(guide("abc").is_err(), "one guide per head");
     guide("def").unwrap();
 }
+
+#[test]
+fn a_file_at_274_gains_the_head_of_each_report_it_holds() {
+    let mut db = at(274);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source, labels) VALUES
+             (1, 'schedule:morning@2026-11-20T09:00:00Z', 'bonjour', 'write', 'done', 'morning', 'e', '{"abbot":"wren"}'),
+             (2, 'cli:fix', 'bonjour', 'write', 'done', 'cli', 'e', NULL);
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (1, 3, '{"date":"2026-11-20","greeting":"Hi","sections":[{"rows":[
+               {"id":"a","pick":{"id":"a","chosen":"Take"}},{"id":"b","pick":{"id":"b","chosen":null}}]}]}', 'now'),
+             (2, 1, '{"date":"2026-11-19","greeting":"Yo","sections":[]}', 'now');
+           INSERT INTO row_comments (task, row, author, text) VALUES (1, 'b', 'person', 'Why?'), (1, 'gone', 'person', 'Old');
+           INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+             ('a', 7, 'schedule:evening@2026-11-20T18:00:00Z', 1, 1, 'now', '{"date":"2026-11-20","sections":[]}');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    type Head = (i64, i64, i64, Option<String>, Option<String>);
+    let heads: Vec<Head> = db
+        .prepare(
+            "SELECT picks_open, picks_total, comments_open, writer, series FROM report_heads
+             UNION ALL SELECT picks_open, picks_total, comments_open, writer, series
+             FROM remote_report_heads",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let writer = |abbot: &str, trigger: &str| {
+        Some(format!(
+            r#"{{"abbot":{abbot},"trigger":"{trigger}","source":null,"workflow":"bonjour"}}"#
+        ))
+    };
+    assert_eq!(
+        heads,
+        [
+            (
+                1,
+                2,
+                1,
+                writer(r#"{"id":"wren","name":null}"#, "morning"),
+                Some("trigger/morning".into())
+            ),
+            (0, 0, 0, writer("null", "cli"), None),
+            (0, 0, 0, None, Some("trigger/evening".into())),
+        ]
+    );
+}
+
+#[test]
+fn a_file_at_278_gains_action_results_and_the_release_before_still_opens_it() {
+    let mut db = at(278);
+    db.execute_batch(
+        "INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+           VALUES (1, 'k', 'w', 'probe', 'ready', 'cli', 'e');
+         INSERT INTO actions (id, task, step, action, status) VALUES (5, 1, 'probe', 'run', 'running');",
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(278, 230),
+        230,
+        "279 keeps the oldest schema that opens it"
+    );
+    db.execute(
+        "INSERT INTO action_results (action, generation, object) VALUES (5, 0, '{\"outcome\":\"found\"}')",
+        [],
+    )
+    .unwrap();
+    let object: String = db
+        .query_row(
+            "SELECT object FROM action_results WHERE action = 5",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(object, "{\"outcome\":\"found\"}");
+    let actions: i64 = db
+        .query_row("SELECT count(*) FROM actions", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(actions, 1, "the old rows stay");
+}
+
+#[test]
+fn a_file_at_275_gains_the_headline_and_line_of_each_report_it_holds_and_keeps_them() {
+    let mut db = at(275);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+             (1, 'cli:a', 'bonjour', 'write', 'done', 'cli', 'e');
+           INSERT INTO reports (task, revision, report, put) VALUES
+             (1, 1, '{"date":"2026-11-20","greeting":"Hi","headline":"Ship","line":"One pick","sections":[]}', 'now');
+           INSERT INTO remote_reports (runner, task, key, revision, written, put, report) VALUES
+             ('a', 7, 'cli:b', 1, 1, 'now', '{"date":"2026-11-20","greeting":"Yo","sections":[]}');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+    db.execute(
+        r#"UPDATE remote_reports SET report = '{"greeting":"Yo","headline":"Later"}'"#,
+        [],
+    )
+    .unwrap();
+
+    let titles: Vec<(Option<String>, Option<String>)> = db
+        .prepare(
+            "SELECT headline, line FROM report_titles
+             UNION ALL SELECT headline, line FROM remote_report_titles",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        titles,
+        [
+            (Some("Ship".into()), Some("One pick".into())),
+            (Some("Later".into()), None)
+        ]
+    );
+}
+
+#[test]
+fn a_file_at_279_keeps_its_threads_and_replies_as_they_read_and_the_release_before_opens_it() {
+    let mut db = at(279);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source)
+             VALUES (1, 'k', 'w', 'write', 'done', 'cli', 'e');
+           INSERT INTO row_comments (id, task, row, reply_to, author, text, created, resolved) VALUES
+             (1, 1, 'a', NULL, 'person', 'Why?', '2026-11-20T08:00:00Z', 0),
+             (2, 1, 'a', 1, 'agent', 'Because', '2026-11-20T08:01:00Z', 0),
+             (3, 1, 'gone', NULL, 'person', 'Old', '2026-11-20T08:02:00Z', 0);
+           INSERT INTO reports (task, revision, report, put) VALUES (1, 4, '{"date":"2026-11-20",
+             "since":"2026-11-19T18:00:00Z","greeting":"Hi","sections":[{"id":"s","title":"S",
+             "rows":[{"id":"a","text":"Ship"}]}]}', 'now');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(279, 230),
+        230,
+        "280 keeps the oldest schema that opens it"
+    );
+    let report = crate::sections::show_local(&db, Some(1)).unwrap().unwrap();
+    let thread = serde_json::json!({
+        "id": 1, "author": "person", "text": "Why?", "created": "2026-11-20T08:00:00Z",
+        "resolved": false,
+        "replies": [{ "id": 2, "author": "agent", "text": "Because", "created": "2026-11-20T08:01:00Z" }],
+    });
+    assert_eq!(
+        report["sections"][0]["rows"][0]["comments"],
+        serde_json::json!([thread])
+    );
+    let mut listed = thread;
+    listed["anchor"] = serde_json::json!({ "kind": "row", "row": "a" });
+    listed["quote"] = serde_json::Value::Null;
+    listed["part"] = serde_json::json!("here");
+    assert_eq!(
+        report["comments"],
+        serde_json::json!([listed]),
+        "a thread on a gone row stays hidden"
+    );
+    assert_eq!(report["comments_open"], 1);
+}

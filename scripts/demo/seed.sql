@@ -300,7 +300,31 @@ INSERT INTO reports (task,revision,report,put) VALUES
   json_object('id','done','title','Done','count',NULL,'rows',json_array(
     json_object('id',NULL,'key','ENG-201','text','Merged the invoice export','meta','2 checks green','state','done','owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))))),
  strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')),
-(21,2,json_object('date',date('now'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-15 hours'),'greeting','Good morning','sections',json_array(
+(21,2,json_object('date',date('now'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-15 hours'),'greeting','Good morning',
+  'headline','Search caching waits on your pick','line','CI got faster this week, and two of three picks are made.','sections',json_array(
+  json_object('id','numbers','title','Numbers','count',NULL,'kind','stats','stats',json_array(
+    json_object('label','Open pull requests','value',7,'previous',9,'unit',NULL,'better','down'),
+    json_object('label','CI median','value',9,'previous',12,'unit','min','better','down')),
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Open pull requests: 7 (was 9)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','CI median: 9 min (was 12 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','ci','title','CI time','count',NULL,'kind','chart','chart',json_object('form','bars','labels',json_array('Mon','Tue','Wed'),
+    'values',json_array(12,10,9),'previous',json_array(11,12,10),'unit','min','note','Median run of the main branch'),
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Mon: 12 min (was 11 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','Tue: 10 min (was 12 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','Wed: 9 min (was 10 min)','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','Median run of the main branch','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','spend','title','Spend','count',NULL,'kind','table','table',json_object('columns',json_array(json_object('title','Repo','align',NULL),json_object('title','Runs','align','right'),json_object('title','Cost','align','right')),
+    'cells',json_array(json_array('web','41','$12.40'),json_array('api','18','$3.50'),json_array('docs','6','$0.90'))),
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Repo · Runs · Cost','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','web · 41 · $12.40','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','api · 18 · $3.50','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()),
+    json_object('id',NULL,'key',NULL,'text','docs · 6 · $0.90','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
+  json_object('id','notes','title','Notes','count',NULL,'kind','prose','text','Search indexing waits on **one** pick: take it before the freeze, or after.'||char(10)||char(10)||'CI got faster once the test images stayed between runs.',
+    'rows',json_array(
+    json_object('id',NULL,'key',NULL,'text','Search indexing waits on **one** pick: take it before the freeze, or after.'||char(10)||char(10)||'CI got faster once the test images stayed between runs.','meta',NULL,'state',NULL,'owner',NULL,'time',NULL,'pick',NULL,'comments',json_array()))),
   json_object('id','agree','title','To agree','count',NULL,'rows',json_array(
     json_object('id','eng-250','key','ENG-250','text','Cache the search index between deploys','meta','asked by the plan of ENG-250','state','asleep','owner',NULL,'time',NULL,
       'pick',json_object('id','demo_agree_eng-250','options',json_array('Take','Later','Drop'),'recommended','Take','chosen',NULL,'applied',NULL),'comments',json_array()),
@@ -427,3 +451,10 @@ INSERT INTO inbox (id,type,subject,time,data,links,outcome,task) VALUES
 UPDATE tasks SET labels = '{"abbot":"lookout"}' WHERE id IN (1, 5, 6);
 -- ENG-212 is also a step of its project's plan, so the plan names it under its issue
 UPDATE tasks SET labels = '{"abbot":"lookout","project":"reports"}' WHERE id = 1;
+-- Lookout's reports, written before Priory kept a report's writer: its Reports view finds them by
+-- their series, of the trigger daily-report it owns, and so the laptop's older one too
+UPDATE report_heads SET series = 'trigger/daily-report' WHERE task IN (20, 21);
+INSERT INTO remote_reports (runner,task,key,revision,written,put,report) VALUES
+('laptop',40,'schedule:daily-report@'||date('now','-2 days')||'T07:00:00Z',1,1,strftime('%Y-%m-%dT%H:%M:%SZ','now','-2 days'),
+ json_object('date',date('now','-2 days'),'since',strftime('%Y-%m-%dT%H:%M:%SZ','now','-3 days'),'greeting','Good morning','headline','A quiet weekend for the checkout',
+  'sections',json_array(json_object('id','done','title','Done','count',NULL,'rows',json_array(json_object('key','ENG-171','text','Fix the rounding of invoice totals'))))));

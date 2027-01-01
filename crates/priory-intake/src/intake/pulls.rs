@@ -1164,6 +1164,13 @@ impl Pull {
         branches
     }
 
+    /// Whether the head branch lives in `repo`, not in a fork.
+    pub(super) fn heads_in(&self, repo: &str) -> bool {
+        self.head_repository
+            .as_ref()
+            .is_some_and(|head| head.name_with_owner == repo)
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.state == "OPEN"
     }

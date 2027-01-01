@@ -138,7 +138,8 @@ pub(super) fn remote_task(
     };
     let shown = runners::remote_task(db, runner, key).and_then(|task| match task {
         // This runner's own task is its detail, with its diff.
-        Some(task) if let Some(id) = task["id"].as_i64() => {
+        Some(mut task) if let Some(id) = task["id"].as_i64() => {
+            task["say_refusal"] = crate::tools::say_refusal(db, &served.leads, id)?.into();
             crate::diff::attach(db, home, id, Some(task))
         }
         Some(mut task) => {

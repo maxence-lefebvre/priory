@@ -42,7 +42,7 @@ does, with every count in `older` at 0. Their rows match the CLI's JSON only wit
 | `/api/request` | | what the web view's Add prefills: `workflow` and `band`, the [`[request]`](factory.md#request) defaults, each `null` when unset; `workflows`, the names of its [requestable](workflows.md#top-level-keys) workflows, sorted; `opted_out`, the names of its other workflows, sorted; `bands`, its bands in order; and `repos`, each repository the factory names, as it writes it, which Ctrl K offers to [review](#pull-request) |
 | `/api/links` | `priory links --json` | an object: [Links](#links) |
 | `/api/flows` | `priory flows --json` | an object: [Flows](#flows) |
-| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `put`, `runner` and `key`, newest first. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
+| `/api/reports` | `priory report list --json` | `reports`: each task's report on any runner as `task`, `date`, `greeting`, `headline` (the `greeting` when the report has none), `line`, `put`, `runner`, `key`, `writer`, `series`, `picks` and `comments_open`, newest first, as the [report](#report) has them. `?series=SERIES` and `?abbot=ABBOT` keep the reports of one series or one abbot, as `--series` and `--abbot` do; any other parameter answers `400`. With `?abbot=`, each report also has `matched`: `writer` when its writer is that abbot, or `series` when its writer is unknown and its series is that of a trigger the abbot owns now, as [reports.md](../daemon/reports.md#an-abbots-reports) says. With `?series=`, `missing` lists the runs of that series that wrote no report, newest date first, each with `date` (string or null), `task` (integer, `<runner>:<key>` or null), `runner` (string or null) and `reason`, as [reports.md](../daemon/reports.md#runs-that-wrote-no-report) says. A report of this machine has its task's number as `task` and null `runner` and `key`; another runner's has `<runner>:<number>`. See [runners.md](../daemon/runners.md#every-runners-reports) |
 | `/api/reports/latest` | `priory report show --json` | the [report](#report) written last on any runner, this machine's on a tie. With no report yet it answers `200` with `report` set to `null` and the state's `revision`, where `priory report show` fails; the web view draws an empty Reports panel |
 | `/api/reports/{task}` | `priory report show TASK --json` | the task's [report](#report). `task` is a number of this machine, or `<runner>:<number>` for another runner's report |
 | `/api/usage` | | `accounts`: the daemon's Claude account with its plan windows against the factory's usage caps. See [Usage](#usage) |
@@ -371,7 +371,8 @@ Every task in start order. Without `all=1`, the tasks still going and the tasks 
 has `id`, `key`, `workflow`, `step`, `state`, `band`, `lane`, `reason`, `position` (its place in
 the queue from 1, or null), `generation`, `retired`, `tldr`, `since`
 (when the task last changed state), `grade` (`red`, `yellow`, `green` or null), `grade_reason`,
-`progress`, `conditions`, a held task's [conditions](#conditions) or null, `title` (its TL;DR, else
+`progress`, `conditions`, a held task's [conditions](#conditions) or null, `waits`, an asleep
+task's open waits, each with `id`, `kind`, `resource`, `until` and `task`, or null, `title` (its TL;DR, else
 the first line of its request, else for a schedule's task its [schedule title](#schedule-titles),
 cut to 120 characters), `batch` (the id of the batch it is an entry
 or the planning task of, or null), `labels` (its labels as an object, which
@@ -533,7 +534,7 @@ and these arrays, oldest first unless the table says otherwise:
 | Field | Each entry |
 | ----- | ---------- |
 | `runs` | `id`, `step`, `agent`, `tmux`, `session`, `thread`, `cloud_head` (the commit a cloud run's session started from, or null), `cloud_branch` (the branch on `origin` the daemon took a cloud run's push from, or null), `started`, `ended`, `end`, `outcome` (its result's, or null), `model` (the model its step ran, as the `factory.step.ended` trace record names it, or null), `tokens` (the tokens its step used, as the `factory.step.ended` trace record holds them, or null), `usage` (its `cpu_usec`, `user_usec`, `system_usec`, `memory_peak`, `io_read`, `io_write` and `disk`, each null when unmeasured) |
-| `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created` |
+| `steps` | A code step's action: `id`, `step`, `action`, `status`, `pull_request`, `commit_sha`, `error`, `stdout`, `stderr`, `created`, and `result`, the JSON object a `run` step with [`result = "json"`](../daemon/tools.md#a-json-result) stored, else null. It is program output: untrusted |
 | `asks` | An ask, as in [Asks](#asks): the task's own, and the open ask of another task that a gate holds this task's result on |
 | `waits` | `id`, `run`, `kind`, `resource`, `until`, `target`, `created`, `fired`, `withdrawn` (1 once withdrawn, else null), `withdrawn_reason` (see [withdrawal reasons](../daemon/waits.md#why-an-ask-or-wait-was-withdrawn)), `withdrawn_at` (when, in UTC; null for a wait withdrawn before Priory kept the time) |
 | `results` | `run`, `step`, `outcome`, `summary`, `evidence`, `commit_sha`, `reason`, `merge_risk` (a risk step's verdict and lines, else null), `created`, `links`, `attachments` and `record`. `links` lists the result's [links](tools.md#links), each `title`, `url` and `kind`, or is empty. `attachments` lists the run's [evidence items](#evidence), oldest first. `record` is null when the step has no `record` command, else its run: `state` (`queued`, `recorded`, `refused` or `failed`), `reason` (why nothing was recorded, or which files were left out and why, else null), `commit_sha`, `created` and `ended`, and for a step with [`record_before`](../daemon/evidence.md#before-and-after), `before`: the merge-base's `commit_sha`, and the `state` and `reason` of the run there |
@@ -563,6 +564,7 @@ And these objects:
 | `check_of` | string or null | The key of the task that left this one as a later check, else null |
 | `diff` | object or null | The totals of the task's [diff](#diff), without its files. Null for a task removed while it was read |
 | `spent_usd` | number | What the task's runs cost so far, in US dollars to 4 places, priced from `factory/prices.toml` as `/api/costs` prices them; `priory task ID --json` prices from the factory `PRIORY_FACTORY` names. `0` when no run has priced tokens |
+| `say_refusal` | string or null | Why a person's say to the task would be refused because no agent runs its step, as `task 7 is at step open-pr, which no agent runs`, else null. A step's open ask takes a say, so it is null then. The page then draws no Say. Null for a `done`, `failed` or `dropped` task, whose say is refused for other reasons |
 | `pull_request` | object or null | The latest pull request the task owns that has stored GitHub events: `repo`, `number`, `title`, `url`, `branch`, `base`, `head_sha` (each from the newest event that carries it), `state` (`open`, `closed` or `merged`; a reopened pull request stays `closed`, since the intake publishes no reopen event), `review` (the latest review's state, or null) and `checks`, the latest conclusion of each check run on the head: `name`, `conclusion` and `at`. `conflict` is null, or, while the pull request is open and the intake's newest merge news says its head conflicts with its base ([`github.pull_request.conflicted`](events.md#githubpull_requestconflicted) with no later `conflict_ended`): `base`, `base_sha`, `head_sha`, `since`, the news's time, and `woken`, whether the daemon already woke the task's agent to resolve it at that head |
 | `pull_requests` | array | Every pull request of the task's stack that has stored GitHub events, newest first, else the one `pull_request` names, each shaped as `pull_request`. Empty when it has none |
 | `own_pull_request` | object or null | The newest of `pull_requests` whose branch is the task's own, shaped as `pull_request`. The task's diff, its description and the review page read it. Without one, the diff is the branch's, and there is no description and no review page |
@@ -898,6 +900,7 @@ post's [limits](events.md#priorytaskposted) apply. Then:
 | `asks` | Each ask's `id` is `<runner>:<ask>`, which the ask writes take, and its `task` is null |
 | `diff` | `{"state": "remote", "reason": "the diff stays on runner <runner>"}`: no diff crosses the log. [`/files` and `/diff`](#diff) answer `404` with that sentence |
 | `detail` | What this machine holds of the parts the post leaves out: `{state, read, reason, dropped, error}`. `state` is `kept`, `fetching`, `away`, `older` or `off`, as [runners.md](../daemon/runners.md#a-tasks-detail-on-request) says, and `read` when the runner read them. `error` says why a want could not go |
+| `say_refusal` | The refusal from the runner's last [`priory.task.held`](events.md#priorytaskheld), when it sent one. An older runner sends none, and its task keeps Say |
 | `prompts`, `scores`, `context`, `spent_usd` | With `detail.state` `kept` or `away`, as in [Task in detail](#task-in-detail), each string cut at 4 KB and each list at its newest 40. A string that held a secret is null, with `withheld` on its item |
 
 Before the first post it serves the claim alone, as Tasks lists it. With `{runner}` this runner, it
@@ -1106,7 +1109,8 @@ A held task lists each condition of its hold, in the order it was given, under `
 
 | Field | Meaning |
 | ----- | ------- |
-| `kind` | `person`, `time`, `task`, `issue`, `merge`, `blockers`, or a batch entry's `merged` or `waiting` (see [batches.md](../daemon/batches.md)) |
+| `id` | The hold row's id, which a held task's [turn](#turn) names in `on.id`; null on another runner's task |
+| `kind` | `person`, `time`, `deploy` (a hold until a commit is live, see [runs.md](../daemon/runs.md#waiting-for-a-deploy)), `task`, `issue`, `merge`, `blockers`, `parked`, or a batch entry's `merged` or `waiting` (see [batches.md](../daemon/batches.md)) |
 | `until` | A time condition's instant |
 | `task` | The other task of a task, `merged` or `waiting` condition |
 | `resource` | `linear:<issue>` for an issue or blockers condition, `github:<owner/name>#<number>` for a merge |
@@ -1621,7 +1625,16 @@ The report a workflow wrote, in the shape of `docs/schemas/report.json`, with tw
 | `cut` | integer | Only on another runner's report over 512 KB, too big for the log: its size in bytes. Its `sections` are then empty, and only its runner shows them |
 | `revision` | integer | Raised by each write, pick and comment verb; `priory report pick --expected` and `priory report comment --expected` take it |
 | `date`, `since`, `greeting` | string | As written |
-| `sections` | array | In the order written. Each row's `comments` holds its threads, as [reports.md](../daemon/reports.md#comment-on-a-row) shows |
+| `headline`, `line` | string, absent | As written. Absent when the report has none |
+| `writer` | object or null | What wrote it: `abbot` (`id` and `name`, or null), `trigger`, `source` and `workflow`. Null on a report a release before writers posted. See [reports.md](../daemon/reports.md#who-wrote-a-report-and-its-series) |
+| `series` | string or null | The name every report of its job carries, such as `trigger/morning`; null for a one-off |
+| `picks` | object | `open`, its picks with no choice yet, and `total` |
+| `comments_open` | integer | Its unresolved threads on every part, those whose part is gone included |
+| `comments` | array | Every thread on the report, oldest first: `id`, `author`, `text`, `created`, `resolved`, `replies`, then `anchor`, the part it is on now, `quote`, the part's text when the comment was written (null on a thread from a release before anchors), and `part`: `here`, `changed` or `gone`. See [reports.md](../daemon/reports.md#comment-on-a-part) |
+| `reader` | object, absent | Who reads a new comment: `kind` `task`, `abbot` or `nobody`. Once the task ended, `task` is its state; with `abbot`, `abbot` holds its `id`, `name`, `state` and `until`; with `nobody`, `why` says why. Only on `/api/reports/latest` and `/api/reports/{task}`. Absent on another runner's report when this machine holds no state of its task, or the task ended and that runner does not name `report-abbot-comments`. See [reports.md](../daemon/reports.md#comments-after-its-task-ends) |
+| `older`, `newer` | integer, string or null | The `task` of the report before and after it in its series, by `date` then by when it was written. Only on `/api/reports/latest`, `/api/reports/{task}` and `priory report show` |
+| `on_date` | integer | How many reports of its series share its `date`. Only on `priory report show --series` |
+| `sections` | array | In the order written. Each row's `comments` holds its threads while the row is there, as [reports.md](../daemon/reports.md#threads-across-writes) shows. A section with a `kind` holds a block, and its `rows` stand in for it, as [reports.md](../daemon/reports.md#blocks) shows |
 | `links` | array, absent | The report's [links](tools.md#links), each `title`, `url` and `kind`. Absent when it has none |
 
 ## Another view host

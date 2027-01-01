@@ -1,7 +1,7 @@
-// What the page reads once the revision moves, sorted. A wide screen keeps the directory, with each
-// abbot's last words, beside Talk and a summary of its plan, next wake and journal.
+// What the page reads once the revision moves, sorted. A wide screen keeps the directory, with For
+// you and each abbot's last words, beside Talk and a summary of its plan, last wakes and reports.
 export const reads = [
-  ["/abbots/lookout", "/api/abbots /api/abbots/lookout /api/abbots/order /api/asks /api/desk /api/journals /api/journals/abbot-bonjour?kind=said /api/journals/abbot-lookout /api/journals/abbot-lookout?kind=heard /api/journals/abbot-lookout?kind=said /api/journals/abbot-scribe?kind=said"],
+  ["/abbots/lookout", "/api/abbots /api/abbots/lookout /api/abbots/order /api/asks /api/desk /api/journals/abbot-bonjour?kind=said /api/journals/abbot-lookout?kind=heard /api/journals/abbot-lookout?kind=said /api/journals/abbot-scribe?kind=said /api/reports?abbot=lookout"],
 ];
 
 // The view beside the directory: Plan, the one that holds the most sections.

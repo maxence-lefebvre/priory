@@ -202,6 +202,42 @@ fn a_human_step_maps_each_option_to_a_next_step() {
 }
 
 #[test]
+fn a_human_steps_recommendation_must_be_one_of_its_options() {
+    let outcome = workflow_with(
+        "human-recommendation",
+        "options = [\"open\", \"stop\"]\n",
+        "options = [\"open\", \"stop\"]\nrecommendation = \"merge\"\n",
+    );
+
+    assert_eq!(outcome.code, 1);
+    assert_eq!(
+        outcome.stderr,
+        "workflows/implement.toml:12: step `approve-pr`: `recommendation` is `merge`, which is not one of its options\n"
+    );
+}
+
+#[test]
+fn a_human_step_with_options_and_neither_recommendation_nor_rationale_warns() {
+    let outcome = workflow_with(
+        "human-unrecommended",
+        "rationale = \"Its answer opens a pull request, so a person reads the work first\"\n",
+        "",
+    );
+
+    assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    assert_eq!(
+        outcome.stderr,
+        "warning: workflows/implement.toml:12: human step `approve-pr` has `options` and neither `recommendation` nor `rationale`: name the option its ask recommends, or say in `rationale` why it recommends none\n"
+    );
+    let recommended = workflow_with(
+        "human-recommended",
+        "rationale = \"Its answer opens a pull request, so a person reads the work first\"\n",
+        "recommendation = \"open\"\n",
+    );
+    assert_eq!((recommended.code, recommended.stderr.as_str()), (0, ""));
+}
+
+#[test]
 fn a_code_step_needs_an_action() {
     let outcome = workflow_with("code-action", "action = \"open-pr\"\n", "");
 
@@ -389,6 +425,49 @@ fn a_run_action_needs_a_command_and_only_a_run_action_has_one() {
         model.stderr,
         "workflows/implement.toml:4: step `implement`: only a code step has a `run` command\n"
     );
+}
+
+#[test]
+fn only_a_run_action_has_result_and_its_one_value_is_json() {
+    let run = "action = \"run\"\nrun = \"true\"";
+    let foreign = workflow_with(
+        "result-open-pr",
+        "action = \"open-pr\"",
+        "action = \"open-pr\"\nresult = \"json\"",
+    );
+    let model = workflow_with(
+        "result-model",
+        "agent = \"implementer\"",
+        "agent = \"implementer\"\nresult = \"json\"",
+    );
+    let unknown = workflow_with(
+        "result-yaml",
+        "action = \"open-pr\"",
+        &format!("{run}\nresult = \"yaml\""),
+    );
+    let json = workflow_with(
+        "result-json",
+        "action = \"open-pr\"",
+        &format!("{run}\nresult = \"json\""),
+    );
+
+    assert_eq!(
+        foreign.stderr,
+        "workflows/implement.toml:20: step `open-pr`: only a `run` action has `result`\n"
+    );
+    assert_eq!(
+        model.stderr,
+        "workflows/implement.toml:4: step `implement`: only a code step has `result`\n"
+    );
+    assert_eq!(unknown.code, 1);
+    assert!(
+        unknown
+            .stderr
+            .contains("unknown variant `yaml`, expected `json`"),
+        "{}",
+        unknown.stderr
+    );
+    assert_eq!(json.code, 0, "{}", json.stderr);
 }
 
 #[test]
@@ -592,7 +671,7 @@ effect = "none"
 options = ["approved", "rejected"]
 {approves_plan}
 next = {{ approved = "implement", rejected = "stop" }}
-"#
+rationale = "A person reads the plan first""#
     );
     plan + &WORKFLOW.replace("start = \"implement\"\n", "")
 }

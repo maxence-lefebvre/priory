@@ -11,15 +11,7 @@ const WAITED: &str = "While this waited: ";
 /// so text from outside can neither grow the ask nor keep a person's answer stale. Returns whether
 /// the task waits on such an ask.
 pub(crate) fn tell_ask(tx: &Transaction, task: i64, line: &str) -> rusqlite::Result<bool> {
-    let open = tx
-        .query_row(
-            "SELECT id, text FROM asks WHERE id = (SELECT max(id) FROM asks WHERE task = ?1
-               AND kind = 'step' AND answer IS NULL AND withdrawn IS NULL)",
-            [task],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
-        )
-        .optional()?;
-    let Some((ask, text)) = open else {
+    let Some((ask, text)) = open_step_ask(tx, task)? else {
         return Ok(false);
     };
     let text = text.unwrap_or_default();
@@ -50,6 +42,20 @@ pub(crate) fn tell_ask(tx: &Transaction, task: i64, line: &str) -> rusqlite::Res
         params![ask, text],
     )?;
     Ok(true)
+}
+
+/// The newest open step ask of `task`, with its text: the ask `tell_ask` adds a say to.
+pub(super) fn open_step_ask(
+    db: &Connection,
+    task: i64,
+) -> rusqlite::Result<Option<(i64, Option<String>)>> {
+    db.query_row(
+        "SELECT id, text FROM asks WHERE id = (SELECT max(id) FROM asks WHERE task = ?1
+           AND kind = 'step' AND answer IS NULL AND withdrawn IS NULL)",
+        [task],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
 }
 
 /// The words that wait in `task`'s queued prompts for its next run, as a new step ask shows them:

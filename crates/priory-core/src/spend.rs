@@ -783,9 +783,13 @@ fn hold(tx: &Transaction, task: i64, resume: &str, cap: &Cap, spent: f64) -> rus
         usd(cap.usd)
     );
     tx.execute(
-        "INSERT INTO asks (task, step, kind, question, options)
-         SELECT id, step, 'agent', ?2, '[\"raise\",\"stop\"]' FROM tasks WHERE id = ?1",
-        params![task, question],
+        "INSERT INTO asks (task, step, kind, question, options, rationale)
+         SELECT id, step, 'agent', ?2, '[\"raise\",\"stop\"]', ?3 FROM tasks WHERE id = ?1",
+        params![
+            task,
+            question,
+            "Raise spends past the cap a person set and stop ends the task: only a person decides either"
+        ],
     )?;
     tx.execute(
         "UPDATE holds SET ask = ?2 WHERE id = ?1",

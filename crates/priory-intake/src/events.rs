@@ -661,7 +661,7 @@ pub struct PullRequestConflictEnded {
 }
 
 /// The check runs at the tip of a base branch that an open pull request with a red check merges
-/// into, once per tip and set of red and pending checks.
+/// into, or of a branch under it in a stack, once per tip and set of red and pending checks.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BranchCheckRuns {
@@ -683,6 +683,10 @@ pub struct BranchCheckRuns {
     /// the pull request's line for the same check.
     #[serde(default)]
     pub errors: std::collections::BTreeMap<String, String>,
+    /// The base of the open pull request that heads `branch`, as in a stack; absent when none
+    /// does. The daemon follows it down to the trunk.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_branch: Option<String>,
     #[serde(flatten)]
     pub source: Source,
 }
@@ -1557,6 +1561,11 @@ pub struct TaskHeld {
     /// On the owner's consent: when it entered its owner's queue, RFC 3339.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queued: Option<String>,
+    /// Why the owner would refuse a person's say to the task because no agent runs its step, else
+    /// null. Not ended holds only. Another runner's page then draws no Say. A build before it
+    /// sends none, and its task keeps Say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub say_refusal: Option<String>,
 }
 
 /// A person's say a task keeps for its next run, as the runner it moves to takes it.
@@ -2489,8 +2498,8 @@ pub struct ReportPicked {
     pub submission: String,
 }
 
-/// A person on another machine comments on a row of a runner's report, or replies in, resolves or
-/// reopens one of its threads. Only that runner applies it, with the checks of the same
+/// A person on another machine comments on a part of a runner's report, sends several comments
+/// on it at once, or replies in, resolves or reopens one of its threads. Only that runner applies it, with the checks of the same
 /// `priory report` verb, and says what became of it in `priory.report.applied`.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -2499,14 +2508,24 @@ pub struct ReportCommented {
     pub runner: String,
     /// The report's task, by its number on that runner.
     pub task: i64,
-    /// `comment`, `reply`, `resolve` or `reopen`.
+    /// `comment`, `reply`, `resolve` or `reopen`, `anchor` for a comment on a part that is no row
+    /// named by its id or key, which a runner on a release before anchors refuses, or `several`
+    /// for `comments`, which a runner on a release before them refuses whole.
     pub comment: String,
-    /// The row's id or key for `comment`, else the comment's number on that runner.
+    /// The row's id or key for `comment`, the comment's number on that runner for the others, and
+    /// empty for `anchor` and `several`.
     pub on: String,
+    /// With `several`: up to 20 comments, each a `text` and a `row` or an `anchor`, as
+    /// `POST /api/reports/comments` takes them. The runner stores all of them or none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comments: Option<Vec<serde_json::Value>>,
+    /// With `anchor`: the part, as `POST /api/reports/comment` takes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<serde_json::Value>,
     /// The text of a comment or a reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The report's revision the person saw, for `comment`.
+    /// The report's revision the person saw, for `comment`, `anchor` and `several`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected: Option<i64>,
     /// Where it came from: `cli` or `serve`.

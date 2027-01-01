@@ -481,13 +481,9 @@ mod tests {
     #[test]
     fn a_claim_from_a_clock_years_ahead_holds_at_most_the_longest_time_from_the_runners_now() {
         let mut db = crate::state::memory();
-        let mut message = claim_message(
-            "linear:ENG-7",
-            "a-person",
-            "2029-06-01T10:00:00Z".parse().unwrap(),
-            None,
-        );
-        message.time = "2029-05-31T10:00:00Z".parse().unwrap();
+        let ahead = priory_runtime::clock::wall() + SignedDuration::from_hours(3 * 365 * 24);
+        let mut message = claim_message("linear:ENG-7", "a-person", ahead, None);
+        message.time = ahead - SignedDuration::from_hours(24);
         let before = priory_runtime::clock::wall();
         apply(&mut db, &message);
         let after = priory_runtime::clock::wall();

@@ -18,6 +18,7 @@ mod moves;
 mod relayed;
 mod rules;
 mod steps;
+mod timeouts;
 
 use crate::clock;
 use driver::Shuffle;
@@ -471,6 +472,7 @@ fn a_lower_branch_the_result_could_not_read_is_green_once_github_reads_its_head(
     steps.extend([
         Step::HeadRead { fails: true },
         Step::Elapse { seconds: 3700 },
+        Step::Elapse { seconds: 400 },
     ]);
     let asked = "SELECT count(*) FROM asks WHERE name LIKE 'ci-timeout-%' AND answer IS NULL
                    AND withdrawn IS NULL";

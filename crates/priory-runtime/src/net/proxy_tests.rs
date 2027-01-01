@@ -108,7 +108,8 @@ impl Setup {
         client
     }
 
-    /// The refusals the proxy sent, once it sent `count`: it sends one after its reply.
+    /// The refusals the proxy sent, once it sent `count`. It sends each after its reply, so those
+    /// of several connections come in any order.
     fn refusals(&self, count: usize) -> Vec<Refusal> {
         let deadline = crate::clock::stopwatch() + std::time::Duration::from_secs(10);
         while self.refusals.lock().unwrap().len() < count && crate::clock::stopwatch() < deadline {
@@ -208,18 +209,20 @@ fn an_unlisted_name_and_an_address_are_refused_with_what_asked() {
     );
     let not_listed = "not in the sandbox's network list";
     let an_address = "an address in place of a name";
+    let mut refusals = setup.refusals(4);
+    refusals.sort_by(|a, b| a.host.cmp(&b.host));
     assert_eq!(
-        setup.refusals(4),
+        refusals,
         [
+            refused("2606:4700::1111", 443, an_address, None),
+            refused("8.8.8.8", 443, an_address, None),
+            refused("api.example.com", 8443, not_listed, None),
             refused(
                 "registry.npmjs.org",
                 443,
                 not_listed,
                 Some("node /usr/bin/npm install")
             ),
-            refused("api.example.com", 8443, not_listed, None),
-            refused("8.8.8.8", 443, an_address, None),
-            refused("2606:4700::1111", 443, an_address, None),
         ]
     );
     assert_eq!(setup.net.lookups.load(Ordering::SeqCst), 0);
@@ -249,7 +252,8 @@ fn a_listed_name_that_resolves_to_a_private_address_is_refused_before_any_dial()
         assert_eq!(line, "HTTP/1.1 403 Forbidden");
     }
 
-    let reasons: Vec<String> = setup.refusals(3).into_iter().map(|r| r.reason).collect();
+    let mut reasons: Vec<String> = setup.refusals(3).into_iter().map(|r| r.reason).collect();
+    reasons.sort();
     assert_eq!(
         reasons,
         [

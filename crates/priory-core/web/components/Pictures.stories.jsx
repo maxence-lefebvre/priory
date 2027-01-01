@@ -212,6 +212,29 @@ export const VideoTwice = {
 /** On a phone, the pair stacks and each picture fits the width. */
 export const Phone = { ...Plan, globals: { viewport: { value: "phone" } } };
 
+// A plan at `.priory/shots/plan.md`: one picture beside it shows, one is missing, one is a symlink at the root.
+const refused = (n, path, alt, reason) => ({ ...picture(n, path, alt), kind: null, media: null, bytes: null, width: null, height: null, url: null, reason });
+const BESIDE = [
+  { ...BEFORE, path: "before.png" },
+  refused(1, "after.png", "After: 24 results, with Next", "there is no file after.png in .priory/shots/"),
+  refused(2, "icon.png", "The new icon", "put the file itself in .priory/shots/, not a symlink or a file outside .priory/"),
+];
+
+/** Each picture that shows none says where its file belongs, with no machine path. */
+export const Refused = {
+  args: { text: "## Page the search results\n\n![Before: 12 results on one page](before.png) ![After: 24 results, with Next](after.png)\n\nThe icon:\n\n![The new icon](icon.png)", pictures: BESIDE },
+  parameters: { server: { "/api/asks/7/pictures/0": () => shot(12) } },
+  globals: { viewport: { value: "wide" } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    await expect(await page.findByRole("button", { name: "Open large: Before: 12 results on one page" })).toBeVisible();
+    await expect(page.getByText("Not shown: there is no file after.png in .priory/shots/.")).toBeVisible();
+    await expect(page.getByText("Not shown: put the file itself in .priory/shots/, not a symlink or a file outside .priory/.")).toBeVisible();
+  },
+};
+
+export const RefusedPhone = { ...Refused, globals: { viewport: { value: "phone" } } };
+
 // Another runner's picture, which this machine fetches over the log when the page reads it.
 const REMOTE = { ...BEFORE, url: `/api/asks/server:4/pictures/0?v=${"4".repeat(64)}` };
 const REMOTE_PATH = "/api/asks/server:4/pictures/0";

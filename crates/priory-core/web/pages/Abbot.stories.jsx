@@ -1,9 +1,11 @@
+import { useLayoutEffect, useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { Framed, seedAvatar, seedOrder } from "../.storybook/framed.jsx";
 import { holdKey, later, releaseKey, stopClock, tap, tapWhileBusy } from "../.storybook/hands.js";
 import { fail, late } from "../.storybook/server.js";
 import { chat } from "../chat.js";
 import { keyOf } from "../queries.js";
+import { history as address, followLink, hrefOf } from "../router.js";
 import { abbot, abbotList } from "../reads/abbots.js";
 import { journalEntries, journals } from "../reads/journals.js";
 import { ASK, ASLEEP, AVATAR_SVG, BUSY, CAPPED, CHIEF, EIGHT, EIGHT_PANELS, EMPTY, PROJECTS, FULL, HEARD, LISTED, NEAR_CAP, OFFLINE, PAUSED, RAIL, SAID, STANDUP, VIEW_ONLY } from "./abbot-fixtures.js";
@@ -69,6 +71,74 @@ const triaged = (panel) => (cache) => {
   seeded(panel, SAID)(cache);
   cache.setQueryData(journalEntries("abbot-bonjour", "triage").queryKey, page([{ id: "t1", kind: "triage", body: { outcome: "act", summary: "The 5xx rate came from one pod. I gave its restart to a worker.", wake: 20 } }]));
 };
+
+// The head's one line of vitals, its open ask above the views, and beside the view only its plan and last wakes.
+export const HeadAndBeside = {
+  args: { href: "/abbots/bonjour#talk" },
+  parameters: { seed: seeded({ ...CHIEF, needs: [ASK] }, SAID, { heard: HEARD }) },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("the ask sits above the views, and the thread does not repeat it", async () => {
+      const ask = await page.findByRole("region", { name: "Chief asks you" });
+      const views = page.getByRole("radiogroup", { name: "View" });
+      await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(views.getBoundingClientRect().top);
+      await expect(page.getAllByText("Post the summary to the team channel?")).toHaveLength(1);
+    });
+    await step("beside the view, the last wakes name both ends and count each outcome, and no next wake repeats the head", async () => {
+      const aside = within(page.getByRole("complementary", { name: "More about Chief" }));
+      await expect(aside.getByRole("img", { name: /^5 wakes, oldest first, from \S+ to \S+\. 3 acted, 1 wrote a note, 1 went back to sleep\.$/ })).toBeVisible();
+      await expect(aside.queryByText("Wakes next")).toBeNull();
+    });
+  },
+};
+
+// A phone: the open ask comes first, under the name and its one line of vitals.
+export const AskFirstOnAPhone = {
+  args: { href: "/abbots/bonjour#talk" },
+  globals: PHONE,
+  parameters: { seed: seeded({ ...BUSY, needs: [ASK] }, SAID, { heard: HEARD }) },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement);
+    const ask = await page.findByRole("region", { name: "Bonjour asks you" });
+    await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(page.getByRole("radiogroup", { name: "View" }).getBoundingClientRect().top);
+    await expect(ask.getBoundingClientRect().bottom).toBeLessThanOrEqual(canvasElement.ownerDocument.documentElement.clientHeight);
+  },
+};
+
+// Three open asks, one 600 characters long with a context: the head shows one, cut to a few lines,
+// and the views, some of the thread, the options and the message box all stay on the screen.
+const LONG_QUESTION = `${"The supplier raised the price of the speckled mugs again this morning, and the sheet now disagrees with the shop on four items. ".repeat(4)}Raise our price to match, or keep it and take the lower margin until the next order?`.slice(0, 600);
+const MANY = [
+  { ...ASK, id: 4, what: `${LONG_QUESTION} ["raise","keep"]` },
+  { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]', since: "2026-12-18T06:06:00Z" },
+  { ...ASK, id: 6, what: 'Skip Friday\'s retro? ["skip","keep"]', since: "2026-12-18T06:07:00Z" },
+];
+const MANY_LISTED = [
+  { ...LISTED, id: 4, question: LONG_QUESTION, options: ["raise", "keep"], text: "At the old price the margin drops from **41%** to 36%. The two shops we compare with sell theirs higher, and the next order goes out on Friday, so the choice holds for a week at least." },
+  { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] },
+  { ...LISTED, id: 6, question: "Skip Friday's retro?", options: ["skip", "keep"] },
+];
+const manyAsks = (cache) => {
+  seeded({ ...BUSY, needs: MANY }, SAID, { heard: HEARD })(cache);
+  cache.setQueryData(keyOf("asks"), listing(MANY_LISTED));
+};
+const allInView = async (canvasElement) => {
+  const page = within(canvasElement);
+  const height = canvasElement.ownerDocument.documentElement.clientHeight;
+  const seen = (element) => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= height && box.height > 0; };
+  const ask = await page.findByRole("region", { name: "Bonjour asks you" });
+  await expect(page.getAllByRole("region", { name: "Bonjour asks you" })).toHaveLength(1);
+  await expect(within(ask).getByRole("link", { name: /^2 more asks: show the next/ })).toBeVisible();
+  await expect(seen(page.getByRole("radiogroup", { name: "View" }))).toBe(true);
+  const thread = canvasElement.querySelector(".atalk-scroll");
+  await expect(thread.clientHeight).toBeGreaterThanOrEqual(60);
+  await expect(seen(page.getByRole("group", { name: /^Options for / }))).toBe(true);
+  await expect(seen(page.getByRole("textbox", { name: "Message Bonjour" }))).toBe(true);
+};
+
+export const ThreeAsksOnAPhone = { args: { href: "/abbots/bonjour#talk" }, globals: PHONE, parameters: { seed: manyAsks }, play: ({ canvasElement }) => allInView(canvasElement) };
+
+export const ThreeAsksWide = { args: { href: "/abbots/bonjour#talk" }, globals: { viewport: { value: "wide" } }, parameters: { seed: manyAsks }, play: ({ canvasElement }) => allInView(canvasElement) };
 
 export const Watching = { args: { href: "/abbots/bonjour#watching" }, parameters: { seed: triaged({ ...BUSY, automations: [STANDUP, ALERTS] }) } };
 
@@ -150,9 +220,11 @@ export const EightAbbots = {
     },
   },
   play: async ({ canvasElement, server, step }) => {
-    const rows = () => [...canvasElement.querySelectorAll(".arowlink")].map((row) => row.getBoundingClientRect().top);
-    await step("the directory draws eight rows, the first open beside it", async () => {
-      await waitFor(() => expect(rows()).toHaveLength(8));
+    const rows = () => [...canvasElement.querySelectorAll(".aforrow, .arowlink")].map((row) => row.getBoundingClientRect().top);
+    await step("For you lists the stopped task, then each ask, above the eight abbots, the first open beside them", async () => {
+      await waitFor(() => expect(rows()).toHaveLength(12));
+      const yours = within(canvasElement.querySelector(".afor")).getAllByRole("link");
+      await expect(yours.map((row) => row.getAttribute("href"))).toEqual(["/tasks/12", "/abbots/bonjour?ask=4", "/abbots/ferry?ask=4", "/abbots/ferry?ask=5"]);
       await expect(canvasElement.querySelector(".arowlink[aria-current='page']")).toHaveTextContent("Bonjour");
     });
     await step("a refresh changes their words and spend, and no row moves", async () => {
@@ -194,7 +266,7 @@ export const Journal = { args: { href: "/abbots/bonjour#journal" }, parameters: 
 const NEXT = { ...ASK, id: 5, what: 'Move tomorrow\'s standup? ["move","keep"]' };
 const NEXT_LISTED = { ...LISTED, id: 5, question: "Move tomorrow's standup?", options: ["move", "keep"] };
 
-// The docked ask is answered on another device and the next takes its place: the dock names it.
+// The docked ask is answered on another device and the next takes its place: the head shows it.
 export const DockNamesTheAskAfterOneAnsweredElsewhere = {
   args: { href: "/abbots/bonjour#talk" },
   globals: PHONE,
@@ -207,10 +279,10 @@ export const DockNamesTheAskAfterOneAnsweredElsewhere = {
     await step("the dock offers the first ask", async () => {
       await page.findByRole("button", { name: /^post/ });
     });
-    await step("another device answers it, and the next ask docks with its name", async () => {
+    await step("another device answers it, and the next ask docks, with its question in the head", async () => {
       await server.refresh();
       await page.findByRole("button", { name: /^move/ });
-      await expect(canvasElement.querySelector(".tdock .dfor")).toHaveTextContent("Answering Move tomorrow's standup?");
+      await expect(page.getByRole("region", { name: "Bonjour asks you" })).toHaveTextContent("Move tomorrow's standup?");
     });
   },
 };
@@ -340,3 +412,78 @@ export const SendKeepsTheFocusInTheBox = {
   },
 };
 
+
+// An abbot's note to itself, as long as a real wake writes, with a heading, a list and code.
+const NOTE = "Wake 14: tasks 212, 219 and 231 still open; ENG-205 merged at 11:02, ENG-212 waits on it, cursor daily-report@9005 seen, deps-upgrade cursor 9006 unchanged, triage said act on the 3 open picks, so I ran the report again with 6 sections and left a note on ENG-219 for the renewal due Friday. The next wake checks the cache hit rate again before the tag goes out. Nothing is asked of the person this wake.\n\n## Open\n\n- `ENG-212`: the retry upload, waits on ENG-205\n- `ENG-219`: renew the certificate\n\n```\ncursor daily-report 9005\ncursor deps-upgrade 9006\n```";
+const NOTES = Array.from({ length: 13 }, (_, at) => ({ id: `n${13 - at}`, kind: "note", body: NOTE, task: `abbot:bonjour@${13 - at}`, task_id: null, runner: null, count: 1, written: new Date(Date.UTC(2026, 11, 18, 6 - at)).toISOString() }));
+const journaled = (cache) => {
+  seeded(BUSY, SAID)(cache);
+  cache.setQueryData(journalEntries("abbot-bonjour", null).queryKey, page(NOTES));
+  cache.setQueryData(journals().queryKey, { journals: [{ trigger: "abbot-bonjour", entries: NOTES.length, documents: 0, bytes: 9000, limit: 8388608, written: NOTES[0].written, keep: 200, reads: [] }] });
+};
+
+// The page following the router, which follows the app's links as main.jsx does, so a press stays in the story's page.
+const Followed = ({ href }) => {
+  const [at, setAt] = useState(href);
+  useLayoutEffect(() => {
+    const kept = location.href;
+    address.replace(href);
+    const stop = address.subscribe(() => setAt(hrefOf(address.location)));
+    document.addEventListener("click", followLink);
+    return () => {
+      stop();
+      document.removeEventListener("click", followLink);
+      globalThis.history.replaceState(null, "", kept);
+    };
+  }, [href]);
+  return <Framed href={at} abbots={RAIL.slice(0, 1)}><Abbot /></Framed>;
+};
+
+const scrollerOf = (element) => {
+  for (let at = element; at; at = at.parentElement) if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
+  return document.scrollingElement;
+};
+const toBottom = (element) => { const box = scrollerOf(element); box.scrollTop = box.scrollHeight; };
+const inView = (element) => { const { top, bottom } = element.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; };
+
+// Watching's journal link and the journal's back link each open the top of what they name, and give its heading the focus.
+const opensTheJournal = (viewport) => ({
+  render: ({ href }) => <Followed href={href} />,
+  args: { href: "/abbots/bonjour#watching" },
+  globals: { viewport: { value: viewport } },
+  parameters: { seed: journaled },
+  play: async ({ canvasElement, step }) => {
+    const page = within(canvasElement);
+    await step("a press on the journal link, at the bottom of Watching, opens the journal at its top", async () => {
+      const link = await page.findByRole("link", { name: "Open the journal, 13 entries" });
+      toBottom(link);
+      await tap(link);
+      await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#journal"));
+      const heading = await page.findByRole("heading", { level: 2, name: "Journal" });
+      await waitFor(() => expect(canvasElement.querySelectorAll(".jentry")).toHaveLength(13));
+      await waitFor(() => expect(heading).toHaveFocus());
+      await expect(inView(page.getByRole("link", { name: "Watching" }))).toBe(true);
+      await expect(canvasElement.querySelector(".aview").scrollTop).toBe(0);
+    });
+    await step("Back, at the bottom of the journal, opens Watching at its top", async () => {
+      toBottom(canvasElement.querySelectorAll(".jentry")[12]);
+      address.back();
+      await wakesNextOnTop(page, canvasElement);
+    });
+    await step("a press on Watching, above the journal, opens Watching at its top", async () => {
+      address.forward();
+      await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#journal"));
+      await tap(await page.findByRole("link", { name: "Watching" }));
+      await wakesNextOnTop(page, canvasElement);
+    });
+  },
+});
+const wakesNextOnTop = async (page, canvasElement) => {
+  await waitFor(() => expect(hrefOf(address.location)).toBe("/abbots/bonjour#watching"));
+  const heading = await page.findByRole("heading", { level: 2, name: "Wakes next" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  await expect(inView(heading)).toBe(true);
+  await expect(canvasElement.querySelector(".aview").scrollTop).toBe(0);
+};
+export const JournalLinkWide = opensTheJournal("wide");
+export const JournalLinkOnAPhone = opensTheJournal("phone");

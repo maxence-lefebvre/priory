@@ -311,6 +311,10 @@ that failure from the pull request's own by the checks at the base branch's tip 
   branch and poll: `repos/{repo}/commits/heads/{base}/check-runs?per_page=100`, with `{base}`
   percent-encoded, then `&page=2` and on until it holds `total_count` runs, up to 10 pages. It
   stops once no open pull request into that branch is red.
+- When an open pull request of the same repository heads that base branch, as in a stack, it reads
+  that pull request's base too, and so on down to the trunk: the first branch that no open pull
+  request heads. A fork's branch of the same name does not count, and a cycle of bases reads each
+  branch once. The event of each branch above the trunk names the branch under it in `base_branch`.
 - It publishes the event before the poll's pull request checks, so the daemon reads the base first.
 - It publishes once per tip and set of red and pending checks, so an unchanged tip publishes nothing.
 - A check counts by its name. A cancelled run counts as red: a newer push gives the branch a new tip

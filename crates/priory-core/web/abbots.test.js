@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLOP, directoryLine, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf } from "./abbots.js";
+import { SLOP, directoryLine, forYou, latestReading, moveById, moveId, movedLine, nextWake, planRungs, pressPhase, reportHref, reportRows, sortAbbots, stepOf, triageSaid, unplaced, untilWords, viewOf, wakeBars } from "./abbots.js";
 
 const FACTORY = ["bonjour", "lookout", "scribe"].map((id) => ({ id, name: id }));
 const ids = (abbots) => abbots.map((abbot) => abbot.id);
@@ -67,6 +67,7 @@ test("an address opens its view, and the older parts still land", () => {
   assert.deepEqual(viewOf(""), { view: "talk", journal: false });
   assert.deepEqual(viewOf("#watching"), { view: "watching", journal: false });
   assert.deepEqual(viewOf("#plan"), { view: "plan", journal: false });
+  assert.deepEqual(viewOf("#reports"), { view: "reports", journal: false });
   assert.deepEqual(viewOf("#work"), { view: "plan", journal: false }, "Work held the projects, workers and closed items");
   for (const hash of ["#journal", "#documents", "#entry-j9"]) assert.deepEqual(viewOf(hash), { view: "watching", journal: true }, hash);
   assert.deepEqual(viewOf("#ask-4"), { view: "talk", journal: false });
@@ -124,11 +125,67 @@ test("a worker shows once: under its step, else among the tasks given out with n
   assert.deepEqual(unplaced(null, projects), []);
 });
 
-test("a directory row says its state once, its next wake and how far its plan has come", () => {
+test("a directory row says its state beside the name, whatever waits on the person, and its next wake under it", () => {
   const now = Date.parse("2026-12-21T12:00:00Z");
   const base = { journal: "abbot-a", needs: [], state: "asleep", automations: [{ trigger: "t", next: null }], projects: [{ name: "P", next_wake: null, progress: { done: 2, planned: 6 } }] };
-  assert.equal(directoryLine(base, now), "2 of 6 steps done");
-  assert.equal(directoryLine({ ...base, state: "paused" }, now), "Paused, 2 of 6 steps done");
-  assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now), "No trigger");
-  assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now), "desktop is silent, 2 of 6 steps done");
+  assert.deepEqual(directoryLine(base, now), { state: null, kind: "asleep", line: null }, "the plan's steps are the side column's");
+  assert.deepEqual(directoryLine({ ...base, state: "paused" }, now), { state: "Paused", kind: "paused", line: null });
+  const stopped = { kind: "failed", id: 9, what: "It failed." };
+  const ask = { kind: "ask", id: 4, what: "Post it?" };
+  assert.equal(directoryLine({ ...base, state: "awake", needs: [stopped, ask] }, now).state, "Awake", "its asks and stopped tasks hide no state");
+  assert.equal(directoryLine({ ...base, automations: [], projects: [] }, now).line, "No trigger");
+  assert.match(directoryLine({ ...base, automations: [{ trigger: "t", next: "2026-12-22T06:00:00Z" }] }, now).line, /^Next wake \w{3} \d\d:\d\d$/);
+  assert.equal(directoryLine({ ...base, from: { runner: "desktop", at: "2026-12-21T09:00:00Z" } }, now).state, "desktop is silent");
+  const timed = { ...base, automations: [{ trigger: "t", next: "2026-12-22T06:00:00Z" }] };
+  assert.deepEqual(directoryLine({ ...timed, state: "paused" }, now), { state: "Paused", kind: "paused", line: null }, "a paused abbot's row leaves its next wake out, as its page does");
+  assert.equal(directoryLine({ ...timed, state: "capped" }, now).line, null, "so does a capped one's");
+});
+
+test("the wake bars read oldest first, name both ends and count each outcome in words", () => {
+  const at = (hhmm) => `2026-12-17T${hhmm}:00`;
+  const wakes = [
+    { id: 4, at: at("09:00"), verdict: null, state: "running", cost: 0.1 },
+    { id: 3, at: at("08:00"), verdict: "ignore", state: "done", cost: 0.05 },
+    { id: 2, at: at("07:30"), verdict: "act", state: "done", cost: 0.4 },
+    { id: 1, at: at("07:00"), verdict: "act", state: "done", cost: 0.2 },
+  ];
+  const shown = wakeBars(wakes);
+  assert.deepEqual(shown.bars.map((bar) => [bar.id, bar.share]), [[1, 0.5], [2, 1], [3, 0], [4, 0.25]], "oldest first, tall as its cost, a wake that went back to sleep flat");
+  assert.match(shown.first, /^\w{3} 07:00$/);
+  assert.match(shown.last, /^\w{3} 09:00$/);
+  assert.equal(shown.words, "2 acted, 1 went back to sleep, 1 still running.");
+  assert.equal(wakeBars([wakes[2]]).last, null, "one wake names one end");
+  assert.equal(wakeBars([]), null);
+});
+
+test("For you lists each stopped task before each ask, and calls a breaker's ask a pause", () => {
+  const ask = { kind: "ask", id: 4, task: 1, what: 'Post it? ["post","skip"]', since: "2026-12-18T06:05:00Z" };
+  const rows = forYou([
+    { id: "a", name: "A", needs: [ask] },
+    { id: "b", name: "B", needs: [{ kind: "blocked", id: 7, task: 7, what: "Tests failed.", since: ask.since }] },
+    { id: "c", name: "C", breaker: { ask: 9 }, needs: [{ ...ask, id: 9 }] },
+  ]);
+  assert.deepEqual(rows.map((row) => [row.title, row.words, row.href]), [
+    ["B's task stopped", "Tests failed.", "/tasks/7"],
+    ["C paused itself", "Post it?", "/abbots/c?ask=9"],
+    ["A asks", "Post it?", "/abbots/a?ask=4"],
+  ]);
+});
+
+test("an abbot's report row says when it is for, its headline, a line only when it says more, and its open picks", () => {
+  const now = Date.parse("2026-12-31T12:00:00Z");
+  const rows = reportRows([
+    { task: "a:7", date: "2026-12-29", put: "2026-12-29T12:02:00Z", greeting: "Good morning", headline: "A calm night", line: "41 orders.", picks: { open: 4, total: 5 }, runner: "a" },
+    { task: 3, date: "2026-12-28", put: "2026-12-28T12:02:00Z", greeting: "Good morning", headline: "Good morning", line: "Good morning", picks: { open: 1, total: 1 }, runner: null },
+    { task: 2, date: "2026-12-27", put: null, greeting: "", headline: null, line: null, picks: { open: 0, total: 0 }, runner: null },
+  ], now);
+  assert.match(rows[0].when, /^Tue 29 Dec, \d\d:\d\d$/);
+  assert.deepEqual(rows.map(({ headline, line, picks, runner }) => [headline, line, picks, runner]), [
+    ["A calm night", "41 orders.", "4 picks open", "a"],
+    ["Good morning", null, "1 pick open", null],
+    ["Report", null, null, null],
+  ]);
+  assert.equal(rows[2].when, "Sun 27 Dec");
+  assert.equal(reportHref("lark", "a:7"), "/abbots/lark?report=a%3A7#reports");
+  assert.equal(reportHref("lark"), "/abbots/lark#reports");
 });

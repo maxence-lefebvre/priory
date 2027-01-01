@@ -98,7 +98,9 @@ fn state_sql(setup: &Setup, sql: &str) {
 /// The line that tells an agent to compare the red head `abc0000` with the pull request's head.
 pub(super) const COMPARE: &str = "First compare abc0000 with the pull request's head (`gh pr view 7 \
     -R owner/repo --json headRefOid`): when it moved, that head's checks decide, so rerun nothing at \
-    abc0000.";
+    abc0000. When code outside your pull request breaks these checks, such as a broken base branch, \
+    send no result for it: call `wait` with `{\"type\": \"pull_request\", \"repo\": ..., \
+    \"pull_request\": ...}` on the pull request that repairs it, and fix nothing here.";
 
 const REOPENED: &str = "Red CI reopened this done task as generation 2: checks at abc0000 of \
     github:owner/repo#7 are red.";

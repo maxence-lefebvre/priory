@@ -258,7 +258,7 @@ test("Later lists the asks put off until their time, and says so when nothing is
   assert.match(draw(t, DeskPage, { search: "?list=later", asks: [] }), /Nothing is put off\. Later puts a turn off for an hour\./);
 });
 
-test("a wide Desk lists the turns beside the card the address names, and a list alone asks to select one", (t) => {
+test("a wide Desk lists the turns beside the card the address names", (t) => {
   const list = draw(t, DeskList, { size: "wide", search: "?card=ask:3" });
   assert.match(list, /<a class="turnrow" href="\/\?card=ask%3A3" aria-current="true"/);
   assert.match(list, /<h1 tabindex="-1">Your turn<span class="num">3<\/span><\/h1>/);
@@ -269,7 +269,20 @@ test("a wide Desk lists the turns beside the card the address names, and a list 
   assert.match(reader, /<div class="reading"><div class="rtext">.*<aside class="rail" aria-label="On this turn"><h3>Facts<\/h3><ul><li>ENG-3<\/li><li>at implement<\/li><\/ul><\/aside>/, "the facts beside the text");
   assert.doesNotMatch(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3" }), /listbtn/, "a wide screen shows the list itself");
   assert.match(reader, /<div class="optrow">[^]*?<\/div><\/div><span class="cmore"><button type="button" class="ghost" aria-disabled="false">Write an answer<\/button><button type="button" class="ghost" aria-disabled="false" data-action="later" aria-label="Later, back in 1 h" aria-keyshortcuts="L">Later<\/button><button[^>]*aria-label="More"/, "a wide reader's one row: the options, Write an answer, Later and More");
-  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?list=quick" }), /Select a turn to read it here\./);
+});
+
+test("a wide Desk's reader draws the caught-up page while a list is open and no turn is selected, titled by what waits", (t) => {
+  const quiet = draw(t, DeskDrawer, { size: "wide", search: "?list=quick", desk: QUIET, asks: [] });
+  assert.match(quiet, /<aside class="drawer" aria-label="Your turn"><div class="deck">.*<h2 class="dhero" tabindex="-1">You&#x27;re caught up\.<\/h2>/, "a list with no turn");
+  assert.doesNotMatch(quiet, /Select a turn/);
+  const waits = /<h2 class="dhero" tabindex="-1">3 turns wait on you now\.<\/h2><p class="newturn" role="status"><span>First: Split the invoice model<\/span><a href="\/\?card=blocked%3A7">Show it<\/a><\/p>/;
+  const all = draw(t, DeskDrawer, { size: "wide", search: "?list=all" });
+  assert.match(all, waits, "a list with turns and none selected names the first turn");
+  assert.doesNotMatch(all, /id="card-q"/, "no turn opens by itself");
+  const empty = draw(t, DeskDrawer, { size: "wide", search: "?list=limits" });
+  assert.match(empty, waits, "an empty list beside lists that hold turns counts every turn");
+  assert.doesNotMatch(all + empty, /caught up/, "never caught up while a turn waits");
+  assert.match(draw(t, DeskDrawer, { size: "wide", search: "?card=ask:3&list=all" }), /<h2 class="q" id="card-q" tabindex="-1">Which cluster\?<\/h2>/, "a card in the address still opens its turn");
 });
 
 test("a new card's options take no tap for 600 ms, so a double tap's second tap or a held key answers nothing", () => {

@@ -23,3 +23,6 @@ export const avatar = (path) => ({
 
 /** The order the person keeps the abbots in, `{ order: [ids] }`, the same on every device. */
 export const abbotOrder = { queryKey: ["abbot-order"], meta: { read: (api, signal) => api("/api/abbots/order", signal) } };
+
+/** The reports abbot `id` wrote, newest first, as `/api/reports?abbot=` lists them. */
+export const abbotReports = (id) => ({ queryKey: ["abbot-reports", id], meta: { read: (api, signal) => api(`/api/reports?abbot=${encodeURIComponent(id)}`, signal).then((body) => body.reports) } });

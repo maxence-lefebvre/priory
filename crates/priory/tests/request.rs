@@ -331,12 +331,18 @@ fn a_second_request_for_a_key_is_kept_on_its_task() {
 fn a_request_with_a_hold_files_its_task_held() {
     let setup = Setup::new("held");
     let request = ["--workflow", "implement", "--key"];
+    // Years ahead of the real clock, so the daemon below still holds the task.
+    let year = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .year()
+        + 3;
+    let until = format!("{year}-01-01T00:00:00Z");
     succeeded(
         &setup.request(
             &[
                 &request[..],
                 &["docs-1", "--hold", "after the release"],
-                &["--until", "2030-01-01T00:00:00Z", "Fix the docs"],
+                &["--until", until.as_str(), "Fix the docs"],
             ]
             .concat(),
         ),
@@ -375,8 +381,9 @@ fn a_request_with_a_hold_files_its_task_held() {
 
     assert_eq!(
         setup.published()[1].message.data["hold"],
-        json!({ "reason": "after the release", "until": "2030-01-01T00:00:00Z" })
+        json!({ "reason": "after the release", "until": until })
     );
+    let held_until = format!("held: after the release, until {year}-01-01T00:00:00.000Z");
     let tasks: Vec<_> = setup
         .tasks()
         .into_iter()
@@ -385,10 +392,7 @@ fn a_request_with_a_hold_files_its_task_held() {
     assert_eq!(
         tasks,
         [
-            [
-                "held",
-                "held: after the release, until 2030-01-01T00:00:00.000Z"
-            ],
+            ["held", held_until.as_str()],
             [
                 "held",
                 "held: later, until a person releases it, since its condition failed: after must name another task, not 99"

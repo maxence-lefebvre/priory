@@ -205,8 +205,9 @@ fn host(
     )?;
     let task = tx.last_insert_rowid();
     tx.execute(
-        "INSERT INTO asks (task, step, kind, name, question, options, title)
-         SELECT id, step, 'agent', 'abbot-breaker-' || id, ?2, ?3, ?4 FROM tasks WHERE id = ?1",
+        "INSERT INTO asks (task, step, kind, name, question, options, title, recommendation)
+         SELECT id, step, 'agent', 'abbot-breaker-' || id, ?2, ?3, ?4, json_extract(?3, '$[1]')
+         FROM tasks WHERE id = ?1",
         params![task, question, options, title],
     )?;
     Ok(tx.last_insert_rowid())

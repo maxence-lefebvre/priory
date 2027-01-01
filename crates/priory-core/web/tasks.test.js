@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TASK_FACETS, filtered, hits, clockOf, ownerAway, remoteActs, remoteId, remoteNote, remoteSent, sentAt, keyParts, rowKey, runKey, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
+import { TASK_FACETS, filtered, hits, clockOf, ownerAway, remoteActs, remoteId, remoteNote, remoteSent, sayId, sentAt, keyParts, rowKey, runKey, searched, staleSeen, taskFacets, taskHref, taskLabel, taskViews, triageWords, workStep } from "./tasks.js";
 
 // `/api/tasks` as the server sends it: in start order, ended tasks in it too.
 const tasks = [
@@ -176,4 +176,15 @@ test("a Runner cell says when another runner was last seen only once it is quiet
   assert.equal(staleSeen(remote("2026-12-02T11:49:00Z"), ago, now), "last seen 11 min ago");
   assert.equal(staleSeen(remote(null), ago, now), "never seen alive");
   assert.equal(staleSeen({ ...tasks[0], runner: "desktop" }, ago, now), null, "this runner's own task");
+});
+
+test("a task draws Say unless it ended or its runner refuses every say there, and another runner's only while kept", () => {
+  const refused = "task 3 is at step open-pr, which no agent runs";
+  assert.equal(sayId({ id: 3, state: "blocked" }), 3);
+  assert.equal(sayId({ id: 3, state: "blocked", say_refusal: refused }), null);
+  assert.equal(sayId({ id: 3, state: "failed" }), null);
+  assert.equal(sayId({ id: 3, state: "done", pull_request: { state: "open" } }), 3);
+  assert.equal(sayId({ id: null, runner: "laptop", key: "cli:a", hold: "kept", state: "blocked" }), "laptop:cli%3Aa");
+  assert.equal(sayId({ id: null, runner: "laptop", key: "cli:a", hold: "kept", state: "blocked", say_refusal: refused }), null);
+  assert.equal(sayId({ id: null, runner: "laptop", key: "cli:a", hold: "waiting", state: "queued" }), null);
 });

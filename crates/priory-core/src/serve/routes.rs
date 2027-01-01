@@ -75,7 +75,8 @@ pub(super) struct Served {
     pub(super) remote: Remote,
     /// The repositories the factory names, which a pull request's review page may read.
     pub(super) repos: Vec<String>,
-    /// The factory's workflows, which decide whether a lead may take each ask on the desk.
+    /// The factory's workflows, which decide whether a lead may take each ask on the desk, and
+    /// whether a task's page offers Say.
     pub(super) leads: crate::handover::Workflows,
     /// The model a review guide's run uses, which a read with no guide names.
     guide_model: String,
@@ -487,11 +488,27 @@ pub(super) fn route(
             }),
             Err(error) => return Reply::error(500, &error),
         },
-        "/api/reports" => listing::revised(db, "reports", |db| sections::list(db).map(Some)),
+        "/api/reports" => {
+            let mut filter = sections::Filter::default();
+            for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+                let (slot, value) = match pair.split_once('=') {
+                    Some(("series", value)) => (&mut filter.series, value),
+                    Some(("abbot", value)) => (&mut filter.abbot, value),
+                    _ => return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT"),
+                };
+                let Some(value) = decode(value) else {
+                    return Reply::error(400, "reports takes series=SERIES and abbot=ABBOT");
+                };
+                *slot = Some(value);
+            }
+            if let Some(abbot) = &filter.abbot {
+                filter.owned = served.abbots.owned(abbot);
+            }
+            listing::revised(db, "reports", |db| sections::listed(db, &filter).map(Some))
+        }
         "/api/reports/latest" => listing::revised(db, "report", |db| {
-            Ok(Some(
-                sections::show(db, None)?.unwrap_or(serde_json::Value::Null),
-            ))
+            let shown = sections::show(db, None)?.map(|report| read_by(db, served, report));
+            Ok(Some(shown.transpose()?.unwrap_or(serde_json::Value::Null)))
         }),
         "/api/runbooks" => match runbooks::asked(query) {
             Ok(asked) => {
@@ -552,10 +569,14 @@ pub(super) fn route(
                     return Ok(None);
                 };
                 task["spent_usd"] = crate::spend::spent_usd(db, &served.book, id)?.into();
+                task["say_refusal"] = crate::tools::say_refusal(db, &served.leads, id)?.into();
                 Ok(Some(task))
             })
             .and_then(|task| crate::diff::attach(db, home, id, task)),
-            (_, Some(task)) => listing::revised(db, "report", |db| sections::show(db, Some(&task))),
+            (_, Some(task)) => listing::revised(db, "report", |db| {
+                let shown = sections::show(db, Some(&task))?;
+                shown.map(|report| read_by(db, served, report)).transpose()
+            }),
             _ => return Reply::error(404, "no such path"),
         },
     };
@@ -565,6 +586,18 @@ pub(super) fn route(
         Ok(None) => Reply::error(404, "no such task"),
         Err(error) => Reply::error(500, &error.to_string()),
     }
+}
+
+/// `report` with `reader`, who reads a new comment on it, and of an abbot what its panel shows.
+fn read_by(
+    db: &Connection,
+    served: &Served,
+    report: serde_json::Value,
+) -> rusqlite::Result<serde_json::Value> {
+    let takes = |id: &str| served.messages.get(id).map(Option::is_some);
+    let now = intake::now().unwrap_or_else(|_| priory_runtime::clock::wall());
+    let abbot = |id: &str| served.abbots.state(db, id, now);
+    sections::readers::attach(db, report, &takes, &abbot)
 }
 
 /// `GET /api/search?q=TEXT&limit=N`: what the text names, best first.

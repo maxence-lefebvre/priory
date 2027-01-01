@@ -230,6 +230,9 @@ pub(crate) fn report(args: Vec<String>) -> ExitCode {
         Some("consults") => return report_consults(args[1..].to_vec()),
         Some("risk") => return report_risk(args[1..].to_vec()),
         Some("debates") => return report_debates(args[1..].to_vec()),
+        Some("comment") if args.get(1).is_some_and(|flag| flag == "--batch") => {
+            return report_comments(&args[2..]);
+        }
         Some(verb @ ("comment" | "reply" | "resolve" | "reopen")) => {
             return report_comment(verb, &args[1..]);
         }
@@ -301,7 +304,11 @@ fn report_put(args: &[String]) -> ExitCode {
         })
         .and_then(|report| with_links(report, &links))
         .and_then(|report| sections::checked(&report, &known_secrets("report put", &report)))
-        .and_then(|report| state::open().and_then(|mut db| sections::put(&mut db, task, report)))
+        .and_then(|report| {
+            let named = factory::named_folder(None);
+            let factory = named.and_then(|dir| priory_factory::rules::validated(&dir).ok());
+            state::open().and_then(|mut db| sections::put(&mut db, task, report, factory.as_ref()))
+        })
         .map(|done| println!("{done}"));
     exit("report put", put)
 }
@@ -397,14 +404,43 @@ fn report_sent(
     }
 }
 
-/// Sends `priory report comment ROW --expected REVISION TEXT`, `reply COMMENT TEXT`,
+/// The anchor, revision and text of `KIND [--section SECTION] [--label LABEL] [--index N]
+/// --expected REVISION TEXT`, after `comment --anchor`.
+fn anchored(args: &[String]) -> Option<(sections::anchors::Anchor, i64, &String)> {
+    let (kind, rest) = args.split_first()?;
+    let (text, flags) = rest.split_last()?;
+    let mut anchor = serde_json::json!({ "kind": kind });
+    let mut expected = None;
+    for pair in flags.chunks(2) {
+        let [flag, value] = pair else { return None };
+        match flag.as_str() {
+            "--section" => anchor["section"] = value.as_str().into(),
+            "--label" => anchor["label"] = value.as_str().into(),
+            "--index" => anchor["index"] = value.parse::<u64>().ok()?.into(),
+            "--expected" => expected = Some(value.parse().ok()?),
+            _ => return None,
+        }
+    }
+    Some((serde_json::from_value(anchor).ok()?, expected?, text))
+}
+
+/// Sends `priory report comment ROW --expected REVISION TEXT`, `comment --anchor KIND ...`,
+/// `reply COMMENT TEXT`,
 /// `resolve COMMENT` or `reopen COMMENT` to the daemon. A run's pane sets `PRIORY_SESSION`, which
 /// tells the daemon an agent wrote it.
 fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     let Some((args, report)) = report_named(args) else {
         return usage();
     };
+    let (mut anchor, none) = (None, String::new());
     let (remark, on, text, expected) = match (verb, &args[..]) {
+        ("comment", [flag, ..]) if flag == "--anchor" => {
+            let Some((parsed, expected, text)) = anchored(&args[1..]) else {
+                return usage();
+            };
+            anchor = Some(parsed);
+            (sections::Remark::Comment, &none, Some(text), Some(expected))
+        }
         ("comment", [row, flag, expected, text]) if flag == "--expected" => {
             let Ok(expected) = expected.parse() else {
                 return usage();
@@ -419,6 +455,7 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     let comment = sections::Comment {
         comment: remark,
         on: on.clone(),
+        anchor,
         text: text.cloned(),
         expected,
         session: std::env::var("PRIORY_SESSION")
@@ -444,22 +481,93 @@ fn report_comment(verb: &str, args: &[String]) -> ExitCode {
     )
 }
 
-/// Prints a task's report, or the one written last: `priory report show [TASK] [--json]`.
-fn report_show(args: &[String]) -> ExitCode {
-    let (json, rest): (Vec<_>, Vec<_>) = args.iter().partition(|arg| *arg == "--json");
-    let task = match rest[..] {
-        [] => None,
-        [task] => Some(task.as_str()),
-        _ => return usage(),
+/// Sends `priory report comment --batch FILE`: the comments FILE holds, on one report, stored all
+/// or none with one wake.
+fn report_comments(args: &[String]) -> ExitCode {
+    let verb = "report comment";
+    let [file] = args else {
+        return usage();
     };
+    let body = std::fs::read_to_string(file)
+        .map_err(|error| format!("{file}: {error}"))
+        .and_then(|text| {
+            serde_json::from_str::<sections::comments::Body>(&text)
+                .map_err(|error| format!("{file}: {error}"))
+        });
+    let line = match body {
+        Ok(body) => body.line(),
+        Err(why) => return exit(verb, Err(why)),
+    };
+    let log = || {
+        sections::remote::from_run(priory_factory::outside::SocketLine::ReportComments)?;
+        report_log()
+    };
+    if let Some(db) = state::current()
+        && let Some(sent) =
+            sections::remote::comments(&db, log, &line.write.report_comments, line.call, "cli")
+    {
+        return report_sent(verb, sent, |sent| sections::remote::wait(&db, sent));
+    }
+    send(
+        verb,
+        &serde_json::to_string(&line).expect("comments serialize"),
+    )
+}
+
+/// Prints a task's report, the one written last, or a series' report of a date:
+/// `priory report show [TASK | --series SERIES [--date YYYY-MM-DD]] [--json]`.
+fn report_show(args: &[String]) -> ExitCode {
+    let (mut json, mut task, mut series, mut date) = (false, None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--json" => {
+                json = true;
+                continue;
+            }
+            "--series" => &mut series,
+            "--date" => &mut date,
+            _ if arg.starts_with("--") || task.is_some() => return usage(),
+            _ => {
+                task = Some(arg.as_str());
+                continue;
+            }
+        };
+        match args.next() {
+            Some(value) => *slot = Some(value.as_str()),
+            None => return usage(),
+        }
+    }
+    if (series.is_none() && date.is_some()) || (series.is_some() && task.is_some()) {
+        return usage();
+    }
+    if let Some(date) = date
+        && date.parse::<jiff::civil::Date>().is_err()
+    {
+        return exit(
+            "report show",
+            Err(format!("{date} is not a YYYY-MM-DD date")),
+        );
+    }
     let shown = state::open().and_then(|db| {
-        let report = listing::revised(&db, "report", |db| sections::show(db, task))
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| match task {
-                Some(task) => format!("task {task} has no report"),
-                None => "no task has a report".to_owned(),
-            })?;
-        if !json.is_empty() {
+        let mut gap = None;
+        let report = listing::revised(&db, "report", |db| match series {
+            None => sections::show(db, task),
+            Some(series) => sections::show_dated(db, series, date)
+                .map(|shown| shown.map_err(|why| gap = Some(why)).ok()),
+        })
+        .map_err(|error| error.to_string())?;
+        let report = match (report, series) {
+            (Some(report), _) => report,
+            (None, Some(series)) => return Err(undated(series, date, gap)),
+            (None, None) => {
+                return Err(match task {
+                    Some(task) => format!("task {task} has no report"),
+                    None => "no task has a report".to_owned(),
+                });
+            }
+        };
+        if json {
             state::emit(&report.to_string());
             return Ok(());
         }
@@ -471,14 +579,32 @@ fn report_show(args: &[String]) -> ExitCode {
             listing::shown(&report["date"]),
             listing::shown(&report["greeting"])
         ));
+        if let Some(count) = report["on_date"].as_i64().filter(|count| *count > 1) {
+            state::emit(&format!(
+                "the last written of {count} reports of {} in its series",
+                listing::shown(&report["date"])
+            ));
+        }
         if let Some(cut) = report["cut"].as_i64() {
             state::emit(&format!(
                 "its {cut} bytes are over what the log carries: its sections are only on runner {}",
                 named(&report["runner"])
             ));
         }
+        for summary in [&report["headline"], &report["line"]] {
+            if summary.is_string() {
+                state::emit(&listing::shown(summary));
+            }
+        }
         for section in report["sections"].as_array().into_iter().flatten() {
             state::emit(&listing::shown(&section["title"]));
+            let block = serde_json::from_value::<sections::Section>(section.clone()).ok();
+            if let Some(lines) = block.as_ref().and_then(sections::blocks::lines) {
+                for line in lines {
+                    state::emit(&format!("  {}", listing::visible(&line)));
+                }
+                continue;
+            }
             for row in section["rows"].as_array().into_iter().flatten() {
                 let pick = &row["pick"];
                 let choice = match &pick["chosen"] {
@@ -497,9 +623,65 @@ fn report_show(args: &[String]) -> ExitCode {
                 state::emit(&format!("  {}{choice}", listing::shown(&row["text"])));
             }
         }
+        let threads = report["comments"].as_array().into_iter().flatten();
+        for (at, thread) in threads.enumerate() {
+            if at == 0 {
+                state::emit("Comments");
+            }
+            let resolved = if thread["resolved"] == true {
+                ", resolved"
+            } else {
+                ""
+            };
+            state::emit(&format!(
+                "  on {} ({}{resolved})",
+                part(&thread["anchor"]),
+                listing::shown(&thread["part"])
+            ));
+            if let Some(quote) = thread["quote"].as_str() {
+                state::emit(&format!("    > {}", listing::visible(quote)));
+            }
+            let replies = thread["replies"].as_array().into_iter().flatten();
+            for comment in std::iter::once(thread).chain(replies) {
+                state::emit(&format!(
+                    "    {} {}: {}",
+                    listing::shown(&comment["id"]),
+                    listing::shown(&comment["author"]),
+                    listing::shown(&comment["text"])
+                ));
+            }
+        }
         Ok(())
     });
     exit("report show", shown)
+}
+
+/// The part an anchor names, as `report show` prints it.
+fn part(anchor: &Value) -> String {
+    let field = |name: &str| listing::shown(&anchor[name]);
+    let kind = field("kind");
+    match (&anchor["row"], &anchor["label"], &anchor["index"]) {
+        (Value::String(_), ..) => format!("row {}", field("row")),
+        (_, Value::String(_), _) => format!("{kind} {} in {}", field("label"), field("section")),
+        (_, _, Value::Number(index)) => format!("{kind} {index} in {}", field("section")),
+        _ => kind,
+    }
+}
+
+/// Why `series` has no report of `date`: it has none at all, or the nearest dates it has.
+fn undated(series: &str, date: Option<&str>, gap: Option<sections::Dated>) -> String {
+    let date = date.unwrap_or_default();
+    let nearest = |found: Option<String>, side: &str| {
+        format!("{} {side}", found.as_deref().unwrap_or("none"))
+    };
+    match gap {
+        Some(sections::Dated::Gap { before, after }) => format!(
+            "series {series} has no report of {date}: the nearest are {} and {}",
+            nearest(before, "before"),
+            nearest(after, "after")
+        ),
+        _ => format!("series {series} has no report"),
+    }
 }
 
 /// A report's task as a person names it: a number of this machine, or `<runner>:<number>`.
@@ -507,15 +689,36 @@ fn named(task: &Value) -> String {
     listing::shown(task)
 }
 
-/// Prints every task's report, newest first: `priory report list [--json]`.
+/// Prints every task's report, newest first, of one series or abbot:
+/// `priory report list [--series SERIES] [--abbot ABBOT] [--json]`.
 fn report_list(args: &[String]) -> ExitCode {
-    let json = match args {
-        [] => false,
-        [flag] if flag == "--json" => true,
-        _ => return usage(),
-    };
+    let (mut json, mut filter) = (false, sections::Filter::default());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let slot = match arg.as_str() {
+            "--json" => {
+                json = true;
+                continue;
+            }
+            "--series" => &mut filter.series,
+            "--abbot" => &mut filter.abbot,
+            _ => return usage(),
+        };
+        match args.next() {
+            Some(value) => *slot = Some(value.clone()),
+            None => return usage(),
+        }
+    }
+    if let Some(abbot) = &filter.abbot {
+        let named = factory::named_folder(None);
+        let factory = named.and_then(|dir| priory_factory::rules::validated(&dir).ok());
+        let owner = factory
+            .as_ref()
+            .and_then(|factory| factory.abbots.get(abbot));
+        filter.owned = owner.map_or_else(Vec::new, |owner| owner.value.triggers.clone());
+    }
     let listed = state::open().and_then(|db| {
-        let listed = listing::revised(&db, "reports", |db| sections::list(db).map(Some))
+        let listed = listing::revised(&db, "reports", |db| sections::listed(db, &filter).map(Some))
             .map_err(|error| error.to_string())?
             .expect("a list is always some");
         if json {
@@ -529,7 +732,18 @@ fn report_list(args: &[String]) -> ExitCode {
                 "task {} {}: {}",
                 named(&head["task"]),
                 text("date"),
-                text("greeting")
+                text("headline")
+            ));
+        }
+        for run in listed["missing"].as_array().into_iter().flatten() {
+            let task = match &run["task"] {
+                Value::Null => String::new(),
+                task => format!(" task {}", named(task)),
+            };
+            state::emit(&format!(
+                "missing {}{task}: {}",
+                listing::shown(&run["date"]),
+                listing::visible(run["reason"].as_str().unwrap_or_default())
             ));
         }
         Ok(())

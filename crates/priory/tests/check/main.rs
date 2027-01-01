@@ -56,7 +56,7 @@ effect = "none"
 approves = ["open-pr"]
 options = ["open", "stop"]
 next = { open = "open-pr", stop = "stop" }
-
+rationale = "Its answer opens a pull request, so a person reads the work first"
 [[steps]]
 id = "open-pr"
 decides = "code"
@@ -168,6 +168,7 @@ mod files;
 mod kit_skills;
 mod machines;
 mod options;
+mod repos;
 mod sandbox;
 mod scorers;
 mod settings;

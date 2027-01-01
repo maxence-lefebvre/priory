@@ -3,7 +3,7 @@ import { taskLabel } from "./tasks.js";
 
 /** Each panel's label and icon. */
 export const PANELS = {
-  desk: ["Desk", "desk"], work: ["Work", "tasks"], history: ["History", "history"], workflow: ["Workflows", "workflow"],
+  desk: ["Desk", "desk"], work: ["Work", "tasks"], history: ["History", "history"], reports: ["Reports", "reports"], workflow: ["Workflows", "workflow"],
 };
 
 
@@ -58,6 +58,7 @@ export function pageTitle(path, data) {
   else if (first === "menu") name = Object.hasOwn(MENU_TITLES, id ?? "") ? MENU_TITLES[id] : id ? "Page not found" : "Settings";
   else if (first === "work" && id === "runbooks") name = "Runbooks";
   else if (first === "abbots" && id) name = data.abbots?.find((abbot) => abbot.id === decoded(id))?.name ?? decoded(id);
+  else if (first === "reports" && id) name = "Report";
   else if (first === "journals") name = id ? `Journal of ${decoded(id)}` : "Journals";
   else if (Object.hasOwn(PANELS, first)) name = PANELS[first][0];
   return `${name} · Priory`;

@@ -58,7 +58,8 @@ lists every code a write can get.
 | `POST /api/push/subscribe`, `POST /api/push/unsubscribe` | | See [Notifications](serve-web.md#notifications) |
 | `POST /api/batches/{id}/edit` | `priory batch edit ID --expected N ...` | as above |
 | `POST /api/reports/pick` | `priory report pick PICK OPTION --expected N [--task TASK]` | `{"ok": "<what the CLI prints>"}`, or `202` `{"sent", "submission"}` on another runner's report |
-| `POST /api/reports/comment` | `priory report comment ROW --expected N TEXT` | as above |
+| `POST /api/reports/comment` | `priory report comment ROW --expected N TEXT`, or `--anchor KIND ...` | as above |
+| `POST /api/reports/comments` | `priory report comment --batch FILE` | as above. A refusal of one comment is `422` `{"error", "comment"}`, with that comment's place from 1 |
 | `POST /api/reports/reply` | `priory report reply COMMENT TEXT` | as above |
 | `POST /api/reports/resolve` | `priory report resolve COMMENT` | as above |
 | `POST /api/reports/reopen` | `priory report reopen COMMENT` | as above |
@@ -121,7 +122,8 @@ application/json` and a JSON body of at most 16 KiB with exactly the fields belo
 | `POST /api/runbooks/{key}/notes` | one of `text` or `remove`, a note's id, as `priory runbook note`. A new note's `id` comes beside `ok` |
 | `POST /api/runbooks/{key}/close` | optionally `reason`, as `priory runbook close` |
 | `POST /api/reports/pick` | `pick`, the pick's id, `option`, one of its options, `revision`, the report's revision the client showed, and optionally `report`, the report's `task` as a string. Each report verb takes `report`. Name the report with it whenever the client knows it. Ids are unique on one machine only, so without it, a pick or row on reports of more than one machine gets `422` |
-| `POST /api/reports/comment` | `row`, the row's id, `text`, a string, and `revision`, the report's revision the client showed. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
+| `POST /api/reports/comment` | `row`, the row's id or key, or `anchor`, the part, `text`, a string, and `revision`, the report's revision the client showed. `anchor` is an object of `kind` and the fields that find a part of it, `section`, `row`, `label` or `index`, as [reports.md](../daemon/reports.md#what-names-a-part) lists them, and needs `report`. A body with both `row` and `anchor` gets `400`. A comment verb takes `text` only with `comment` and `reply`, and `revision` only with `comment` |
+| `POST /api/reports/comments` | `report`, the report's `task` as a string, `revision`, the report's revision the client showed, `comments`, 1 to 20 objects of `text` and one of `row` or `anchor`, as `POST /api/reports/comment` takes them, and optionally `call`, a UUID that a resend repeats. Each text holds at most 4 KB. It stores all the comments or none, and wakes the report's agent once ([reports.md](../daemon/reports.md#send-several-comments-at-once)). A stale `revision` gets `409`. A refused comment gets `422` with its place from 1 in `comment`, and a refusal of the whole send `422` with none |
 | `POST /api/reports/reply` | `comment`, an integer, or `<runner>:<id>` for a comment on another runner's report, and `text`, a string |
 | `POST /api/reports/resolve`, `POST /api/reports/reopen` | `comment`, an integer, or `<runner>:<id>` as for `reply` |
 | `POST /api/push/subscribe` | the browser's `PushSubscription.toJSON()`: `endpoint`, a string, `keys`, an object of `p256dh` and `auth`, base64url strings, and optionally `expirationTime`, which is ignored, and `kinds`, an object of booleans. An unknown kind gets `400`. See [Notifications](serve-web.md#notifications) |

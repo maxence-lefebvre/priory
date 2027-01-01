@@ -1,7 +1,7 @@
 // The browser's side of the speed benchmark: the first draw and one refresh of the Desk, Work, a task,
-// Review and Abbots, with no CPU throttle and at 4 times, on the demo's state and browser-state.sql.
+// Review, Abbots and a report, with no CPU throttle and at 4 times, on the demo's state and browser-state.sql.
 // Usage: node scripts/bench/browser.mjs [--priory BIN] [--chromium PATH] [--web DIR] [--runs N]
-//                                       [--pages Desk,Work,...] [--json FILE]
+//                                       [--pages Desk,Work,...] [--json FILE] [--comment]
 // BIN is the `priory` that serves the state's reads, target/debug/priory by default. DIR is a folder
 // shaped like crates/priory-core/web, this checkout's by default: a proxy serves its index.html,
 // bundle, styles and fonts, with an ETag as the server does, and forwards the rest, so a web change
@@ -11,7 +11,8 @@
 // ends at the last change to the page once its reads landed and it stayed still for 500 ms. "busy" is
 // the main thread's task time. A refresh changes one task that each page shows, or nothing but the
 // revision, and counts the main thread's time from the change until the page is still again: the
-// server's own time is not in it.
+// server's own time is not in it. With --comment, C turns on the report's comment mode after its first
+// draw, so its refreshes run with the mode on.
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
@@ -29,10 +30,11 @@ const { values: options } = parseArgs({ options: {
   runs: { type: "string", default: "5" },
   pages: { type: "string" },
   json: { type: "string" },
+  comment: { type: "boolean", default: false },
 } });
 const RUNS = Number(options.runs);
 // Task 1010 has an open ask, so the Desk, Work and its own page show it.
-const PAGES = [["Desk", "/"], ["Work", "/work"], ["Task", "/tasks/1010"], ["Review", "/tasks/1/review"], ["Abbots", "/abbots/lookout"]]
+const PAGES = [["Desk", "/"], ["Work", "/work"], ["Task", "/tasks/1010"], ["Review", "/tasks/1/review"], ["Abbots", "/abbots/lookout"], ["Reports", "/reports/21"]]
   .filter(([name]) => !options.pages || options.pages.split(",").includes(name));
 const CHANGED = 1010;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -178,6 +180,10 @@ for (const rate of [1, 4]) {
       await sleep(200);
       await still();
       const draw = await reads();
+      if (options.comment && name === "Reports") {
+        for (const type of ["keyDown", "keyUp"]) await tab("Input.dispatchKeyEvent", { type, key: "c", code: "KeyC", text: type === "keyDown" ? "c" : undefined });
+        await still();
+      }
       const drawBusy = await busy();
       const changed = await refresh(`UPDATE tasks SET tldr = 'Busy task number 10, changed ${++changes}' WHERE id = ${CHANGED};`);
       const unchanged = await refresh("");

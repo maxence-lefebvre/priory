@@ -404,8 +404,9 @@ A held task's hold message also carries its hold: its reason and the conditions 
 So `priory queue`, `priory tasks`, their JSON and the task's page show another runner's held task
 with the same `reason` and `conditions` as a local one, such as
 `held: later, until a person releases it`. A
-`task` condition names the other task's key. The reason has no release note for an issue's
-blockers, and a runner on a build that sends no hold shows none.
+`task` condition names the other task's key. A deploy hold shows its phase, as its owner's reason
+says it, and its owner sends the hold again each time the phase changes. The reason has no release
+note for an issue's blockers, and a runner on a build that sends no hold shows none.
 
 The task's `id` stays null here, since its number is its runner's. Its row opens its page at
 `/tasks/<runner>:<key>`, which `/api/tasks/<runner>:<key>` serves from what crosses the log:
@@ -547,6 +548,10 @@ post with the highest revision of each runner's task. So `priory report list|sho
   newer revision comes.
 - A report over 512 KB travels in one post, with no sections and with `cut`, its size in bytes.
   Every other machine then says its sections are only on its runner.
+- A post carries the report's `writer`, `series`, `picks` and `comments_open`, outside its
+  sections, so a report too big for its sections keeps them. A post from a release before them
+  has no writer. Its series is `trigger/<name>` when its key is a schedule's firing,
+  `schedule:<name>@<time>`, and null otherwise.
 - The inbox keeps no report post, so a post read twice changes nothing.
 
 A runner that upgrades to a build with report posts treats every report its agent wrote before
@@ -568,7 +573,8 @@ the endpoint's `report`. Unnamed, they act on this machine's report when only it
 row, else on the newest report of the one runner that holds it. Pick ids and row keys are unique
 on one machine only, so when reports of more than one machine hold it, the write is refused and
 asks to name the report. A reply, resolve or reopen names another runner's comment as
-`<runner>:<id>`.
+`<runner>:<id>`. A comment with an anchor on a part other than a row names its report
+always ([reports.md](reports.md#what-names-a-part)).
 
 The machine first checks its copy of the report with the checks of the local verb, and with the
 same sentences, such as `task 7's report is at revision 5, not 4`. A write that copy refuses is
@@ -576,7 +582,12 @@ refused at once, and nothing is published. Otherwise the machine publishes
 [`priory.report.picked`](../reference/events.md#prioryreportpicked) or
 [`priory.report.commented`](../reference/events.md#prioryreportcommented) for that runner. Only
 that runner applies it, through the checks of the same local verb, so its check decides. When the
-copy here was older than the runner's report, the runner refuses it with its own sentence.
+copy here was older than the runner's report, the runner refuses it with its own sentence. A
+comment on a row by its id or key travels as it did before anchors. A comment on any other part
+travels with `comment` set to `anchor`: a runner on a release before anchors refuses it as a
+malformed comment and stores nothing, so the person sees why, and no thread lands on a row.
+Several comments sent at once travel as one message with `comment` set to `several`, which such a
+runner refuses whole in the same way ([reports.md](reports.md#on-another-runners-report)).
 
 The runner publishes [`priory.report.applied`](../reference/events.md#prioryreportapplied) with
 the outcome, and then posts the report's new revision, so every view converges. The CLI command
@@ -586,7 +597,10 @@ endpoint answers `202` at once, so no write waits on a slow runner, and the view
 once the report's new revision comes. The CLI reads the log from the factory that
 `PRIORY_FACTORY` names, else from the current folder, as `priory answer RUNNER:ASK` does.
 
-A run's comment or reply stays on its own runner: it comments only on its own task's report. A
+A run's comment or reply stays on its own runner: it comments only on its own task's report, or an
+abbot's run replies on a report that abbot wrote. So an abbot whose message wake runs on another
+runner than its report cannot reply in that report's threads
+([reports.md](reports.md#the-abbots-reply)). A
 process inside a run cannot write on another runner's report, or answer or dismiss another
 runner's ask, even with `PRIORY_SESSION` unset. The CLI refuses it with the sentence the daemon
 gives a run's person-only line, as `priory add` checks it.
@@ -768,6 +782,10 @@ claim. The new owner holds the task with the same reason and the conditions not 
 hold waits on is named by its key, and the condition is met once the log says that key ended. A key
 the new owner knows nothing of keeps the task held. A held batch entry's wait on another entry stays
 on the old runner, so on the new runner a hold left with no other condition waits for a person.
+A [deploy hold](runs.md#waiting-for-a-deploy) keeps its commit or pull request, environment, delay
+and give-up time, so the task still releases itself after the deploy. The new owner judges it on
+its own deployment events, and the delay counts from GitHub's success time, so it ends when it
+would have on the old owner.
 
 `priory give` reads this machine's state file to find the owner. It refuses a key no runner holds or
 whose task ended, a runner without a runner file, and a lead or consult task, which stays on the
@@ -814,7 +832,8 @@ message does, so wants compare one clock. On herdr-bus, a want keeps its sender'
 skew only lengthens or shortens its life.
 
 An alive message may name `features`, what its build knows beyond older builds, such as
-`carried-says` ([A say moves with its task](#a-say-moves-with-its-task)). A message without the list
+`carried-says` ([A say moves with its task](#a-say-moves-with-its-task)) or `report-abbot-comments`
+([reports.md](reports.md#another-runners-report)). A message without the list
 names none.
 
 `priory runners` shows each runner's last alive message, its features, its room from its newest

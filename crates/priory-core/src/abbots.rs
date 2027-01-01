@@ -176,6 +176,23 @@ impl Abbots {
         self.read(db, &read, (id, true), now)
     }
 
+    /// The abbot `id`'s name, state and when that state ends, as its panel shows them, or null
+    /// fields for an abbot the factory lacks.
+    pub fn state(&self, db: &Connection, id: &str, now: Timestamp) -> rusqlite::Result<Value> {
+        let Some(abbot) = self.0.get(id) else {
+            return Ok(json!({ "name": null, "state": null, "until": null }));
+        };
+        let status = match crate::runners::local_consumer(db)?.1 {
+            true => None,
+            false => {
+                let ledger = caps::Ledger::read(db, &self.2, now)?;
+                Some(self.local(db, &ledger, id, now)?)
+            }
+        };
+        let status = crate::runners::abbots::chosen(db, id, status)?;
+        Ok(json!({ "name": abbot.name, "state": status["state"], "until": status["state_until"] }))
+    }
+
     /// Each abbot's id and name.
     pub fn names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0
@@ -188,6 +205,13 @@ impl Abbots {
     /// Whether the factory has an abbot `id`.
     pub fn knows(&self, id: &str) -> bool {
         self.0.contains_key(id)
+    }
+
+    /// The names of the triggers abbot `id` owns now, none for an abbot the factory lacks.
+    pub fn owned(&self, id: &str) -> Vec<String> {
+        let triggers = self.0.get(id).map(|abbot| &abbot.triggers[..]);
+        let names = triggers.unwrap_or_default().iter();
+        names.map(|(name, _)| name.clone()).collect()
     }
 
     pub fn avatar(&self, id: &str) -> Option<Result<(Vec<u8>, &'static str), String>> {

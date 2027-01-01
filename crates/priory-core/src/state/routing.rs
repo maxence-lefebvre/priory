@@ -791,6 +791,7 @@ pub(crate) fn route_in(
     {
         kill.extend(crate::tools::timeouts_ended(tx, factory, &pull, None)?);
         kill.extend(crate::tools::reruns::passed(tx, factory, &pull)?);
+        kill.extend(crate::tools::stops::reopened(tx, factory, &pull)?);
     }
     // After the delivery above, so the close reaches its subscribers.
     if [CLOSED, ISSUE_CLOSED].contains(&message.kind.as_str()) {

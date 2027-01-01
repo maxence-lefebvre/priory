@@ -1,4 +1,5 @@
 use super::*;
+use crate::sections::comments::published;
 
 /// Applies a line from the socket and replies to its sender, and says when the next full pass may
 /// start. A run its line ended is killed after the reply, so the hook that sent it is not killed
@@ -89,6 +90,7 @@ pub(super) enum Person {
     Ack(crate::ack::Ack),
     Choice(sections::Choice),
     Comment(sections::Comment),
+    Comments(Called<sections::comments::Line>),
     PlanComment(Called<crate::plan::CommentLine>),
     PlanUncomment(Called<crate::plan::UncommentLine>),
     Review(Called<crate::reviews::Line>),
@@ -126,6 +128,7 @@ impl Person {
             Input::Ack(ack) => Some(Person::Ack(ack)),
             Input::Choice(choice) => Some(Person::Choice(choice)),
             Input::Comment(comment) => Some(Person::Comment(comment)),
+            Input::Comments(line) => Some(Person::Comments(line)),
             Input::PlanComment(line) => Some(Person::PlanComment(line)),
             Input::PlanUncomment(line) => Some(Person::PlanUncomment(line)),
             Input::Review(line) => Some(Person::Review(line)),
@@ -185,7 +188,12 @@ impl Person {
             Person::Ack(ack) => (crate::ack::ack(db, &ack, trace)?, None),
             Person::Choice(choice) => (sections::pick(db, &choice, trace)?, None),
             Person::Comment(comment) => {
-                (sections::comment(db, &comment, run, trace.factory)?, None)
+                let done = sections::comment(db, &comment, run, trace.factory)?;
+                (published(db, trace.factory, done)?, None)
+            }
+            Person::Comments(line) => {
+                let done = sections::comments::send(db, &line, trace.factory)?;
+                (published(db, trace.factory, done)?, None)
             }
             Person::PlanComment(line) => (crate::plan::comment(db, &line)?, None),
             Person::PlanUncomment(line) => (crate::plan::uncomment(db, &line)?, None),
@@ -438,6 +446,7 @@ impl Input {
             Input::Handover(_) => SocketLine::Handover,
             Input::Choice(_) => SocketLine::Choice,
             Input::Comment(_) => SocketLine::Comment,
+            Input::Comments(_) => SocketLine::ReportComments,
             Input::PlanComment(_) => SocketLine::PlanComment,
             Input::PlanUncomment(_) => SocketLine::PlanUncomment,
             Input::Review(_) => SocketLine::Review,
@@ -507,6 +516,7 @@ pub(super) enum Input {
     Handover(crate::handover::Handover),
     Choice(sections::Choice),
     Comment(sections::Comment),
+    Comments(Called<sections::comments::Line>),
     PlanComment(Called<crate::plan::CommentLine>),
     PlanUncomment(Called<crate::plan::UncommentLine>),
     Progress(progress::Put),

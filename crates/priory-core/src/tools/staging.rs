@@ -26,15 +26,31 @@ pub(crate) fn ran(
         [id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
-    let next = step(&trace.factory.workflows, &workflow, &at).map(|step| &step.next);
-    let exit = status.strip_prefix("exit ");
-    let named = stdout
-        .lines()
-        .last()
-        .map(str::trim)
-        .filter(|line| exit.is_some() && next.is_some_and(|next| next.contains_key(*line)));
-    let outcome = named.unwrap_or(if exit == Some("0") { "ok" } else { "failed" });
-    let error = (exit != Some("0")).then_some(status);
+    let here = step(&trace.factory.workflows, &workflow, &at);
+    let next = here.map(|step| &step.next);
+    let json = super::run_results::wants_json(here).then(|| {
+        let secrets = crate::screen::secrets(&trace.factory.secret_envs());
+        super::run_results::ended(status, stdout, next, &secrets)
+    });
+    let kept;
+    let (outcome, error, stdout) = match &json {
+        Some(ended) => {
+            kept = priory_runtime::script::tail(stdout);
+            (ended.outcome, ended.error.as_deref(), kept.as_str())
+        }
+        None => {
+            let exit = status.strip_prefix("exit ");
+            let named =
+                stdout.lines().last().map(str::trim).filter(|line| {
+                    exit.is_some() && next.is_some_and(|next| next.contains_key(*line))
+                });
+            let outcome = named.unwrap_or(if exit == Some("0") { "ok" } else { "failed" });
+            (outcome, (exit != Some("0")).then_some(status), stdout)
+        }
+    };
+    if let Some(object) = json.as_ref().and_then(|ended| ended.object.as_deref()) {
+        super::run_results::store(&tx, id, object)?;
+    }
     tx.execute(
         &format!(
             "UPDATE actions SET status = ?2, error = ?3, stdout = ?4, stderr = ?5, ended = {NOW}
