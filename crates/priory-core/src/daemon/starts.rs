@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan_usage::pick::Chosen;
 
 /// The workflow whose sandbox a run of `task` starts in: its own, or, for a lead or an investigator
 /// task, that of the task it serves, since its prompt holds that task's agent's words. The inner
@@ -408,6 +409,14 @@ pub(super) fn start(
     let session = resumed
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let account = match account(db, factory, agent, resume.is_some(), &session)? {
+        Ok(account) => account,
+        Err(reason) => {
+            set_reason(db, admission.task, &format!("waits: {reason}"))?;
+            return Ok(Ok(()));
+        }
+    };
+    let account_dir = account.as_ref().and_then(|chosen| chosen.dir.as_deref());
     let tmux = format!("priory-{}", admission.task);
     // The new run will be the task's only live one, so a session of this name is an ended run's
     // agent. The task waits while tmux gives no answer to its kill, and blocks when the session
@@ -497,6 +506,10 @@ pub(super) fn start(
             checkout: checkout.as_deref().and_then(Path::to_str),
             instructions: instructions.as_deref(),
             review: review.as_deref(),
+            account: account
+                .as_ref()
+                .filter(|chosen| !chosen.main())
+                .map(|chosen| (chosen.name.as_str(), chosen.identity.as_deref())),
         },
     )?;
     let dir = checkout.as_deref().unwrap_or(&worktree);
@@ -538,10 +551,19 @@ pub(super) fn start(
     let mut direnv = None;
     if factory.trust_worktrees() {
         let grants = match repo.filter(|_| !consulted) {
-            None => priory_runtime::trust::grant_consult(harness(&agent.value.harness), home, dir),
-            Some(repo) if factory.names_repo(repo) => {
-                priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
-            }
+            None => priory_runtime::trust::grant_consult(
+                harness(&agent.value.harness),
+                home,
+                dir,
+                account_dir,
+            ),
+            Some(repo) if factory.names_repo(repo) => priory_runtime::trust::grant(
+                harness(&agent.value.harness),
+                home,
+                repo,
+                dir,
+                account_dir,
+            ),
             Some(repo) => vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
                 file: std::path::PathBuf::new(),
@@ -599,12 +621,35 @@ pub(super) fn start(
         secrets: &secrets,
         confined,
         jam: admission.trigger == crate::jam::TRIGGER,
+        account: account_dir,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// The Claude account a run of `agent` starts on, or why it waits: a resumed `session` stays on
+/// the account it started on, and a new one takes the first the agent may use with room. None for
+/// a Codex run.
+fn account(
+    db: &Connection,
+    factory: &Factory,
+    agent: &factory::Loaded<factory::Agent>,
+    resumes: bool,
+    session: &str,
+) -> rusqlite::Result<Result<Option<Chosen>, String>> {
+    use crate::plan_usage::pick::{Usage, Wanted};
+    if matches!(agent.value.harness, Harness::Codex) {
+        return Ok(Ok(None));
+    }
+    let usage = Usage::of(factory);
+    let chosen = match resumes {
+        true => usage.choose(Wanted::Session(&state::session_account(db, session)?)),
+        false => usage.choose(Wanted::Fresh(&agent.value)),
+    };
+    Ok(chosen.map(Some))
 }
 
 /// A task's worktree, made or kept, its branch and the branch it stacks on.

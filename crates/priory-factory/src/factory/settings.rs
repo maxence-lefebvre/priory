@@ -157,6 +157,9 @@ pub struct Settings {
     /// Spend caps in dollars for every task and for each lane by its name, and usage caps in
     /// percent of the Claude plan; no cap when unset.
     pub caps: Option<Caps>,
+    /// Which Claude account of its runner each run starts on; the daemon's own when unset.
+    #[serde(default)]
+    pub accounts: super::Accounts,
     /// The bounds of cloud runs; 4 cloud runs at once and 10 sessions per task when unset.
     #[serde(default)]
     pub cloud: Cloud,

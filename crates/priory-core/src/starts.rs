@@ -2,11 +2,10 @@
 //! share: the pause, the runner's filters, spend caps, usage caps, the review limit and
 //! `max_running`.
 
-use crate::plan_usage::Verdict;
+use crate::plan_usage::pick::{Usage, Wanted};
 use crate::spend::{Book, Scope};
-use priory_factory::factory::{Factory, Harness};
+use priory_factory::factory::{Agent, Factory, Harness};
 use priory_factory::filters::Labels;
-use priory_factory::usage::PlanWindow;
 use rusqlite::Connection;
 
 /// The factory-wide state the checks read once per pass.
@@ -15,7 +14,7 @@ pub(crate) struct Checks<'f> {
     runner: Option<&'f str>,
     paused: Option<String>,
     book: Book,
-    usage: Vec<(PlanWindow, Verdict)>,
+    usage: Usage,
     abbots: crate::abbots::caps::Ledger,
 }
 
@@ -52,6 +51,8 @@ pub(crate) struct Start<'a> {
     pub band: Option<&'a str>,
     pub batch: Option<i64>,
     pub harness: Option<&'a Harness>,
+    /// Its agent, whose `accounts` and connectors say which Claude accounts its run may use.
+    pub agent: Option<&'a Agent>,
     /// Its first run: the pause and the review limit hold only that one.
     pub new_work: bool,
     /// Ready again after a lifted hold or a revive, which the pause holds too.
@@ -74,7 +75,7 @@ impl<'f> Checks<'f> {
             paused: crate::state::paused(db)?,
             abbots: crate::abbots::caps::Ledger::read(db, &plan, now)?,
             book: Book::new(factory),
-            usage: crate::plan_usage::verdicts(factory),
+            usage: Usage::of(factory),
         })
     }
 
@@ -118,8 +119,8 @@ impl<'f> Checks<'f> {
         if let Some(reason) = self.abbot_waits(db, start)? {
             return Ok(Some(Wait::own(reason)));
         }
-        if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
-            return Ok(Some(Wait::factory(reason)));
+        if let Some(reason) = self.usage.waits(start.harness, start.agent) {
+            return Ok(Some(Wait::factory(format!("waits: {reason}"))));
         }
         if start.new_work {
             let scope = (start.lane, start.batch, start.band);
@@ -166,30 +167,37 @@ impl<'f> Checks<'f> {
         }))
     }
 
-    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
-    /// `harness`, then `checking`, as `waits` checks them. A wake needs no room and holds no lane.
+    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap of
+    /// the account its `session` runs on for `harness`, then `checking`, as `waits` checks them. A
+    /// wake needs no room and holds no lane.
     pub(crate) fn wake(
         &self,
         db: &Connection,
         task: i64,
         (trigger, lane): (&str, Option<&str>),
-        harness: Option<&Harness>,
+        (harness, session): (Option<&Harness>, &str),
         checking: impl FnOnce() -> Option<String>,
     ) -> rusqlite::Result<Option<String>> {
         if let Some((reason, _)) = crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
         {
             return Ok(Some(reason));
         }
-        Ok(crate::plan_usage::waits(&self.usage, harness).or_else(checking))
+        if !matches!(harness, Some(Harness::ClaudeCode | Harness::ClaudeCloud)) {
+            return Ok(checking());
+        }
+        let account = crate::state::session_account(db, session)?;
+        let waits = self.usage.choose(Wanted::Session(&account)).err();
+        Ok(waits
+            .map(|reason| format!("waits: {reason}"))
+            .or_else(checking))
     }
 
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
     /// missing reading as no headroom.
     pub(crate) fn usage_holds(&self) -> Option<String> {
-        self.usage.iter().find_map(|(_, verdict)| match verdict {
-            Verdict::Holds { reason, .. } => Some(format!("waits: {reason}")),
-            _ => None,
-        })
+        self.usage
+            .holds_every_run()
+            .map(|reason| format!("waits: {reason}"))
     }
 }
 

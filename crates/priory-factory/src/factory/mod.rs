@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
+mod accounts;
 mod agents;
 mod asks;
 mod caps;
@@ -24,6 +25,7 @@ mod triggers;
 mod views;
 mod workflows;
 
+pub use accounts::*;
 pub use agents::*;
 pub use asks::*;
 pub use caps::*;

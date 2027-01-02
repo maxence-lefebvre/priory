@@ -194,6 +194,23 @@ Each of them blocks the task, and `priory resume` checks again. A connector that
 offers an `authenticate` tool, which the guard denies unless the agent sets `connectorSignIn` (see
 [guard.md](../daemon/guard.md#connector-sign-in)).
 
+### `accounts`
+
+With [`[accounts] pick = "room"`](factory.md#accounts), `accounts` names the Claude accounts of its
+runner that the agent's runs may use: `"any"`, the default, or a list such as `["main", "second"]`.
+They are tried in the runner file's order, with `main` first. See
+[spend.md](../daemon/spend.md#picking-an-account-with-room).
+
+```toml
+accounts = ["main", "second"]
+```
+
+`priory check` refuses:
+
+- `accounts` other than `["main"]` on an agent with `connectors`, or on a `claude-cloud` agent;
+- `accounts` on a Codex agent;
+- an empty list, and a name no runner file's `accounts` names.
+
 ### Investigators
 
 An investigator answers a `consult` from a run of another agent (see

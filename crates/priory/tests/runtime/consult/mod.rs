@@ -953,6 +953,7 @@ fn touch_with_real_claude(home: &Path, project: &Path, investigator: bool) -> bo
         trust: false,
         direnv: None,
         confined: false,
+        account: None,
     };
     let args = priory_runtime::runtime::Harness::args(
         &priory_runtime::runtime::ClaudeCode,

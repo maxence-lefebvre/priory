@@ -134,6 +134,18 @@ in the state when it starts and on each reload, so the desk and `priory patterns
 | `least` | integer, at least 2 | no | The fewest tasks an open pattern holds before the desk and `priory patterns` show it; 2 when unset. One task is already its own `failed` or `blocked` row, so `priory check` refuses 0 and 1. |
 <!-- /keys -->
 
+## `[accounts]`
+
+Which Claude account of its runner each run starts on. See
+[spend.md](../daemon/spend.md#picking-an-account-with-room), and the runner file's
+[`accounts`](runners.md#accounts).
+
+<!-- keys: Accounts -->
+<!-- /keys -->
+
+`priory check` refuses `pick = "room"` when no runner file names an account, and prints a notice
+on Anthropic's terms whenever it is `room`.
+
 ## `[cloud]`
 
 See [cloud.md](../daemon/cloud.md) for what a cloud run is.

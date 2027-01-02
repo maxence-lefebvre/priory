@@ -116,6 +116,8 @@ pub(super) struct Started<'a> {
     pub(super) confined: bool,
     /// It is a jam agent's run, which gets the jam tools.
     pub(super) jam: bool,
+    /// The config folder of the Claude account it runs on, when it is not the daemon's own.
+    pub(super) account: Option<&'a Path>,
 }
 
 /// The MCP servers `agent` names, found in the person's own config of its harness when its run
@@ -231,6 +233,7 @@ pub(super) fn launch(
             trust: started.trust,
             direnv: started.direnv,
             confined: started.confined,
+            account: started.account,
         },
     )
     .map_err(|failed| {
@@ -326,6 +329,17 @@ pub(super) fn compact_idle(
                 continue;
             }
         };
+        // A compaction resumes the session on its own account, and never on another.
+        let account = crate::plan_usage::pick::Usage::of(trace.factory)
+            .session_folder(&state::session_account(db, &due.session)?);
+        let account = match account {
+            Ok(account) => account,
+            Err(error) => {
+                eprintln!("priory daemon: compacting {tmux}: {error}");
+                idle::end(db, id, "failed")?;
+                continue;
+            }
+        };
         // A compaction does no work of a task, so it gets no secret, and loses the daemon's.
         let secrets = crate::secrets::Resolved {
             unset: trace
@@ -353,6 +367,7 @@ pub(super) fn compact_idle(
             secrets: &secrets,
             confined: false,
             jam: false,
+            account: account.as_deref(),
         };
         let env: Vec<String> = guard_env(trace.factory)
             .chain(servers_env(&agent.value, &servers))

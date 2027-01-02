@@ -767,3 +767,13 @@ CREATE TRIGGER IF NOT EXISTS journal_abouts_gone AFTER DELETE ON journal_entries
 END;
 PRAGMA user_version = 283;
 ";
+
+// The Claude account a run started on, by its name in the runner file and the account's id. A run
+// with no row ran on the main account (docs/daemon/spend.md#several-accounts).
+pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS run_accounts (
+  run      INTEGER PRIMARY KEY,
+  name     TEXT NOT NULL,
+  identity TEXT
+);
+PRAGMA user_version = 284;
+";

@@ -176,8 +176,10 @@ pub fn recent_runs(
            runs.ended, runs.ended_as AS end, results.outcome, ended.model, ended.tokens,
            json_object('cpu_usec', usage.cpu_usec, 'user_usec', usage.user_usec,
              'system_usec', usage.system_usec, 'memory_peak', usage.memory_peak,
-             'io_read', usage.io_read, 'io_write', usage.io_write, 'disk', usage.disk) AS usage
+             'io_read', usage.io_read, 'io_write', usage.io_write, 'disk', usage.disk) AS usage,
+           coalesce(run_accounts.name, 'main') AS account
          FROM runs JOIN tasks ON tasks.id = runs.task
+         LEFT JOIN run_accounts ON run_accounts.run = runs.id
          LEFT JOIN results ON results.run = runs.id
          LEFT JOIN run_usage AS usage ON usage.run = runs.id
          LEFT JOIN ended ON ended.run = CAST(runs.id AS TEXT)

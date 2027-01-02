@@ -6,6 +6,7 @@ pub mod folders;
 pub mod kept;
 pub mod meters;
 pub mod overrides;
+pub mod pick;
 pub(crate) mod probe;
 pub mod readings;
 #[cfg(test)]
@@ -445,20 +446,22 @@ pub fn statuses(
     now: Timestamp,
     zone: &TimeZone,
 ) -> Vec<Status> {
-    statuses_of(caps, home, &readings::account(), true, now, zone)
+    statuses_of(caps, home, &readings::account(), true, None, now, zone)
 }
 
 /// What no reading of an account other than the main one comes from.
 pub const OTHER: &str = "the probe has not read this account yet";
 
-/// `statuses` of the account whose readings are kept under `account`. Only the `main` account
-/// reads the snapshot file and a cap's `source`: they hold the person's own sessions, which run
-/// on it.
+/// `statuses` of the account whose readings are kept under `account`, with its own `ceiling` in
+/// place of each cap's when it sets one. A `priory budget set` override still wins. Only the
+/// `main` account reads the snapshot file and a cap's `source`: they hold the person's own
+/// sessions, which run on it.
 pub fn statuses_of(
     caps: &BTreeMap<PlanWindow, UsageCap>,
     home: &Path,
     account: &str,
     main: bool,
+    ceiling: Option<priory_factory::factory::AccountCeiling>,
     now: Timestamp,
     zone: &TimeZone,
 ) -> Vec<Status> {
@@ -486,7 +489,13 @@ pub fn statuses_of(
                 &snapshot,
                 now,
             );
-            let today = today(*window, cap, &overrides, now, zone);
+            let mut today = today(*window, cap, &overrides, now, zone);
+            if let Some(own) = ceiling
+                .and_then(|ceiling| ceiling.on(*window))
+                .filter(|_| today.set_until.is_none())
+            {
+                today.ceiling = own;
+            }
             let status = status(*window, cap, today, &picked.source, now, zone);
             Status {
                 shown: picked.shown,

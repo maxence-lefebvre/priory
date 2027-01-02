@@ -292,24 +292,27 @@ pub(crate) fn failed(home: &Path, account: &str, why: &str, now: Timestamp) {
     }
 }
 
-/// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
-/// the run uses. It refuses a line whose session is no live run that Priory started.
+/// Keeps the reading a run's status line sent, as a reading of the account the run uses. It
+/// refuses a line whose session is no live run that Priory started, and one from another folder
+/// than its account's.
 pub(crate) fn sent(
     db: &Connection,
     home: &Path,
     line: &Line,
     now: Timestamp,
 ) -> rusqlite::Result<Result<(), String>> {
-    let live = db
+    let live: Option<(Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT 1 FROM runs WHERE session = ?1 AND ended IS NULL",
+            "SELECT run_accounts.name, run_accounts.identity
+             FROM runs LEFT JOIN run_accounts ON run_accounts.run = runs.id
+             WHERE runs.session = ?1 AND runs.ended IS NULL ORDER BY runs.id DESC LIMIT 1",
             [&line.usage.session],
-            |_| Ok(()),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if live.is_none() {
+    let Some((name, identity)) = live else {
         return Ok(Err("its session is no live run".to_owned()));
-    }
+    };
     let main = super::accounts::Daemon::own().main_folder();
     let from = line
         .usage
@@ -317,6 +320,16 @@ pub(crate) fn sent(
         .as_deref()
         .filter(|dir| !dir.is_empty());
     let from = from.unwrap_or("~/.claude");
+    if let Some(name) = name {
+        let signed = identity(&folder_path(from).join(".claude.json"));
+        let Some(identity) = identity.filter(|identity| signed.as_ref() == Some(identity)) else {
+            return Ok(Err(format!(
+                "it comes from {from}, which is not signed in to the account of {name}"
+            )));
+        };
+        return Ok(parse(&line.usage.reading.to_string())
+            .and_then(|snapshot| keep(home, &identity, &snapshot, Origin::Run, now)));
+    }
     if folder_path(from) != folder_path(&main) {
         return Ok(Err(format!(
             "it comes from {from}, not the main account's folder, {main}"

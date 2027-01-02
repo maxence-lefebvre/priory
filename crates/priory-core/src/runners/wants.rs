@@ -114,10 +114,9 @@ pub(super) fn held_back(db: &Connection, factory: &Factory) -> rusqlite::Result<
     if crate::state::paused(db)?.is_some() {
         return Ok(Some("is paused".to_owned()));
     }
-    let usage = crate::plan_usage::verdicts(factory);
-    if usage
-        .iter()
-        .any(|(_, verdict)| matches!(verdict, crate::plan_usage::Verdict::Holds { .. }))
+    if crate::plan_usage::pick::Usage::of(factory)
+        .holds_every_run()
+        .is_some()
     {
         return Ok(Some("meets a usage cap".to_owned()));
     }

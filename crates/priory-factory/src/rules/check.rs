@@ -24,6 +24,7 @@ pub(super) fn check_with(factory: &Factory, kit: Option<&KitFiles>) -> Vec<Probl
     let known = Known::new(factory, kit);
     let mut problems = Vec::new();
     crate::abbots::check(factory, &mut problems);
+    super::check_accounts(factory, &mut problems);
     // Each machine shows when the others' windows lift, so none may mean its own local zone.
     for runner in factory
         .runners

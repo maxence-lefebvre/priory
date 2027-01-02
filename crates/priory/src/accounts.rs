@@ -197,6 +197,7 @@ fn added(factory: &factory::Factory, name: &str, folder: &str) -> Result<String,
     let entry = factory::Account {
         name: name.to_owned(),
         dir: folder.clone(),
+        ceiling: None,
     };
     let mut all = runner.value.accounts.clone();
     all.push(entry.clone());

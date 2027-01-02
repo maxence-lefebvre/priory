@@ -6,6 +6,7 @@ mod harness;
 mod fixtures;
 
 mod account_folders;
+mod account_picks;
 mod accounts;
 mod aging;
 mod auto_answer;

@@ -10,7 +10,7 @@ This note designs how a runner names several accounts, which runs may use each o
 picks one at a launch, and what the person sees. It starts with what Anthropic's terms say, since
 they decide how far the design may go.
 
-Status: slices 1 and 2 are on `main`.
+Status: slices 1 to 4 are on `main`.
 
 ## What Anthropic's terms say
 

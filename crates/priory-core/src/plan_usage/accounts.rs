@@ -31,6 +31,8 @@ pub struct Account {
     pub same_as: Option<String>,
     /// Whether its folder is the main account's.
     pub main_folder: bool,
+    /// Its own usage cap ceilings, from its runner file entry.
+    pub ceiling: Option<priory_factory::factory::AccountCeiling>,
 }
 
 impl Account {
@@ -202,11 +204,17 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         id: Some(main_id.clone()),
         same_as: None,
         main_folder: false,
+        ceiling: None,
     }];
     if daemon.token.is_some() {
         return accounts;
     }
-    for Entry { name, dir: folder } in named {
+    for Entry {
+        name,
+        dir: folder,
+        ceiling,
+    } in named
+    {
         let dir = folder_path(folder);
         let main_folder = dir == main_path;
         let id = match main_folder {
@@ -226,6 +234,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
             id,
             same_as,
             main_folder,
+            ceiling: *ceiling,
         });
     }
     accounts

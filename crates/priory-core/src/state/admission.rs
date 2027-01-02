@@ -141,8 +141,8 @@ pub(crate) fn admissible<'r>(
             continue;
         }
         let kept = crate::kept::of(db, admission.task)?
-            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
-        if kept {
+            .filter(|kept| crate::kept::carries(factory, kept, step));
+        if let Some(kept) = kept {
             let harness = step
                 .agent
                 .as_ref()
@@ -152,7 +152,7 @@ pub(crate) fn admissible<'r>(
                 db,
                 admission.task,
                 (&admission.trigger, admission.lane.as_deref()),
-                harness,
+                (harness, &kept.session),
                 || checking(&admission),
             )?;
             let Some(reason) = waits else {
@@ -205,6 +205,7 @@ pub(crate) fn admissible<'r>(
                         band: admission.band.as_deref(),
                         batch: admission.batch,
                         harness: agent.map(|(_, agent)| &agent.harness),
+                        agent: agent.map(|(_, agent)| agent),
                         new_work,
                         restarted,
                         helper,

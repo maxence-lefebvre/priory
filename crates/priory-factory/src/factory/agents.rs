@@ -100,6 +100,11 @@ pub struct Agent {
     /// only; none when unset.
     #[serde(default)]
     pub connectors: Vec<String>,
+    /// The Claude accounts of its runner the run may use, when `[accounts] pick = "room"`: `"any"`,
+    /// or a list of names such as `["main", "second"]`, tried in the runner file's order with
+    /// `main` first. `"any"` when unset. Not on an agent with `connectors`, a `claude-cloud` agent
+    /// or a Codex agent, whose runs stay on `main`.
+    pub accounts: Option<super::Allowed>,
     /// The skills the run gets, by name, from the factory's `skills/` or the kit's. Unset, it gets
     /// every skill;
     /// empty, none.
