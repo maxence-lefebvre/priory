@@ -179,6 +179,7 @@ Each command whose line only a person sends, with no token in its environment, r
 | `priory claim` | refused | exit 1 |
 | `priory deliver` | refused | exit 1 |
 | `priory dismiss` | refused | exit 1 |
+| `priory fresh` | refused | exit 1 |
 | `priory handover` | refused | exit 1 |
 | `priory hold` | refused | exit 1 |
 | `priory hook SessionEnd` | exit 0 | exit 0 |

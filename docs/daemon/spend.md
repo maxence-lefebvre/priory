@@ -228,8 +228,9 @@ account, whatever the keys say now. The queue asks that account alone for room: 
 `main` has room, and starts while it has room, even when the agent's `accounts` no longer names
 it. The tasks behind a waiting one still start. When that account can no longer take the session, because
 `pick` is back to `main`, a token is set, or the runner file no longer names it, the task waits
-and its reason says which: it never moves to another account. `priory revive` starts a new session,
-which picks again.
+and its reason says which: it never moves to another account. `priory revive` resumes the same
+session. `priory fresh` starts a new session, which picks again, and its reason names it while
+another account has room ([sessions.md](sessions.md#starting-a-new-session-by-hand)).
 
 A run's account is kept in the state database's `run_accounts`, one row per run of an account other
 than `main`. A release before it opens the file, ignores the rows, and starts and resumes every

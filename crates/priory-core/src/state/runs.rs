@@ -180,12 +180,13 @@ pub(crate) fn resumable(
     .optional()
 }
 
-/// `latest`, a query of one session, with no row when that session was lost: an older session
-/// never stands in for it, so the next run starts a new one.
+/// `latest`, a query of one session, with no row when that session was lost or a person dropped
+/// it: an older session never stands in for it, so the next run starts a new one.
 pub(crate) fn unlost(latest: &str) -> String {
     format!(
         "SELECT session FROM ({latest})
-         WHERE session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')"
+         WHERE session NOT IN (SELECT session FROM runs WHERE ended_as = 'unresumed')
+         AND session NOT IN (SELECT session FROM dropped_sessions)"
     )
 }
 

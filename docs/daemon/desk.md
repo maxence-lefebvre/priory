@@ -494,7 +494,8 @@ task would take that resource's events from the other task.
 The task keeps its id, key, branch, worktree and sessions. Its next run resumes the step's agent
 session, so the agent keeps what it learned, and the revive prompt tells it that the asks and waits
 it remembers are gone. A new session would lose that context, and the worktree already holds the
-earlier generation's work. When the sweep removed the worktree, the next run, or a code step's
+earlier generation's work. To start the next run in a new session, on an account with room, use
+`priory fresh` ([sessions.md](sessions.md#starting-a-new-session-by-hand)). When the sweep removed the worktree, the next run, or a code step's
 action, adds it back from the branch.
 
 A withdrawn ask or wait counts as closed. An answer to it is refused, and an event for it fires

@@ -44,6 +44,7 @@ const ARGUMENTS: &[(&str, &[&str])] = &[
     ("resume", &["99"]),
     ("cancel", &["99"]),
     ("revive", &["99"]),
+    ("fresh", &["99"]),
     ("release", &["99"]),
     ("say", &["99", "hello"]),
     ("unsay", &["99", "1"]),

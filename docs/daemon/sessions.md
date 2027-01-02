@@ -267,6 +267,33 @@ A lost session never stands in for an older one either. When the latest session 
 agent is lost, the next run starts a new session, even if an older session of that agent is still
 whole.
 
+## Starting a new session by hand
+
+A session stays on the Claude account its first run started on ([spend.md](spend.md#several-accounts)).
+When that account is full and another has room, `priory fresh TASK` moves the task: the person
+gives up the conversation, and the task keeps its work. Priory never does this by itself. A usage
+cap's wait reason names the command when another account that the agent may use has room, such as
+``waits: usage cap: seven_day at 90% of its ceiling of 40%; `priory fresh 1` starts a new session
+on second, which has room, and loses the conversation``.
+
+In one transaction, the daemon:
+
+1. records the session that the task's next run would resume in `dropped_sessions`, so no run and
+   no debate resumes it again, as with an `unresumed` run, and an older session does not stand in;
+2. queues a prompt ahead of the task's other prompts: an earlier session did the work so far, the
+   task works on its pull request and branch, and the agent reads the worktree, the branch's
+   commits, `.priory/` and the pull request before it continues;
+3. stops the task's kept process, if it has one, with the reason `fresh`.
+
+The task keeps its state, key, branch, worktree, asks, waits and owned pull requests. A task that
+waits on an ask or an event keeps waiting, and the answer or the event reaches the new session. A
+ready task starts as usual. Its next run starts a new session, which picks its account as any new
+session does, and later runs resume that one on its account.
+
+It refuses a running task, an agent whose session is `shared` or runs in the cloud, and a step that
+runs no agent of its own or whose agent has no session to resume. Only this runner's tasks take it,
+by their id.
+
 ## Attaching to a run
 
 `priory attach TASK` attaches your terminal to the tmux session of the task's live run, so you see

@@ -76,8 +76,8 @@ pub(crate) fn dismiss_in_tx(
     Ok(Ok(format!("ask {label} dismissed")))
 }
 
-/// A person's desk action on a task, as `priory resume`, `cancel`, `revive`, `hold` or `release`
-/// sends it on the socket.
+/// A person's desk action on a task, as `priory resume`, `cancel`, `revive`, `fresh`, `hold` or
+/// `release` sends it on the socket.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Act {
     pub act: String,
@@ -112,8 +112,9 @@ pub struct Act {
 
 /// Applies a desk action. `resume` makes a blocked task `ready`, with a prompt that says why it
 /// stopped. `cancel` drops an active task and ends its live run. `revive` restarts a failed or
-/// dropped task as its next generation. `hold` and `release` hold a queued, ready or running task and let
-/// it go. Returns the reply and a tmux session to kill.
+/// dropped task as its next generation. `fresh` starts a task's next run in a new session. `hold`
+/// and `release` hold a queued, ready or running task and let it go. Returns the reply and a tmux
+/// session to kill.
 pub(crate) fn act(
     db: &mut Connection,
     act: &Act,
@@ -235,6 +236,7 @@ pub(crate) fn act_in_tx(
             Ok((Ok(format!("task {} dropped{still}{again}", act.task)), tmux))
         }
         "revive" => Ok((revive(tx, act, factory)?, None)),
+        "fresh" => super::fresh::fresh(tx, act.task, &state, trace),
         other => Ok((Err(format!("unknown action {other}")), None)),
     }
 }

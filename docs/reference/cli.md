@@ -55,6 +55,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory resume`](#priory-resume) | Resumes a blocked task |
 | [`priory cancel`](#priory-cancel) | Drops an active task |
 | [`priory revive`](#priory-revive) | Restarts a failed or dropped task |
+| [`priory fresh`](#priory-fresh) | Starts a task's next run in a new session |
 | [`priory say`](#priory-say) | Sends a task's agent a message |
 | [`priory unsay`](#priory-unsay) | Takes back a say a task keeps for its next run |
 | [`priory claim`](#priory-claim) | Holds a task key while a person works on it |
@@ -830,6 +831,16 @@ While priory is paused, the task waits for the pause to end, and the reply names
 | `--generation N` | Refuses it once the task's generation differs: for this runner's task, it fails with `task <n> is at generation <now>, not <N>` when the task moved on |
 
 See [Desk: Revive](../daemon/desk.md#revive) and [Several runners: Acting on another runner's task](../daemon/runners.md#acting-on-another-runners-task).
+
+### `priory fresh`
+
+- `priory fresh TASK`
+
+Drops the session that the task's next run would resume, so that run starts a new session.
+
+The new session picks its Claude account as any new session does, so the task can move off a full account. The task keeps its state, key, branch, worktree, asks, waits and pull requests: a task that waits keeps waiting, and a ready task starts as usual. The new session's first prompt says an earlier session did the work so far. It refuses a running task, an agent whose session is shared or runs in the cloud, and a step with no session to drop.
+
+See [Sessions: Starting a new session by hand](../daemon/sessions.md#starting-a-new-session-by-hand).
 
 ### `priory say`
 

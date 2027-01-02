@@ -293,6 +293,14 @@ impl Usage {
             .err()
     }
 
+    /// The account a new session of `agent` would start on now, when one it may use has room and
+    /// no failed check of one of its connectors.
+    pub fn fresh_room(&self, agent: &Agent) -> Option<String> {
+        self.pick_of(&self.allowed(Some(agent)), &agent.connectors)
+            .ok()
+            .map(|chosen| chosen.name)
+    }
+
     /// Why a new run waits whatever its agent, as the picker asks: no account has room.
     pub fn holds_every_run(&self) -> Option<String> {
         self.pick_of(&self.candidates.iter().collect::<Vec<_>>(), &[])
@@ -331,13 +339,13 @@ impl Usage {
         let gone = || format!("its session runs on account {name}, which");
         if self.pick == Pick::Main {
             return Err(format!(
-                "{} `[accounts] pick = \"main\"` no longer uses: set `pick = \"room\"` again, or revive the task to start a new session on {MAIN}",
+                "{} `[accounts] pick = \"main\"` no longer uses: set `pick = \"room\"` again, or run `priory fresh` on the task to start a new session on {MAIN}",
                 gone()
             ));
         }
         if let Some(token) = &self.token {
             return Err(format!(
-                "{} no run uses while {token} is set in the daemon's environment: unset it, or revive the task to start a new session on {MAIN}",
+                "{} no run uses while {token} is set in the daemon's environment: unset it, or run `priory fresh` on the task to start a new session on {MAIN}",
                 gone()
             ));
         }
@@ -347,7 +355,7 @@ impl Usage {
             .filter(|_| self.named.iter().any(|named| named == name))
             .ok_or_else(|| {
                 format!(
-                    "{} this runner's file no longer names: add it back, or revive the task to start a new session",
+                    "{} this runner's file no longer names: add it back, or run `priory fresh` on the task to start a new session",
                     gone()
                 )
             })
@@ -534,6 +542,23 @@ mod tests {
             "usage cap: seven_day at 50% of its ceiling of 40%"
         );
         assert!(room.waits(Some(&both.harness), Some(&both)).is_some());
+    }
+
+    #[test]
+    fn fresh_never_offers_an_account_whose_check_of_the_agents_connector_failed() {
+        let mut room = usage(Pick::Room, 50.0, 10.0);
+        room.skips.push(crate::plan_usage::skips::Skip {
+            account: "second".to_owned(),
+            connector: "Linear".to_owned(),
+            reason: "names connector Linear, which it does not have".to_owned(),
+            at: "2027-01-02T12:00:00Z".parse().unwrap(),
+        });
+        let linear = agent(
+            serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear"]}),
+        );
+        assert_eq!(room.fresh_room(&linear), None);
+        let plain = agent(serde_json::json!({"description": "d", "harness": "claude-code"}));
+        assert_eq!(room.fresh_room(&plain).as_deref(), Some("second"));
     }
 
     #[test]

@@ -91,6 +91,7 @@ mod feedback;
 mod filters;
 mod findings;
 mod firings;
+mod fresh_sessions;
 mod gate_scorers;
 mod gates;
 mod gateway;
