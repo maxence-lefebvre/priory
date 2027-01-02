@@ -4,7 +4,6 @@
 use crate::state;
 use rusqlite::{Connection, params};
 use serde_json::json;
-use std::time::Instant;
 
 const REPO: &str = "acme/api";
 const RUNBOOK: &str = "runbook:framework-move";
@@ -142,7 +141,7 @@ fn the_runbooks_read_of_a_migration_of_10_groups_60_pull_requests_and_200_tasks_
     let mut best = u128::MAX;
     let mut bytes = 0;
     for _ in 0..5 {
-        let began = Instant::now();
+        let began = priory_runtime::clock::stopwatch();
         let shown = crate::runbook::list(&db).unwrap();
         best = best.min(began.elapsed().as_micros());
         bytes = shown.to_string().len();
