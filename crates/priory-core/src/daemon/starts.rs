@@ -412,8 +412,9 @@ pub(super) fn start(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let account = match account(db, factory, agent, resume.is_some(), &session)? {
         Ok(account) => account,
-        Err(reason) => {
-            set_reason(db, admission.task, &format!("waits: {reason}"))?;
+        Err(why) => {
+            let reason = format!("waits: {why}");
+            set_reason(db, admission.task, &reason)?;
             return Ok(Ok(()));
         }
     };

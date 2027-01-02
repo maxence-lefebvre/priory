@@ -114,7 +114,7 @@ pub struct Unruled(pub String);
 /// The party a queued task's reason gives, in the order the start checks run, or none when no
 /// rule covers it.
 pub fn queue_party(reason: &str) -> Option<Party> {
-    const RULES: [(&str, Option<&str>, Party); 36] = [
+    const RULES: [(&str, Option<&str>, Party); 37] = [
         ("waits: priory is paused", None, Party::You),
         ("a person holds ", None, Party::You),
         ("waits: spend cap", None, Party::You),
@@ -124,6 +124,7 @@ pub fn queue_party(reason: &str) -> Option<Party> {
         ("waits: abbot ", None, Party::Room),
         ("waits: project ", None, Party::Room),
         ("waits: usage cap", None, Party::Room),
+        ("waits: its session", None, Party::You),
         ("waits for workflow ", None, Party::You),
         ("no runner accepts it", None, Party::Room),
         ("waits for a runner to claim it", None, Party::Room),
