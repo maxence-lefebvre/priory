@@ -151,6 +151,7 @@ the daemon's own, and no reading of another account holds or releases a run.
 - Only the probe reads another account. It runs with that account's `CLAUDE_CONFIG_DIR`, and the
   [probe's](#the-probe) rules and limits count for each account on its own: a cap that holds for
   want of a fresh reading, with work waiting, asks for a probe of that account too. With
+  `pick = "room"`, so does a capped window with no fresh reading, whatever `stale` says. With
   `pick = "main"`, no run waits on another account's reading, so the daemon probes one at most
   once every 30 minutes. The
   snapshot file and a cap's `source` hold the person's own sessions, so they count for `main`
@@ -192,7 +193,8 @@ first, then the runner file's order, and takes the first one that:
   [`ceiling`](../reference/runners.md#accounts) in place of the cap's when its runner file entry
   sets one. A `priory budget set` override still wins;
 - has a fresh reading of each capped window. Another account is never picked on a guess, whatever
-  a cap's `stale` says;
+  a cap's `stale` says. So while work waits, the [probe](#the-probe) reads an account that lacks
+  one, whatever `stale` says;
 - is signed in, by `loggedIn` of `claude auth status --json` with its `CLAUDE_CONFIG_DIR`. The
   daemon asks it in the background, at most once a minute, and only for an account with room. It
   keeps the last answer meanwhile. Until the first answer, the account's reason is `its login is
@@ -276,7 +278,7 @@ hour, up to 24 probes a day, whether or not a cap holds.
 
 ### The probe
 
-The factory needs a Claude agent. The daemon then probes in either case:
+The factory needs a Claude agent. The daemon then probes in each of these cases:
 
 - A usage cap holds, and a reading waits for a probe.
 - No usage cap holds, and a reading waits for a probe. Nothing is held, but until a probe answers,
@@ -288,6 +290,13 @@ The factory needs a Claude agent. The daemon then probes in either case:
   and a task is queued or ready, or a keep-busy pool holds an item it could start while the
   factory is not paused. The pool requests no work while a cap holds, so it waits for the probe
   too.
+- With `pick = "room"`, another account has no fresh reading of a capped window, and work waits
+  as above. No cap need hold it: under `stale = "start"` a missing reading holds nothing, but the
+  picker still refuses the account. The daemon probes it at most once every 10 minutes while a
+  cap holds `main`, since a run waits on that reading, and at most once every 30 minutes while
+  `main` has room, so the account is ready when `main` fills and `priory accounts` shows a
+  reading. Once `main` fills, the next probe of such an account runs at most 10 minutes after its
+  last one.
 
 It runs `claude -p --output-format stream-json --verbose --model haiku --no-session-persistence
 --strict-mcp-config --setting-sources project hi` in `usage/` of Priory home. It keeps the
@@ -307,7 +316,9 @@ again at once.
 A cap that holds while no run reports goes stale every `max_age`, 10 minutes by default, so the
 daemon probes about every 10 to 11 minutes while work waits: 131 to 144 probes a day. An empty or
 paused keep-busy pool adds none. At or past the ceiling with nothing doubted, the daemon probes
-about 48 times a day. While runs report, a day adds only the probes for doubted numbers.
+about 48 times a day. While runs report, a day adds only the probes for doubted numbers. With
+`pick = "room"` and work waiting, each other account with no fresh reading adds up to 48 probes a
+day while `main` has room, and up to 144 while a cap holds `main`.
 
 A `max_age` under 10 minutes goes stale before the probe may run again. Between probes, the
 snapshot then dates the window as after a failed probe, so the person's sessions keep it fresh;

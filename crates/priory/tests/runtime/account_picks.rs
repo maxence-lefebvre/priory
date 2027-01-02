@@ -347,3 +347,29 @@ fn a_folder_whose_first_start_never_finished_takes_no_run() {
     );
     assert!(config_dirs(&setup).is_empty());
 }
+
+#[test]
+fn under_stale_start_the_daemon_probes_an_unread_second_account_and_a_run_starts_there() {
+    let mut setup = runner("picks-unread", "room", 90.0, 10.0);
+    fs::remove_file(setup.dir.join("home/usage/acct-2.json")).unwrap();
+    let settings = setup.dir.join("factory/factory.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    fs::write(
+        &settings,
+        text.replacen("ceiling = 40\n", "ceiling = 40\nstale = \"start\"\n", 1),
+    )
+    .unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    start(&mut setup);
+    let dir = setup.dir.display().to_string();
+
+    // Second has no reading, so no run starts on it until the daemon probes it.
+    assert_eq!(until_config_dirs(&setup, 1), [format!("{dir}/second")]);
+    let probed = fs::read_to_string(setup.dir.join("fake/usage-probe-dirs.log")).unwrap();
+    assert!(
+        probed.lines().any(|line| line == format!("{dir}/second")),
+        "{probed}"
+    );
+    assert_eq!(setup.rows("runs")[0][12], "second");
+}

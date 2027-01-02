@@ -78,7 +78,7 @@ impl Sim {
         if let Some(shown) = st.shown.as_ref().filter(|shown| !shown.pending.is_empty()) {
             ask(&self.home, "a", W, &shown.pending);
         }
-        let due = probe::due(std::slice::from_ref(&st), || Ok(true)).unwrap();
+        let due = probe::due(std::slice::from_ref(&st), None, || Ok(true)).unwrap();
         if let Some(every) = due
             && s - self.last >= every.as_secs() as i64
         {
