@@ -318,10 +318,11 @@ fn one_group_each(tasks: &[Tasks]) -> Connection {
                 params![id, issue],
             )
             .unwrap();
-            if *state == "asleep" {
+            // An asleep task waits on a time, and the asking one on its ask alone.
+            if *state == "asleep" && *name != "an open ask" {
                 db.execute(
-                    "INSERT INTO runs (task, step, tmux, session) VALUES (?1, 'build', 't', 's')",
-                    [id],
+                    "INSERT INTO runs (task, step, tmux, session) VALUES (?1, 'build', 't', ?2)",
+                    params![id, format!("s{id}")],
                 )
                 .unwrap();
                 let run = db.last_insert_rowid();
