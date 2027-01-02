@@ -1,0 +1,56 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/config/count.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "description": "`counts/<slug>.toml`: the script that counts the migration of the standalone runbook\n`runbook:<slug>`. The runbook's holder runs it, and only this file can name it.",
+  "properties": {
+    "argv": {
+      "description": "The script and its arguments. The first is an executable file inside the factory folder,\nwhich Priory execs with no shell.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "env": {
+      "default": [],
+      "description": "Environment variables copied from the process that runs it, beside `PATH`, `LANG` and\n`HOME`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "every": {
+      "default": null,
+      "description": "The longest time between two counts, from `5m` to `24h`; 15 minutes when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
+    "repo": {
+      "description": "The repository the script reads, as `owner/name`.",
+      "type": "string"
+    },
+    "timeout": {
+      "default": null,
+      "description": "How long the script may run, at most `10m`; 120 seconds when unset.",
+      "pattern": "^0*[1-9][0-9]*[smhd]$",
+      "type": "string"
+    },
+    "unit": {
+      "description": "The unit's singular, such as `operation`, at most 32 bytes.",
+      "type": "string"
+    },
+    "units": {
+      "description": "The unit's plural, such as `operations`, at most 32 bytes.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "repo",
+    "argv",
+    "unit",
+    "units"
+  ],
+  "title": "count",
+  "type": "object"
+}

@@ -1,0 +1,104 @@
+{
+  "$id": "https://raw.githubusercontent.com/maxence-lefebvre/priory/main/docs/schemas/events/priory.count.same.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "CountSame": {
+      "additionalProperties": false,
+      "description": "A runbook's holder ran its count, and it printed the same count as the last one it took.",
+      "properties": {
+        "branch": {
+          "description": "The default branch's name, such as `main`.",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The commit of the default branch that the script read, 40 hex digits.",
+          "type": "string"
+        },
+        "runbook": {
+          "description": "The runbook's key, such as `runbook:framework-move`.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The runner that published it; null in a factory of one runner.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started": {
+          "description": "When the run started, which is the count's time.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runbook",
+        "started",
+        "commit",
+        "branch",
+        "runner"
+      ],
+      "type": "object"
+    },
+    "Link": {
+      "additionalProperties": false,
+      "description": "A link for people.",
+      "properties": {
+        "label": {
+          "description": "`issue` or `pull_request`.",
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "url"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A runbook's holder ran its count, and it printed the same count as the last one it took.",
+  "properties": {
+    "data": {
+      "$ref": "#/definitions/CountSame"
+    },
+    "id": {
+      "description": "A UUIDv5 of the message's name, so a retried publish keeps its id.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "links": {
+      "description": "GitHub and Linear events carry one link to the event's page.",
+      "items": {
+        "$ref": "#/definitions/Link"
+      },
+      "type": "array"
+    },
+    "subject": {
+      "description": "A short line for listings, such as `owner/name#42`.",
+      "type": "string"
+    },
+    "time": {
+      "description": "When the event happened, RFC 3339.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "priory.count.same",
+      "description": "The message type, such as `github.issues.labeled`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "subject",
+    "time",
+    "data",
+    "links"
+  ],
+  "title": "priory.count.same",
+  "type": "object"
+}

@@ -719,6 +719,24 @@
         },
         {
           "about": [
+            "Runs the script that the factory's `counts/<slug>.toml` names for the standalone runbook `RUNBOOK`, such as `runbook:framework-move` or `framework-move`, and publishes what came of it.",
+            "Only a person runs it, and never from a run's shell. It runs only on the runner that holds the runbook open, one count of a runbook at a time. It fetches the repository into the checkout it keeps under Priory's home, checks out the default branch's head with no change of its own, and runs the script there with the repository, the commit and the open pull requests on stdin. The script gets `PATH`, `LANG`, `HOME`, `PRIORY_FACTORY`, `PRIORY_RUNBOOK` and the variables its `env` names, and no more.",
+            "A count that adds up is published as `priory.count.taken`, or `priory.count.same` when it changed nothing. A run that fails, runs past its timeout, or prints a count that does not add up is published as `priory.count.failed` with the reason, and the command exits 1. The script's stderr stays on this machine, in the file the command names."
+          ],
+          "flags": [],
+          "see": [
+            "daemon/counts.md",
+            "reference/counts.md",
+            "reference/events.md#counts"
+          ],
+          "summary": "Runs a standalone runbook's count once, on its holder",
+          "usage": [
+            "priory count run [DIR] RUNBOOK"
+          ],
+          "verb": "count"
+        },
+        {
+          "about": [
             "Parks a task on open pull requests that no task owns, and prints `adopted <key>` or `<key>: task N owns it` per pull request.",
             "It takes each open pull request of a comment or review trigger's `author` that no task owns in any state and whose head branch no active task owns, or the ones named as `42`, `owner/name#42` or a URL."
           ],

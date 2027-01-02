@@ -204,6 +204,7 @@ fn viewed(tx: &Transaction, message: &Message, viewer: &str, trace: &Trace) -> R
         || crate::autopilot::handle(tx, message, true)?.is_some()
         || crate::person_claims::handle(tx, message)?.is_some()
         || crate::runbook::fold::handle(tx, trace.factory, message)?.is_some()
+        || crate::count::handle(tx, trace.factory, message)?.is_some()
         || crate::post::heard(tx, message, trace.factory)?
         || handle(tx, message, viewer, trace, None)?.is_some()
     {

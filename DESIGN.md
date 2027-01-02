@@ -3555,6 +3555,33 @@ takes `--count`. A draft pull request is never ready, whatever its checks say: i
 
 ![The same runbook in dark mode, after x opened step 2's panel and armed its Done.](docs/images/web-view-runbook-keys-1280-dark.png)
 
+### Runbook count
+
+A standalone runbook whose migration a script counts shows the count between its header and its
+steps, so the page answers "where are we?" first ([counts.md](docs/daemon/counts.md),
+[migration-progress.md](docs/design/migration-progress.md)). A runbook with no count looks as
+before.
+
+- **Answer**: "131 of 255 operations merged" in the display role at `--type-count`, with the same
+  weight, stretch and tracking as a count, the numbers in `tabular-nums`. "of 255 operations
+  merged" is in `--text-2`. The total leaves out the units set aside. The unit comes from the count
+  file, so the page never says "items". It says "merged", never "done" or "shipped".
+- **Bar**: 10 px high, four parts with 2 px between them, each as wide as its number: merged in
+  `--tile-ok`, in a pull request in `--tile-live`, left on `--raised` with a 1 px `--line` edge, and
+  set aside hatched in `--tile-hold`, so it shows without colour. A part of 0 is not drawn. The bar
+  is hidden from screen readers, since the key says it all.
+- **Key**: under the bar, in `--type-caption` `--text-2`, a 10 px swatch before each part in words:
+  "131 merged", "41 in a pull request", "83 left", and "1 set aside" when there is one. It wraps on a
+  phone.
+- **Counted at**: "Counted at 14:05 on main 3f2a1c9, 12 min ago." in `--type-caption` `--text-3`
+  with the `clock` icon, the commit in mono, the age a live time.
+- **Failed**: when the newest run failed, a box over the answer on `--surface`, with a 1 px `--line`
+  edge, a 3 px `--tile-warn` left edge and the `triangle-alert` icon in `--warn-text`: "The count at
+  16:05 failed." in `--warn-text` weight 600, then "It timed out after 120 s. These numbers are from
+  14:05, 2 h ago." in `--text-2`. The answer turns `--text-2`, the merged and pull request parts turn
+  `--tile-muted`, and the Counted at line goes, so the old number never reads as current. With no
+  count that worked yet, the box ends "No count has worked yet." and nothing follows it.
+
 ### Buttons and inputs
 
 | Kind      | Fill            | Text            | Edge             | Use                                  |

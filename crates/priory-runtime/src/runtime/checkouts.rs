@@ -458,7 +458,7 @@ pub(super) fn branch_of(refs: &str) -> Option<&str> {
 }
 
 /// The URL Priory clones and reads `repo` from.
-fn github(repo: &str) -> String {
+pub(super) fn github(repo: &str) -> String {
     #[cfg(test)]
     if let Some(dir) = tests::GITHUB.with(|github| github.borrow().clone()) {
         return format!("{}/{repo}.git", dir.display());

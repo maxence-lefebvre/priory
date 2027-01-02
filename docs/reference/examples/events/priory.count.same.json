@@ -1,0 +1,14 @@
+{
+  "id": "5b1e8c2a-7d40-4f9e-a3b6-1c2d3e4f5a71",
+  "type": "priory.count.same",
+  "subject": "runbook:framework-move",
+  "time": "2027-01-21T14:20:01Z",
+  "data": {
+    "runbook": "runbook:framework-move",
+    "started": "2027-01-21T14:20:00Z",
+    "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+    "branch": "main",
+    "runner": null
+  },
+  "links": []
+}
