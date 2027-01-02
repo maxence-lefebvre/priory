@@ -102,9 +102,9 @@ pub struct Agent {
     pub connectors: Vec<String>,
     /// The Claude accounts of its runner the run may use, when `[accounts] pick = "room"`: `"any"`,
     /// or a list of names such as `["main", "second"]`, tried in the runner file's order with
-    /// `main` first. `"any"` when unset. Not on an agent with `connectors` or a Codex agent, whose
-    /// runs stay on `main`. A `claude-cloud` agent takes only the accounts that name a
-    /// `cloud_environment`.
+    /// `main` first. `"any"` when unset. Not on a Codex agent, whose runs stay on `main`. An agent
+    /// with `connectors` takes only the accounts whose runner file entry lists each of them, and a
+    /// `claude-cloud` agent only the accounts that name a `cloud_environment`.
     pub accounts: Option<super::Allowed>,
     /// The skills the run gets, by name, from the factory's `skills/` or the kit's. Unset, it gets
     /// every skill;

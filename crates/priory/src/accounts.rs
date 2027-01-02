@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use priory_core::plan_usage::accounts::{self, Account, MAIN};
-use priory_core::plan_usage::folders;
+use priory_core::plan_usage::{folders, skips};
 use priory_factory::factory::{self, folder_path};
 use priory_runtime::script::Env;
 use priory_runtime::{room, runtime};
@@ -112,6 +112,15 @@ pub(crate) fn accounts(args: Vec<String>) -> ExitCode {
                 drift.as_str().unwrap_or_default()
             );
         }
+        for skip in entry["skips"].as_array().into_iter().flatten() {
+            println!(
+                "{} skips runs that name connector {} until {}: {}",
+                account.name,
+                skip["connector"].as_str().unwrap_or_default(),
+                shown(skip["until"].as_str().unwrap_or_default()),
+                skip["reason"].as_str().unwrap_or_default()
+            );
+        }
     }
     for notice in notices {
         println!("{notice}");
@@ -143,6 +152,17 @@ fn listed(account: &Account, home: &Path, main: &Path, now: Timestamp) -> Value 
             })
         })
         .collect();
+    let skips: Vec<Value> = skips::current(home, now)
+        .into_iter()
+        .filter(|skip| skip.account == account.name)
+        .map(|skip| {
+            json!({
+                "connector": skip.connector,
+                "reason": skip.reason,
+                "until": skip.until().to_string(),
+            })
+        })
+        .collect();
     let (drift, exposed) = match &account.dir {
         Some(dir) if !account.main() && !account.main_folder && dir.is_dir() => {
             (folders::drift(main, dir), folders::exposed(dir))
@@ -160,6 +180,8 @@ fn listed(account: &Account, home: &Path, main: &Path, now: Timestamp) -> Value 
         "drift": drift,
         "exposed": exposed,
         "onboarded": account.onboarded,
+        "connectors": account.connectors,
+        "skips": skips,
     })
 }
 
@@ -207,6 +229,7 @@ fn added(factory: &factory::Factory, name: &str, folder: &str) -> Result<String,
         dir: folder.clone(),
         ceiling: None,
         cloud_environment: None,
+        connectors: Vec::new(),
     };
     let mut all = runner.value.accounts.clone();
     all.push(entry.clone());

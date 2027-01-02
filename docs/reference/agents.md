@@ -21,7 +21,7 @@ from it.
 <!-- keys: top -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
-| `accounts` | `any` or array of strings | no | The Claude accounts of its runner the run may use, when `[accounts] pick = "room"`: `"any"`, or a list of names such as `["main", "second"]`, tried in the runner file's order with `main` first. `"any"` when unset. Not on an agent with `connectors` or a Codex agent, whose runs stay on `main`. A `claude-cloud` agent takes only the accounts that name a `cloud_environment`. |
+| `accounts` | `any` or array of strings | no | The Claude accounts of its runner the run may use, when `[accounts] pick = "room"`: `"any"`, or a list of names such as `["main", "second"]`, tried in the runner file's order with `main` first. `"any"` when unset. Not on a Codex agent, whose runs stay on `main`. An agent with `connectors` takes only the accounts whose runner file entry lists each of them, and a `claude-cloud` agent only the accounts that name a `cloud_environment`. |
 | `compactAt` | integer, at least 1 | no | The context size, in tokens, past which the daemon compacts the conversation between turns. |
 | `connectorSignIn` | boolean | no | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. |
 | `connectors` | array of strings | no | The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A Claude Code run that names one loads no other connector's or server's tools. Claude Code only; none when unset. |
@@ -167,7 +167,9 @@ and escaped, and the run starts without its rules: the guard still denies those 
 
 `priory check` refuses a name it can tell is wrong. Whether the person's account has the connector,
 only the runner can tell: before the run starts, the daemon runs `claude mcp get "claude.ai <name>"`
-for each connector, in the empty folder `connectors` of Priory's home, in the background. The task waits with the reason
+for each connector, in the empty folder `connectors` of Priory's home, in the background. It asks
+the account the run will use, with that account's `CLAUDE_CONFIG_DIR`, and a connector found on one
+account counts for that account alone. The task waits with the reason
 `checks its connectors with claude mcp get` meanwhile. A connector found counts as found for 10
 minutes, so most runs start with no check. The daemon also asks for `claude.ai <name> (2)`, the name
 Claude Code gives a second connector of the same name. It never keeps what `claude mcp get` prints.
@@ -191,7 +193,13 @@ wrong.
 | `agent <agent> cannot check its connector <name>: claude mcp get "claude.ai <name>" did not find it, and its list of servers is cut before any claude.ai connector: run claude mcp list on this runner to see whether the account has it, then resume the task` | `claude mcp get` finds no such server, and its list shows 8 servers that sort before `claude.ai ` and cuts the rest |
 | `agent <agent> cannot check its connector <name>: claude mcp get "<server>" <error>` | `claude mcp get` ended with another status, did not answer within 60 seconds, or could not start |
 
-Each of them blocks the task, and `priory resume` checks again. A connector that needs a sign-in
+On `main`, and for a resumed session on any account, each of them blocks the task, and
+`priory resume` checks again. For a new session on another account, the message starts with
+`account <account> for agent <agent>:`, ends with `then wait: Priory asks account <account> again
+after 10 minutes`, and the task waits instead: the next pass tries the next account or waits for
+`main`. A missing connector and a lookup that failed or timed out both skip the account, and the
+message says which one happened. See
+[runners.md](runners.md#connectors-on-another-account). A connector that needs a sign-in
 offers an `authenticate` tool, which the guard denies unless the agent sets `connectorSignIn` (see
 [guard.md](../daemon/guard.md#connector-sign-in)).
 
@@ -208,7 +216,9 @@ accounts = ["main", "second"]
 
 `priory check` refuses:
 
-- `accounts` other than `["main"]` on an agent with `connectors`, or on a `claude-cloud` agent;
+- a name in `accounts` on an agent with `connectors`, when that account's runner file entry does not
+  list each of them under [`connectors`](runners.md#connectors-on-another-account);
+- a name in `accounts` on a `claude-cloud` agent, when that account has no `cloud_environment`;
 - `accounts` on a Codex agent;
 - an empty list, and a name no runner file's `accounts` names.
 

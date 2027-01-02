@@ -25,6 +25,14 @@
             "null"
           ]
         },
+        "connectors": {
+          "default": [],
+          "description": "The claude.ai connectors this account shares with the main account, such as\n`[\"Linear\", \"Sentry\"]`, each signed in to the same workspace as main's. A run of an agent\nthat names connectors may start on this account only when this list holds each of them,\nspelled exactly as the agent spells it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "dir": {
           "description": "The account's config folder, such as `\"~/.claude-second\"`: `~/` and a path, or an absolute\npath.",
           "type": "string"

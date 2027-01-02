@@ -13,6 +13,7 @@ mod auto_answer;
 mod ci_timeout;
 #[path = "../conform/mod.rs"]
 mod conform;
+mod connector_accounts;
 mod consult;
 mod debate;
 mod deploy_holds;

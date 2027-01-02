@@ -215,32 +215,6 @@ fn a_run_waits_while_every_account_it_may_use_is_full_and_skips_a_signed_out_one
 }
 
 #[test]
-fn an_agent_with_connectors_stays_on_main_while_second_has_room() {
-    let mut setup = runner("picks-connectors", "room", 90.0, 10.0);
-    let agent = setup.dir.join("factory/agents/implementer/agent.md");
-    let text = fs::read_to_string(&agent).unwrap();
-    fs::write(
-        &agent,
-        text.replacen("model = ", "connectors = [\"Linear\"]\nmodel = ", 1),
-    )
-    .unwrap();
-    setup.calls(&[result("passed")]);
-    setup.publish(&requested(42));
-    start(&mut setup);
-
-    let reason = setup.until("tasks", |rows| {
-        rows.first()
-            .is_some_and(|row| row[7].starts_with("waits: usage cap"))
-    })[0][7]
-        .clone();
-    assert_eq!(
-        reason,
-        "waits: usage cap: seven_day at 90% of its ceiling of 40%"
-    );
-    assert!(config_dirs(&setup).is_empty());
-}
-
-#[test]
 fn with_pick_main_a_run_keeps_the_daemon_s_own_config_folder() {
     let mut setup = runner("picks-off", "main", 10.0, 10.0);
     setup.calls(&[result("passed")]);

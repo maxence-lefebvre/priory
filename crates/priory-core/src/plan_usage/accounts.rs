@@ -39,6 +39,9 @@ pub struct Account {
     /// The id of its own cloud environment, from its runner file entry: none for the main
     /// account, whose runs use the environment Claude Code picks.
     pub cloud_environment: Option<String>,
+    /// The connectors its runner file entry says it shares with the main account: none for the
+    /// main account, which has every connector its agents name.
+    pub connectors: Vec<String>,
 }
 
 impl Account {
@@ -213,6 +216,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         ceiling: None,
         onboarded: true,
         cloud_environment: None,
+        connectors: Vec::new(),
     }];
     if daemon.token.is_some() {
         return accounts;
@@ -222,6 +226,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         dir: folder,
         ceiling,
         cloud_environment,
+        connectors,
     } in named
     {
         let dir = folder_path(folder);
@@ -247,6 +252,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
             ceiling: *ceiling,
             onboarded,
             cloud_environment: cloud_environment.clone(),
+            connectors: connectors.clone(),
         });
     }
     accounts

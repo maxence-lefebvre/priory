@@ -359,21 +359,6 @@ pub(super) fn start(
         Ok(secrets) => secrets,
         Err(reason) => return Ok(Err(reason)),
     };
-    if !servers.connectors.is_empty() {
-        let connectors = &agent.value.connectors;
-        let env = crate::secrets::daemon_env(factory);
-        // The lookup reads the account's connectors, never the worktree's files.
-        let neutral = home.join("connectors");
-        let _ = std::fs::create_dir_all(&neutral);
-        match probes.before_run(admission.task, name, connectors, &neutral, &env) {
-            crate::connectors::Before::Go => {}
-            crate::connectors::Before::Waits => {
-                crate::state::set_reason(&*db, admission.task, crate::connectors::CHECKING)?;
-                return Ok(Ok(()));
-            }
-            crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),
-        }
-    }
     // Preparing the worktree takes time, in which a filter's window can open or a person claim the key.
     if state::filtered(db, factory, runner, admission.task)?.is_some()
         || crate::person_claims::waits(db, admission.task)?.is_some()
@@ -410,6 +395,36 @@ pub(super) fn start(
         }
     };
     let account_dir = account.as_ref().and_then(|chosen| chosen.dir.as_deref());
+    if !servers.connectors.is_empty() {
+        let asked = crate::connectors::Account {
+            name: account
+                .as_ref()
+                .map_or(crate::plan_usage::accounts::MAIN, |chosen| &chosen.name),
+            dir: account_dir,
+        };
+        let env = crate::secrets::daemon_env(factory);
+        let wanted = (name.as_str(), agent.value.connectors.as_slice());
+        match probes.before_run(
+            admission.task,
+            wanted,
+            (asked, resume.is_none()),
+            home,
+            &env,
+        ) {
+            crate::connectors::Before::Go => {}
+            crate::connectors::Before::Waits => {
+                crate::state::set_reason(&*db, admission.task, crate::connectors::CHECKING)?;
+                return Ok(Ok(()));
+            }
+            crate::connectors::Before::Skipped(why) => {
+                let reason = format!("waits: {why}");
+                set_reason(db, admission.task, &reason)?;
+                waited.insert(admission.task, reason);
+                return Ok(Ok(()));
+            }
+            crate::connectors::Before::Blocked(reason) => return Ok(Err(reason)),
+        }
+    }
     let tmux = format!("priory-{}", admission.task);
     // The new run will be the task's only live one, so a session of this name is an ended run's
     // agent. The task waits while tmux gives no answer to its kill, and blocks when the session

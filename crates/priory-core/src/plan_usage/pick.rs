@@ -174,6 +174,13 @@ pub struct Usage {
     candidates: Vec<Candidate>,
     /// The names of the runner file's accounts, which a session's account must still be one of.
     named: Vec<String>,
+    /// The failed connector checks that still keep an account out of runs naming the connector.
+    skips: Vec<super::skips::Skip>,
+}
+
+/// The connectors `agent` names, none without an agent.
+fn connectors_of(agent: Option<&Agent>) -> &[String] {
+    agent.map_or(&[], |agent| agent.connectors.as_slice())
 }
 
 impl Usage {
@@ -214,6 +221,7 @@ impl Usage {
             token: daemon.token,
             candidates,
             named: named.into_iter().map(|entry| entry.name).collect(),
+            skips: super::skips::current(&home, now),
         }
     }
 
@@ -242,24 +250,30 @@ impl Usage {
             .map(|status| (status.window, &status.verdict))
     }
 
-    /// The accounts a new session of `agent` may use, in order: the main one alone for an agent
-    /// with connectors, whose runs need what belongs to it, and for a cloud agent only those that
+    /// The accounts a new session of `agent` may use, in order: for an agent with connectors, main
+    /// and those whose `connectors` list each of them, and for a cloud agent main and those that
     /// name their own cloud environment.
     fn allowed(&self, agent: Option<&Agent>) -> Vec<&Candidate> {
         let main_only = self.pick == Pick::Main
             || agent.is_none_or(|agent| {
-                !agent.connectors.is_empty()
-                    || agent
-                        .accounts
-                        .as_ref()
-                        .is_some_and(|allowed| allowed.main_only())
+                agent
+                    .accounts
+                    .as_ref()
+                    .is_some_and(|allowed| allowed.main_only())
             });
         let cloud = agent.is_some_and(|agent| matches!(agent.harness, Harness::ClaudeCloud));
+        let connectors = connectors_of(agent);
         self.candidates
             .iter()
             .filter(|candidate| candidate.account.main() || !main_only)
             .filter(|candidate| {
                 !cloud || candidate.account.main() || candidate.account.cloud_environment.is_some()
+            })
+            .filter(|candidate| {
+                candidate.account.main()
+                    || connectors
+                        .iter()
+                        .all(|name| candidate.account.connectors.contains(name))
             })
             .filter(|candidate| {
                 agent
@@ -275,7 +289,8 @@ impl Usage {
         if !matches!(harness, Some(Harness::ClaudeCode | Harness::ClaudeCloud)) {
             return None;
         }
-        self.pick_of(&self.allowed(agent)).err()
+        self.pick_of(&self.allowed(agent), connectors_of(agent))
+            .err()
     }
 
     /// The account a new session of `agent` would start on now, when one it may use has room.
@@ -287,14 +302,16 @@ impl Usage {
 
     /// Why a new run waits whatever its agent, as the picker asks: no account has room.
     pub fn holds_every_run(&self) -> Option<String> {
-        self.pick_of(&self.candidates.iter().collect::<Vec<_>>())
+        self.pick_of(&self.candidates.iter().collect::<Vec<_>>(), &[])
             .err()
     }
 
     /// The account a run starts on, or why it waits.
     pub fn choose(&self, wanted: Wanted) -> Result<Chosen, String> {
         let name = match wanted {
-            Wanted::Fresh(agent) => return self.pick_of(&self.allowed(Some(agent))),
+            Wanted::Fresh(agent) => {
+                return self.pick_of(&self.allowed(Some(agent)), &agent.connectors);
+            }
             Wanted::Session(name) => name,
         };
         let candidate = self.session(name)?;
@@ -343,11 +360,15 @@ impl Usage {
             })
     }
 
-    /// The first of `allowed` with room, or why none has. One account alone keeps its own reason.
-    fn pick_of(&self, allowed: &[&Candidate]) -> Result<Chosen, String> {
+    /// The first of `allowed` with room and no failed check of one of `connectors`, or why none
+    /// has. One account alone keeps its own reason.
+    fn pick_of(&self, allowed: &[&Candidate], connectors: &[String]) -> Result<Chosen, String> {
         let mut held = Vec::new();
         for candidate in allowed {
-            match candidate.held() {
+            let skipped = (!candidate.account.main())
+                .then(|| super::skips::holds(&self.skips, &candidate.account.name, connectors))
+                .flatten();
+            match skipped.or_else(|| candidate.held()) {
                 None => return Ok(candidate.chosen()),
                 Some(reason) => held.push((candidate.account.name.as_str(), reason)),
             }
@@ -457,6 +478,7 @@ mod tests {
                 ceiling: None,
                 onboarded: true,
                 cloud_environment: Some(format!("env_{name}")),
+                connectors: vec!["Linear".to_owned()],
             },
             statuses: vec![status(used, 40.0)],
             env: priory_runtime::script::Env::persons(),
@@ -474,6 +496,7 @@ mod tests {
                 candidate("second", second, true),
             ],
             named: vec!["third".to_owned(), "second".to_owned()],
+            skips: Vec::new(),
         }
     }
 
@@ -504,16 +527,41 @@ mod tests {
     }
 
     #[test]
-    fn connector_runs_never_leave_main() {
+    fn a_connector_run_leaves_main_only_for_an_account_that_lists_each_connector() {
         let room = usage(Pick::Room, 50.0, 10.0);
-        let agent = agent(
+        let linear = agent(
             serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear"]}),
         );
+        assert_eq!(room.choose(Wanted::Fresh(&linear)).unwrap().name, "second");
+        let both = agent(
+            serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear", "Sentry"]}),
+        );
         assert_eq!(
-            room.choose(Wanted::Fresh(&agent)).unwrap_err(),
+            room.choose(Wanted::Fresh(&both)).unwrap_err(),
             "usage cap: seven_day at 50% of its ceiling of 40%"
         );
-        assert!(room.waits(Some(&agent.harness), Some(&agent)).is_some());
+        assert!(room.waits(Some(&both.harness), Some(&both)).is_some());
+    }
+
+    #[test]
+    fn a_failed_connector_check_keeps_the_account_out_with_its_reason() {
+        let mut room = usage(Pick::Room, 50.0, 10.0);
+        room.skips.push(crate::plan_usage::skips::Skip {
+            account: "second".to_owned(),
+            connector: "Linear".to_owned(),
+            reason: "names connector Linear, which it does not have".to_owned(),
+            at: "2027-01-02T12:00:00Z".parse().unwrap(),
+        });
+        let linear = agent(
+            serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear"]}),
+        );
+        let reason = room.choose(Wanted::Fresh(&linear)).unwrap_err();
+        assert!(
+            reason.ends_with("second: connector Linear: names connector Linear, which it does not have; asked again after 12:10 UTC"),
+            "{reason}"
+        );
+        let plain = agent(serde_json::json!({"description": "d", "harness": "claude-code"}));
+        assert_eq!(room.choose(Wanted::Fresh(&plain)).unwrap().name, "second");
     }
 
     #[test]

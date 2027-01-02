@@ -27,7 +27,14 @@ fn each_accounts_key_that_could_move_a_run_off_main_or_names_nothing_is_refused(
             agent_with("connectors = [\"Linear\"]\naccounts = [\"main\", \"second\"]"),
             room,
             SECOND,
-            "an agent with `connectors` takes only `accounts = [\"main\"]`: its connectors belong to the main account",
+            "`accounts` names `second`, whose runner file entry lists no connector `Linear` in `connectors`, so no run of this agent may start on it",
+        ),
+        (
+            "accounts-connectors-near",
+            agent_with("connectors = [\"Honeycomb\"]\naccounts = [\"main\", \"second\"]"),
+            room,
+            "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\", connectors = [\"Honeycomb MCP\"] }]\n",
+            "`accounts` names `second`, whose runner file entry lists no connector `Honeycomb` in `connectors`, so no run of this agent may start on it: it lists `Honeycomb MCP`, and names must match exactly",
         ),
         (
             "accounts-cloud",
@@ -127,4 +134,13 @@ fn a_cloud_agent_may_name_an_account_with_its_own_cloud_environment() {
             outcome.stderr
         );
     }
+}
+
+#[test]
+fn an_agent_with_connectors_may_name_an_account_that_lists_each_of_them() {
+    let room = "name = \"demo\"\n\n[accounts]\npick = \"room\"\n";
+    let runner = "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\", connectors = [\"Linear\"] }]\n";
+    let agent = agent_with("connectors = [\"Linear\"]\naccounts = [\"main\", \"second\"]");
+    let outcome = checked("accounts-connectors-listed", &agent, room, runner);
+    assert!(!outcome.stderr.contains("`accounts`"), "{}", outcome.stderr);
 }

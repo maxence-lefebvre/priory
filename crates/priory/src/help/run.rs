@@ -514,7 +514,8 @@ An account signed in to the same account as an earlier one, or whose folder is t
 that one's readings, with a notice. `main` is the daemon's own account, as the daemon last recorded
 it: a shell whose `CLAUDE_CONFIG_DIR` differs gets a notice. With `CLAUDE_CODE_OAUTH_TOKEN` or
 `ANTHROPIC_API_KEY` set in the daemon's environment, every folder would read one account: it says
-so, and the daemon probes only `main`. No run uses an account other than `main` yet.
+so, and the daemon probes only `main`. With `[accounts] pick = "room"`, a new run starts on
+another account when `main` has no room.
 
 After the table, one line per part of another account's folder that no longer links to the main
 account's, such as `second drifted: settings.json is a file, not a link to ...`. It repairs
@@ -522,7 +523,10 @@ nothing. A line such as `second: ... is open to its group or others` names a fol
 user owns, or that its group or others can open. A line such as `second: ... has not finished
 Claude Code's first start` names a folder whose `.claude.json` lacks `hasCompletedOnboarding`,
 where a run would wait on Claude Code's theme question, with the command that finishes it. While another account's folder names a `statusLine`, a notice says that the snapshot file
-counts for `main` only when it names `main`'s folder in `config_dir`.
+counts for `main` only when it names `main`'s folder in `config_dir`. A line such as `second skips
+runs that name connector Linear until Sat 12:10: ...` names a connector whose last check on that
+account failed, with what the check found. Until then, no run of an agent that names it starts
+there.
 
 `add` makes `FOLDER` the config folder of the account `NAME`. It creates the folder for its owner
 only, links `settings.json`, `CLAUDE.md`, `skills`, `agents`, `commands`, `plugins` and `projects`
