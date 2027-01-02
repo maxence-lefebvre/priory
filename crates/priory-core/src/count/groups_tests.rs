@@ -285,7 +285,10 @@ fn a_group_s_state_stays_live_when_its_newest_count_failed() {
 
 /// Runner `a`'s state after it noted a count of one group per entry of `tasks`, keyed by that
 /// group's issue, each task as `(state, changed)`, with no pull request.
-fn one_group_each(tasks: &[(&str, &[(&str, &str)])]) -> Connection {
+/// A group's name and its tasks, each as `(state, changed)`, oldest first.
+type Tasks<'a> = (&'a str, &'a [(&'a str, &'a str)]);
+
+fn one_group_each(tasks: &[Tasks]) -> Connection {
     let mut db = state::memory();
     db.execute_batch(&format!(
         "INSERT INTO runner (id, name) VALUES (1, 'a');
@@ -358,40 +361,37 @@ fn one_group_each(tasks: &[(&str, &[(&str, &str)])]) -> Connection {
 fn each_task_state_gives_its_group_the_state_the_ladder_gives_it() {
     const EARLY: &str = "2027-01-20T10:00:00Z";
     const LATE: &str = "2027-01-21T10:00:00Z";
-    let cases: &[(&str, &[(&str, &str)], &str)] = &[
-        ("blocked", &[("blocked", EARLY)], "stopped"),
-        ("held", &[("held", EARLY)], "next"),
-        ("queued", &[("queued", EARLY)], "next"),
-        ("asleep", &[("asleep", EARLY)], "next"),
-        ("running", &[("running", EARLY)], "running"),
-        ("an open ask", &[("asleep", EARLY)], "yours"),
-        ("failed", &[("failed", EARLY)], "stopped"),
-        ("done", &[("done", EARLY)], "next"),
-        ("dropped", &[("dropped", EARLY)], "next"),
+    let cases: &[(Tasks, &str)] = &[
+        (("blocked", &[("blocked", EARLY)]), "stopped"),
+        (("held", &[("held", EARLY)]), "next"),
+        (("queued", &[("queued", EARLY)]), "next"),
+        (("asleep", &[("asleep", EARLY)]), "next"),
+        (("running", &[("running", EARLY)]), "running"),
+        (("an open ask", &[("asleep", EARLY)]), "yours"),
+        (("failed", &[("failed", EARLY)]), "stopped"),
+        (("done", &[("done", EARLY)]), "next"),
+        (("dropped", &[("dropped", EARLY)]), "next"),
         (
-            "failed, then running",
-            &[("failed", EARLY), ("running", LATE)],
+            (
+                "failed, then running",
+                &[("failed", EARLY), ("running", LATE)],
+            ),
             "running",
         ),
         (
-            "failed, then done",
-            &[("failed", EARLY), ("done", LATE)],
+            ("failed, then done", &[("failed", EARLY), ("done", LATE)]),
             "next",
         ),
         (
-            "done, then failed",
-            &[("done", EARLY), ("failed", LATE)],
+            ("done, then failed", &[("done", EARLY), ("failed", LATE)]),
             "stopped",
         ),
     ];
-    let tasks: Vec<(&str, &[(&str, &str)])> = cases
-        .iter()
-        .map(|(name, tasks, _)| (*name, *tasks))
-        .collect();
+    let tasks: Vec<Tasks> = cases.iter().map(|(tasks, _)| *tasks).collect();
     let db = one_group_each(&tasks);
     let shown = groups(&db);
 
-    for (name, _, expected) in cases {
+    for ((name, _), expected) in cases {
         let group = shown.iter().find(|group| group["key"] == *name).unwrap();
         assert_eq!(group["state"], *expected, "{name}: {group}");
     }
