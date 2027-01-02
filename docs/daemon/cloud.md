@@ -326,6 +326,53 @@ The session's GitHub access is the person's. It can push any branch the proxy le
 repository's default branch needs a protection rule. The `Priory-Run` trailer, or the old branch
 name, is all that ties a push to its run: anyone who can push to the repository can push either.
 
+## On another account
+
+A cloud run starts on `main`, the daemon's own Claude account. With
+[`[accounts] pick = "room"`](spend.md#picking-an-account-with-room), it may start on another
+account of the runner when that account's runner file entry names its own cloud environment:
+
+```toml
+accounts = [{ name = "second", dir = "~/.claude-second", cloud_environment = "env_01abc" }]
+```
+
+A cloud environment belongs to one account, and a session can take messages only from the account
+that started it. So an account without `cloud_environment` takes no cloud run, and the run waits
+for `main` instead.
+
+- **The pick.** The run takes the first account with room, `main` first, then each account with
+  `cloud_environment` in the runner file's order, with the caps, readings and login checks a local
+  run gets. An agent with `connectors` stays on `main`.
+- **The environment.** The other account's `settings.json` is a link to `main`'s, so a
+  `remote.defaultEnvironmentId` saved there names `main`'s environment. The start therefore runs
+  `claude --settings '{"remote":{"defaultEnvironmentId":"<id>"}}' --cloud DESCRIPTION`, whose
+  settings outrank that file and the repository's. On `main`, it passes no `--settings`, as before.
+- **Every call.** The start's `claude --cloud`, its prompt, a feedback round's message, each wake
+  after an answer and the nudge run with `CLAUDE_CONFIG_DIR` set to the account's folder. The run
+  records its account, so a daemon restart keeps it. A feedback round reuses the session only on
+  that account, and waits while that account has no room. An account that can no longer take the
+  session, as when the runner file no longer names it, gets no message: the send ends `uncertain`,
+  and the session never moves to `main`.
+- **Trust.** With `trust_worktrees`, the daemon records the trust of the folder `claude --cloud`
+  runs in that account's `.claude.json`.
+
+The branch looks, the push, a cancel and a drop run no `claude`, so they need no account.
+
+Set up the other account's environment as `main`'s, at claude.ai/code signed in to that account:
+
+1. Give it the same setup script, from `priory cloud setup-script`.
+2. With `[cloud] gateway = true`, add the gateway's host to its allowed hosts, and the variable
+   `PRIORY_CLOUD_KEY` with the gateway's key, as
+   [How to run a step in the cloud](../running-a-step-in-the-cloud.md#4-reach-the-gateway) shows
+   for `main`. Priory never reads or prints it.
+3. Copy its `env_` id into `cloud_environment`. Claude Code shows no id in a list, and `/remote-env`
+   saves its pick in the linked `settings.json`. So run `/remote-env` with the account's
+   `CLAUDE_CONFIG_DIR`, copy the id it saved under `remote.defaultEnvironmentId`, then run
+   `/remote-env` on `main` and pick `main`'s environment again.
+
+`priory check` refuses a cloud agent whose `accounts` names an account with no
+`cloud_environment`, an id that does not start with `env_`, and two ids for one account.
+
 ## Secrets
 
 Priory passes the session its prompt and no environment variable. With `[cloud] gateway = true`,

@@ -201,6 +201,15 @@ pub(super) fn start(
         {
             return Ok(Err(reason));
         }
+        let chosen = match cloud_account(db, factory, &agent.value, reused.as_deref())? {
+            Ok(chosen) => chosen,
+            Err(why) => {
+                let reason = format!("waits: {why}");
+                set_reason(db, admission.task, &reason)?;
+                waited.insert(admission.task, reason);
+                return Ok(Ok(()));
+            }
+        };
         if let Some((sandbox, _)) = sandbox {
             return Ok(Err(format!(
                 "workflow {jailed_by} needs sandbox {sandbox}, and a cloud run cannot be jailed"
@@ -264,12 +273,13 @@ pub(super) fn start(
                 checkout: None,
                 instructions: None,
                 review: None,
-                account: None,
+                account: (!chosen.main())
+                    .then_some((chosen.name.as_str(), chosen.identity.as_deref())),
             },
         )?;
         // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.
         if factory.trust_worktrees() && factory.names_repo(repo) {
-            let grants = priory_runtime::trust::grant_cloud(home, repo);
+            let grants = priory_runtime::trust::grant_cloud(home, repo, chosen.dir.as_deref());
             let tx = db.transaction()?;
             for grant in &grants {
                 crate::trace::trusted(&tx, trace, run, crate::cloud::HARNESS, grant, None)?;
@@ -295,8 +305,14 @@ pub(super) fn start(
             branch,
             head,
             prompt: factory.prompt(&agent.value),
+            account: chosen
+                .dir
+                .clone()
+                .zip(chosen.cloud_environment.clone())
+                .filter(|_| reused.is_none())
+                .map(|(dir, environment)| priory_runtime::cloud::Account { dir, environment }),
             session: reused,
-            env: crate::secrets::daemon_env(factory),
+            env: crate::cloud::account_env(factory, chosen.dir.as_deref()),
         };
         let gateway = factory.cloud_gateway().is_some();
         crate::cloud::dispatch(
@@ -627,6 +643,23 @@ fn account(
         false => usage.choose(Wanted::Fresh(&agent.value)),
     };
     Ok(chosen.map(Some))
+}
+
+/// The Claude account a cloud run of `agent` starts on, or why it waits: a feedback round that
+/// reuses cloud session `reused` stays on that session's account, and a new session takes the
+/// first the agent may use with room.
+fn cloud_account(
+    db: &Connection,
+    factory: &Factory,
+    agent: &factory::Agent,
+    reused: Option<&str>,
+) -> rusqlite::Result<Result<Chosen, String>> {
+    use crate::plan_usage::pick::{Usage, Wanted};
+    let usage = Usage::of(factory);
+    Ok(match reused {
+        Some(thread) => usage.choose(Wanted::Session(&state::thread_account(db, thread)?)),
+        None => usage.choose(Wanted::Fresh(agent)),
+    })
 }
 
 /// A task's worktree, made or kept, its branch and the branch it stacks on.

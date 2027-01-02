@@ -64,6 +64,7 @@ mod claimed_pull_requests;
 mod claims;
 mod closed_feedback;
 mod closed_issues;
+mod cloud_accounts;
 mod cloud_backlog;
 mod cloud_branches;
 mod cloud_feedback;

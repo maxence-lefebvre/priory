@@ -42,6 +42,8 @@ pub struct Chosen {
     pub dir: Option<PathBuf>,
     /// The account's `oauthAccount.accountUuid`, if its folder names one.
     pub identity: Option<String>,
+    /// The id of its own cloud environment, which a new cloud session on it runs in.
+    pub cloud_environment: Option<String>,
 }
 
 impl Chosen {
@@ -111,6 +113,7 @@ impl Candidate {
             name: self.account.name.clone(),
             dir: self.account.dir.clone().filter(|_| !self.account.main()),
             identity: self.account.id.clone(),
+            cloud_environment: self.account.cloud_environment.clone(),
         }
     }
 }
@@ -240,20 +243,24 @@ impl Usage {
     }
 
     /// The accounts a new session of `agent` may use, in order: the main one alone for an agent
-    /// with connectors or a cloud one, whose runs need what belongs to it.
+    /// with connectors, whose runs need what belongs to it, and for a cloud agent only those that
+    /// name their own cloud environment.
     fn allowed(&self, agent: Option<&Agent>) -> Vec<&Candidate> {
         let main_only = self.pick == Pick::Main
             || agent.is_none_or(|agent| {
                 !agent.connectors.is_empty()
-                    || matches!(agent.harness, Harness::ClaudeCloud)
                     || agent
                         .accounts
                         .as_ref()
                         .is_some_and(|allowed| allowed.main_only())
             });
+        let cloud = agent.is_some_and(|agent| matches!(agent.harness, Harness::ClaudeCloud));
         self.candidates
             .iter()
             .filter(|candidate| candidate.account.main() || !main_only)
+            .filter(|candidate| {
+                !cloud || candidate.account.main() || candidate.account.cloud_environment.is_some()
+            })
             .filter(|candidate| {
                 agent
                     .and_then(|agent| agent.accounts.as_ref())
@@ -442,6 +449,7 @@ mod tests {
                 main_folder: false,
                 ceiling: None,
                 onboarded: true,
+                cloud_environment: Some(format!("env_{name}")),
             },
             statuses: vec![status(used, 40.0)],
             env: priory_runtime::script::Env::persons(),
@@ -489,20 +497,36 @@ mod tests {
     }
 
     #[test]
-    fn connector_and_cloud_runs_never_leave_main() {
+    fn connector_runs_never_leave_main() {
         let room = usage(Pick::Room, 50.0, 10.0);
-        for json in [
+        let agent = agent(
             serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear"]}),
-            serde_json::json!({"description": "d", "harness": "claude-cloud"}),
-            serde_json::json!({"description": "d", "harness": "claude-cloud", "accounts": "any"}),
-        ] {
-            let agent = agent(json);
-            assert_eq!(
-                room.choose(Wanted::Fresh(&agent)).unwrap_err(),
-                "usage cap: seven_day at 50% of its ceiling of 40%"
-            );
-            assert!(room.waits(Some(&agent.harness), Some(&agent)).is_some());
+        );
+        assert_eq!(
+            room.choose(Wanted::Fresh(&agent)).unwrap_err(),
+            "usage cap: seven_day at 50% of its ceiling of 40%"
+        );
+        assert!(room.waits(Some(&agent.harness), Some(&agent)).is_some());
+    }
+
+    #[test]
+    fn a_cloud_run_leaves_main_only_for_an_account_that_names_its_cloud_environment() {
+        let cloud = agent(serde_json::json!({"description": "d", "harness": "claude-cloud"}));
+        let room = usage(Pick::Room, 50.0, 10.0);
+        let chosen = room.choose(Wanted::Fresh(&cloud)).unwrap();
+        assert_eq!(
+            (chosen.name.as_str(), chosen.cloud_environment.as_deref()),
+            ("second", Some("env_second"))
+        );
+        let mut without = usage(Pick::Room, 50.0, 10.0);
+        for candidate in &mut without.candidates[1..] {
+            candidate.account.cloud_environment = None;
         }
+        assert_eq!(
+            without.choose(Wanted::Fresh(&cloud)).unwrap_err(),
+            "usage cap: seven_day at 50% of its ceiling of 40%"
+        );
+        assert!(without.waits(Some(&cloud.harness), Some(&cloud)).is_some());
     }
 
     #[test]

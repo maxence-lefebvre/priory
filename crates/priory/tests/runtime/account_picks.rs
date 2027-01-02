@@ -31,11 +31,14 @@ fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
     );
 }
 
-/// A factory capped at 40% of the seven-day window with `pick`, whose runner file names `second`,
+fn runner(name: &str, pick: &str, main: f64, second: f64) -> Setup {
+    accounts(Setup::new(name), pick, main, second)
+}
+
+/// `setup` capped at 40% of the seven-day window with `pick`, whose runner file names `second`,
 /// signed in to `acct-2` with its own ceiling of 60%, and `third`, signed in to `acct-3` but
 /// signed out. Claude Code's first start finished in both folders. Main is at `main`%, second at `second`% and third at 10%.
-fn runner(name: &str, pick: &str, main: f64, second: f64) -> Setup {
-    let setup = Setup::new(name);
+pub(super) fn accounts(setup: Setup, pick: &str, main: f64, second: f64) -> Setup {
     for (folder, id) in [("second", "acct-2"), ("third", "acct-3")] {
         fs::create_dir_all(setup.dir.join(folder)).unwrap();
         fs::set_permissions(setup.dir.join(folder), fs::Permissions::from_mode(0o700)).unwrap();
@@ -86,7 +89,7 @@ fn runner(name: &str, pick: &str, main: f64, second: f64) -> Setup {
     setup
 }
 
-fn start(setup: &mut Setup) {
+pub(super) fn start(setup: &mut Setup) {
     let home = setup.dir.join("home");
     setup.start_with(
         Path::new(env!("CARGO_BIN_EXE_priory")),
