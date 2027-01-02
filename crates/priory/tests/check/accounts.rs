@@ -31,10 +31,17 @@ fn each_accounts_key_that_could_move_a_run_off_main_or_names_nothing_is_refused(
         ),
         (
             "accounts-cloud",
-            agent_with("accounts = \"any\"").replace("claude-code", "claude-cloud"),
+            agent_with("accounts = [\"main\", \"second\"]").replace("claude-code", "claude-cloud"),
             room,
             SECOND,
-            "a claude-cloud agent takes only `accounts = [\"main\"]`: its cloud environment belongs to the main account",
+            "`accounts` names `second`, whose runner file entry names no `cloud_environment`, so no cloud run may start on it",
+        ),
+        (
+            "accounts-cloud-id",
+            AGENT.to_owned(),
+            room,
+            "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\", cloud_environment = \"ccpool_1\" }]\n",
+            "`accounts` gives `second` the cloud environment \"ccpool_1\": give its `env_` id",
         ),
         (
             "accounts-codex",
@@ -102,4 +109,22 @@ fn pick_room_passes_with_a_notice_on_the_terms_and_the_default_prints_none() {
         )
     );
     assert_eq!((off.code, off.stderr.as_str()), (0, ""));
+}
+
+#[test]
+fn a_cloud_agent_may_name_an_account_with_its_own_cloud_environment() {
+    let room = "name = \"demo\"\n\n[accounts]\npick = \"room\"\n";
+    let runner = "platform = { os = \"linux\" }\naccounts = [{ name = \"second\", dir = \"~/.claude-second\", cloud_environment = \"env_01second\" }]\n";
+    for (name, accounts) in [
+        ("accounts-cloud-named", "accounts = [\"main\", \"second\"]"),
+        ("accounts-cloud-any", "accounts = \"any\""),
+    ] {
+        let agent = agent_with(accounts).replace("claude-code", "claude-cloud");
+        let outcome = checked(name, &agent, room, runner);
+        assert!(
+            !outcome.stderr.contains("`accounts`"),
+            "{name}: {}",
+            outcome.stderr
+        );
+    }
 }

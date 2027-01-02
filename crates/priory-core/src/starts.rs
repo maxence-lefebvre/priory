@@ -280,15 +280,22 @@ pub(crate) fn resume_of(
     })
 }
 
-/// The account of the Claude session a run of agent `name` at `step` resumes, when it resumes one:
-/// the queue gates its start on that account alone. A changed definition is taken as unchanged,
-/// so a run that starts afresh for it finds out at its start, which checks its account again.
+/// The account of the Claude session a run of agent `name` at `step` resumes, when it resumes one,
+/// or of the cloud session a feedback round reuses: the queue gates its start on that account
+/// alone. A changed definition is taken as unchanged, so a run that starts afresh for it finds out
+/// at its start, which checks its account again.
 pub(crate) fn session_account(
     db: &Connection,
     task: i64,
     step: &Step,
     (name, agent): (&str, &Agent),
 ) -> rusqlite::Result<Option<String>> {
+    if matches!(agent.harness, Harness::ClaudeCloud) {
+        return match crate::cloud::reused(db, task, &step.id, name)? {
+            Some(thread) => crate::state::thread_account(db, &thread).map(Some),
+            None => Ok(None),
+        };
+    }
     if !matches!(agent.harness, Harness::ClaudeCode) {
         return Ok(None);
     }

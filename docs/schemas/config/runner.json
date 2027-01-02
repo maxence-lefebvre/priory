@@ -18,6 +18,13 @@
           ],
           "description": "Its own usage cap ceilings, such as `{ seven_day = 95 }`; each cap's own when unset."
         },
+        "cloud_environment": {
+          "description": "The id of this account's own cloud environment, such as `\"env_01abc\"`. With it, a\n`claude-cloud` run may start on this account, in that environment; without it, none does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "dir": {
           "description": "The account's config folder, such as `\"~/.claude-second\"`: `~/` and a path, or an absolute\npath.",
           "type": "string"

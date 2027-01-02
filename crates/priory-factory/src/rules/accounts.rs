@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 pub const TERMS: &str = "https://maxence-lefebvre.github.io/priory/design/multiple-accounts.html#what-anthropics-terms-say";
 
 /// Refuses an agent's `accounts` that would move a run off `main` when it needs it, a name no
-/// runner file names, `pick = "room"` with no account to pick, and a ceiling outside 1 to 100.
+/// runner file names, `pick = "room"` with no account to pick, a ceiling outside 1 to 100, and a
+/// cloud environment that is not one account's own `env_` id.
 pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
     let named: BTreeSet<&str> = factory
         .runners
@@ -29,9 +30,6 @@ pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
         let line = agent.lines.field("accounts");
         let stays = match agent.value.harness {
             Harness::Codex => Some("a codex agent cannot take `accounts`: it runs on another plan"),
-            Harness::ClaudeCloud if !allowed.main_only() => Some(
-                "a claude-cloud agent takes only `accounts = [\"main\"]`: its cloud environment belongs to the main account",
-            ),
             Harness::ClaudeCode if !allowed.main_only() && !agent.value.connectors.is_empty() => {
                 Some(
                     "an agent with `connectors` takes only `accounts = [\"main\"]`: its connectors belong to the main account",
@@ -54,6 +52,38 @@ pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
                 let message =
                     format!("`accounts` names `{name}`, which no runner file's `accounts` names");
                 problems.push(problem(agent, line, message));
+            } else if matches!(agent.value.harness, Harness::ClaudeCloud)
+                && name != "main"
+                && entries(factory, name).any(|entry| entry.cloud_environment.is_none())
+            {
+                let message = format!(
+                    "`accounts` names `{name}`, whose runner file entry names no `cloud_environment`, so no cloud run may start on it"
+                );
+                problems.push(problem(agent, line, message));
+            }
+        }
+    }
+    let mut environments = std::collections::BTreeMap::new();
+    for runner in factory.runners.values() {
+        for account in &runner.value.accounts {
+            let Some(id) = &account.cloud_environment else {
+                continue;
+            };
+            let line = runner.lines.field("accounts");
+            if !id.starts_with("env_") {
+                let message = format!(
+                    "`accounts` gives `{}` the cloud environment {id:?}: give its `env_` id",
+                    account.name
+                );
+                problems.push(problem(runner, line, message));
+            }
+            let first = environments.entry(account.name.as_str()).or_insert(id);
+            if *first != id {
+                let message = format!(
+                    "`accounts` gives `{}` the cloud environment {id}, and another runner file gives it {first}: one account has one environment",
+                    account.name
+                );
+                problems.push(problem(runner, line, message));
             }
         }
     }
@@ -98,4 +128,16 @@ pub(super) fn terms_warning(factory: &Factory) -> Option<Problem> {
             ),
         )
     })
+}
+
+/// Each runner file's entry for the account `name`.
+fn entries<'a>(
+    factory: &'a Factory,
+    name: &'a str,
+) -> impl Iterator<Item = &'a crate::factory::Account> {
+    factory
+        .runners
+        .values()
+        .flat_map(|runner| &runner.value.accounts)
+        .filter(move |entry| entry.name == name)
 }

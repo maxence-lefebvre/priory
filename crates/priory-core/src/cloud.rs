@@ -2,7 +2,10 @@
 //! The session reports by pushing its own branch with the run's trailer, which the daemon finds on
 //! `origin`.
 
+mod accounts;
 mod branches;
+
+pub(crate) use accounts::account_env;
 
 use crate::trace::Trace;
 use branches::{Known, On};
@@ -757,7 +760,7 @@ pub(crate) fn tick(
     collect(db, trace, kit)?;
     sent(db)?;
     crate::grant::apply(db, trace, kit)?;
-    crate::grant::wake(db, &crate::secrets::daemon_env(trace.factory))?;
+    crate::grant::wake(db, trace.factory)?;
     sweep(db)?;
     let starting = STARTING
         .lock()
@@ -1019,7 +1022,7 @@ fn follow(
         return Ok(false);
     }
     if !late && watch.seen.is_none() {
-        nudge(db, run, timeout, &crate::secrets::daemon_env(trace.factory))?;
+        nudge(db, run, timeout, trace.factory)?;
     }
     // A reported result waits only for the push the session made before it.
     let confirms = (watch.seen.is_some() || reported.is_some()) && watch.trouble.is_none();
@@ -1309,13 +1312,7 @@ fn ask_trailer(
         params![run.task, run.id, text],
     )?;
     tx.commit()?;
-    send(
-        db,
-        run.id,
-        cloud.to_owned(),
-        text,
-        &crate::secrets::daemon_env(trace.factory),
-    )
+    send(db, run.id, cloud.to_owned(), text, trace.factory)
 }
 
 /// The summary of a run whose session reported pushed work that Priory never found.
@@ -1429,16 +1426,17 @@ fn tell(tx: &Transaction, task: i64) -> rusqlite::Result<()> {
 }
 
 /// Sends `text` to cloud session `session` of run `run` off the tick, as the run's `attempted`
-/// outbox rows. A later tick marks them `confirmed` once the CLI took it, else `uncertain`, since
-/// Priory cannot tell whether the session read it. A daemon that stops meanwhile leaves them
-/// `attempted`, which its next start marks `uncertain`.
+/// outbox rows, on the account the session started on. A later tick marks them `confirmed` once
+/// the CLI took it, else `uncertain`, since Priory cannot tell whether the session read it. A
+/// daemon that stops meanwhile leaves them `attempted`, which its next start marks `uncertain`.
 pub(crate) fn send(
     db: &Connection,
     run: i64,
     session: String,
     text: String,
-    env: &priory_runtime::script::Env,
+    factory: &Factory,
 ) -> rusqlite::Result<()> {
+    let env = accounts::session_env(db, factory, &session)?;
     let mut sends = SENDS.lock().expect("no send panics");
     let rows: Vec<i64> = db
         .prepare("SELECT id FROM outbox WHERE run = ?1 AND state = 'attempted'")?
@@ -1449,9 +1447,9 @@ pub(crate) fn send(
         })
         .collect::<rusqlite::Result<_>>()?;
     let (sender, receiver) = channel();
-    let (to, env) = (session.clone(), env.clone());
+    let to = session.clone();
     priory_runtime::clock::spawn(move || {
-        let _ = sender.send(cloud::wake(&to, &text, &env));
+        let _ = sender.send(env.and_then(|env| cloud::wake(&to, &text, &env)));
     });
     sends.push((rows, session, receiver));
     Ok(())
@@ -1498,12 +1496,11 @@ fn sent(db: &Connection) -> rusqlite::Result<()> {
 /// Sends run `run`'s session one nudge, once it has been silent for half its step's `timeout`: no
 /// push seen, no call through the gateway and no message sent to it. A run that waits on an ask or
 /// a `wait` is not silent. The nudge is stored before it goes, so a restart never sends a second.
-/// It starts with `env`.
 fn nudge(
     db: &mut Connection,
     run: &Live,
     timeout: Duration,
-    env: &priory_runtime::script::Env,
+    factory: &Factory,
 ) -> rusqlite::Result<()> {
     let half = (timeout / 2).as_secs();
     let due: bool = db.query_row(
@@ -1551,7 +1548,7 @@ fn nudge(
         params![run.task, run.id, text],
     )?;
     tx.commit()?;
-    send(db, run.id, cloud, text, env)
+    send(db, run.id, cloud, text, factory)
 }
 
 /// Sweeps the cloud branches of one task whose last cloud run ended and whose pull request is

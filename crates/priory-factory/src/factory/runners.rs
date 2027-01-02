@@ -41,6 +41,9 @@ pub struct Account {
     pub dir: String,
     /// Its own usage cap ceilings, such as `{ seven_day = 95 }`; each cap's own when unset.
     pub ceiling: Option<super::AccountCeiling>,
+    /// The id of this account's own cloud environment, such as `"env_01abc"`. With it, a
+    /// `claude-cloud` run may start on this account, in that environment; without it, none does.
+    pub cloud_environment: Option<String>,
 }
 
 impl Runner {
@@ -252,6 +255,7 @@ mod tests {
             name: "second".to_owned(),
             dir: "~/.claude-second".to_owned(),
             ceiling: None,
+            cloud_environment: None,
         };
         let text =
             "# This desktop.\nplatform = { os = \"linux\" }\n\n[memory]\ngive_up_after = \"30m\"\n";
@@ -263,6 +267,7 @@ mod tests {
             name: "third".to_owned(),
             dir: "/srv/claude \"third\"".to_owned(),
             ceiling: None,
+            cloud_environment: None,
         };
         let runner: Runner = toml::from_str(&with_account(&added, &third).unwrap()).unwrap();
         assert_eq!(runner.accounts, [second.clone(), third]);
