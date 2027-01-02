@@ -669,7 +669,7 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                             }
                             // An irreversible call waits for the person's words, once.
                             (_, Some(said)) => (Some(heard::held(&said)), None, None, None),
-                            (lines, said) => {
+                            (lines, _) => {
                                 let updated = pinned.map(|pinned| {
                                     let mut updated = input["tool_input"].clone();
                                     updated["command"] = pinned.into();
