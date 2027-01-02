@@ -350,10 +350,18 @@ way: an agent's `message`, an event from outside, a wake and a step's prompt kee
 The daemon records the say with a random token and creates the marker `says` in
 `<home>/news/<session>/`. The run's tool guard hook checks for the marker on every call of the
 main agent, and asks the daemon for the says no call showed yet. It adds them to the call, in
-the order sent, each under the line `[Priory message <token>]`, below a line that says a person
-sent them and asks the agent to take them into account now. It holds no call, except one that a
+the order sent, each followed by the line `[Priory message <token>]`, below a line that says a
+person sent them and asks the agent to take them into account now. It holds no call, except one that a
 guard matched, which cannot be undone: that call is refused once, with the says as its reason. A
 subagent's call shows none.
+
+Claude Code adds at most 10,000 characters to a call as one string, counted in UTF-16 units, and
+past that gives the agent a file's path and a preview. So the says, with the call's other added
+lines, such as news and a matching skill, take at most 9,000. A call shows the oldest says that
+fit and stops at the first that does not, so no say goes ahead of an earlier one: the next call
+shows the rest. A say too long for a call alone, and each say sent after it in the same turn, is
+typed after the turn, as before. Each token follows its say's words, so a text cut short holds no
+token of a say it cut.
 
 The hook can die after the daemon answered it, and then the agent never saw the text. So the
 daemon counts a say as read only when the run's transcript holds its token: Claude Code writes
@@ -370,9 +378,11 @@ A Codex run, whose transcript Priory does not read for this, a cloud run and a r
 [debate](debates.md) keep the queued path.
 
 `say` replies `task <id> is in a turn: its agent sees it on its next tool call, else once the
-turn ends (prompt <n>; priory unsay <id> <n> takes it back until the agent sees it)`. `priory unsay`
+turn ends (prompt <n>; priory unsay <id> <n> takes it back until the agent sees it)`, and
+`task <id> will hear it` for a say typed after the turn. `priory unsay`
 takes the say back until a call showed it, and then refuses with the time. `priory task <id>
---json` lists each such say in `heard`, as `waiting`, `read` with its time, or `typed`
+--json` lists each such say in `heard`, as `waiting`, `later` (typed after the turn), `read` with
+its time, or `typed`
 ([serve.md](../reference/serve.md#task-in-detail)). The task page shows a waiting say under its Say
 box as `waiting for the agent`, and a read one in What happened, at the time the agent read it.
 

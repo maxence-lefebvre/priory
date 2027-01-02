@@ -169,3 +169,74 @@ fn unsay_takes_back_a_say_until_a_call_showed_it() {
         setup.typed()
     );
 }
+
+#[test]
+fn a_say_too_long_for_a_call_is_typed_once_after_the_turn_and_never_read_during_it() {
+    let setup = in_turn(
+        "heard-too-long",
+        json!([bash("ls"), bash("ls"), result("passed")]),
+    );
+    let long = format!("Read this review. {}", "The cache misses. ".repeat(600));
+    let said = setup.priory(&["say", "1", &long]);
+    let out = String::from_utf8_lossy(&said.stdout);
+    assert!(
+        said.status.success() && !out.contains("next tool call"),
+        "{out}"
+    );
+
+    setup.release("hold-call");
+
+    setup.typed_with("Read this review.");
+    let typed = setup.typed();
+    assert_eq!(
+        typed
+            .iter()
+            .filter(|typed| typed.contains("Read this review."))
+            .count(),
+        1
+    );
+    assert!(
+        setup.replies().iter().all(|reply| {
+            context(reply).is_none_or(|shown| !shown.contains("Read this review."))
+        })
+    );
+    assert_eq!(heard(&setup)[0].1, "typed");
+}
+
+#[test]
+fn two_says_that_fit_a_call_only_one_at_a_time_both_arrive_in_order() {
+    let setup = in_turn(
+        "heard-one-at-a-time",
+        json!([bash("ls"), bash("ls"), bash("ls"), result("passed")]),
+    );
+    let first = format!("First. {}", "a".repeat(5_000));
+    let then = format!("Then. {}", "b".repeat(5_000));
+    say(&setup, &first);
+    say(&setup, &then);
+
+    setup.release("hold-call");
+
+    let replies = setup.replied(2);
+    let shown = |at: usize| context(&replies[at]).unwrap_or_else(|| panic!("{}", replies[at]));
+    assert!(
+        shown(0).contains(&first) && !shown(0).contains("Then."),
+        "{}",
+        shown(0)
+    );
+    assert!(
+        shown(1).contains(&then) && !shown(1).contains("First."),
+        "{}",
+        shown(1)
+    );
+    setup.until("tasks", |rows| rows[0][4] == "done");
+    assert!(
+        !setup
+            .typed()
+            .iter()
+            .any(|typed| typed.contains("First.") || typed.contains("Then.")),
+        "{:?}",
+        setup.typed()
+    );
+    let states: Vec<String> = heard(&setup).into_iter().map(|(_, state)| state).collect();
+    assert_eq!(states, ["read", "read"]);
+}

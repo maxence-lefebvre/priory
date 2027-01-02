@@ -2,7 +2,7 @@
 
 use crate::exit;
 use crate::runs::asking_session;
-use priory_core::state;
+use priory_core::{heard, state};
 use priory_factory::factory;
 use priory_runtime::{mcp, runtime};
 use serde_json::{Value, json};
@@ -379,42 +379,18 @@ fn got_news(session: &str, mark: &str, news: Vec<News>, by: std::time::Instant) 
     Some(texts.join("\n"))
 }
 
-/// The says a person sent during this turn that this call shows, each with its token, waiting
-/// `wait` for the daemon: none without the marker, or when the daemon does not answer, since the
-/// prompt queued for after the turn still carries them.
-fn says(session: &str, wait: Duration) -> Option<Vec<(String, String)>> {
+/// The says a person sent during this turn that this call shows, each with its token, as many as
+/// fit `room`, waiting `wait` for the daemon. `held` says the call is refused with them. None
+/// without the marker, or when the daemon does not answer: the prompt queued for after the turn
+/// still carries them.
+fn says(session: &str, room: usize, held: bool, wait: Duration) -> Option<Vec<(String, String)>> {
     let marker = priory_runtime::jail::news_dir(&runtime::home(), session).join("says");
     if wait.is_zero() || session.is_empty() || !marker.exists() {
         return None;
     }
-    let line = json!({ "says": { "session": session } });
+    let line = json!({ "says": { "session": session, "room": room, "held": held } });
     let said: Vec<(String, String)> = serde_json::from_str(&daemon_text(&line, wait)?).ok()?;
     (!said.is_empty()).then_some(said)
-}
-
-/// The words of `said`, each under the token that proves the agent got it.
-fn said_lines(said: &[(String, String)]) -> String {
-    let lines: Vec<String> = said
-        .iter()
-        .map(|(token, said)| format!("[Priory message {token}]\n{said}"))
-        .collect();
-    lines.join("\n\n")
-}
-
-/// What a call adds when it shows `said`.
-fn said_shown(said: &[(String, String)]) -> String {
-    format!(
-        "A person sent you this through Priory while you worked. Take it into account now, before your next step. It reaches you once: Priory does not type it again after this turn.\n{}",
-        said_lines(said)
-    )
-}
-
-/// Why an irreversible call is refused once while a say waits.
-fn said_held(said: &[(String, String)]) -> String {
-    format!(
-        "Priory held this call once: a person sent you this through Priory while you worked, and this call cannot be undone. Take it into account first. It reaches you once: Priory does not type it again after this turn.\n{}\nCall again if the call still makes sense.",
-        said_lines(said)
-    )
 }
 
 /// Whether the call opens a pull request, pushes, or ends or sleeps the run.
@@ -674,40 +650,35 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                         };
                         if subagent && !news.is_empty() {
                             let held = priory_core::news::SUBAGENT.to_owned();
-                            let _ = sender.send((Some(held), None, None, None, None));
+                            let _ = sender.send((Some(held), None, None, None));
                             return;
                         }
                         let mark = if hold { "read" } else { "shown" };
                         news.retain(|(_, new, _)| hold || *new);
                         let news = got_news(&session, mark, news, by);
-                        // A subagent's call must not take the main agent's says either.
-                        let said = match subagent {
-                            true => None,
-                            false => says(&session, within(NEWS_WAIT, by)),
+                        // A subagent's call must not take the main agent's says either. Any other
+                        // call asks once it knows what else it adds.
+                        let said = match !subagent && guarded {
+                            true => says(&session, heard::ROOM, true, within(NEWS_WAIT, by)),
+                            false => None,
                         };
                         match (news, said) {
-                            (Some(lines), _) if hold => (
-                                Some(priory_core::news::held(&lines)),
-                                None,
-                                None,
-                                None,
-                                None,
-                            ),
-                            // An irreversible call waits for the person's words, once.
-                            (_, Some(said)) if guarded => {
-                                (Some(said_held(&said)), None, None, None, None)
+                            (Some(lines), _) if hold => {
+                                (Some(priory_core::news::held(&lines)), None, None, None)
                             }
+                            // An irreversible call waits for the person's words, once.
+                            (_, Some(said)) => (Some(heard::held(&said)), None, None, None),
                             (lines, said) => {
                                 let updated = pinned.map(|pinned| {
                                     let mut updated = input["tool_input"].clone();
                                     updated["command"] = pinned.into();
                                     updated
                                 });
-                                (None, lines, said, Some(input), updated)
+                                (None, lines, Some(input), updated)
                             }
                         }
                     }
-                    (denied, ..) => (denied, None, None, None, None),
+                    (denied, ..) => (denied, None, None, None),
                 },
                 Err(error) => (
                     Some(format!(
@@ -716,18 +687,23 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                     None,
                     None,
                     None,
-                    None,
                 ),
             };
             let _ = sender.send(checked);
         });
-        let (denied, news, said, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
+        let (denied, news, input, updated) = receiver.recv_timeout(GUARD_DEADLINE).unwrap_or_else(|_| {
             let reason = format!(
                 "Priory's tool guard failed or did not finish within {}s on this call, so it denied it. If it pushes, fetch the remote first, or push fewer commits at a time.",
                 GUARD_DEADLINE.as_secs()
             );
-            (Some(reason), None, None, None, None)
+            (Some(reason), None, None, None)
         });
+        // Only the main agent's call that runs shows the says.
+        let session = input
+            .as_ref()
+            .filter(|input| input["agent_id"].as_str().is_none_or(str::is_empty))
+            .and_then(hook_session)
+            .filter(|_| denied.is_none());
         let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
             // Best effort too: a slow daemon adds nothing.
@@ -747,14 +723,18 @@ pub(crate) fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let said = said.map(|said| said_shown(&said));
-        let context: Vec<String> = said
+        let others: Vec<String> = news
             .into_iter()
-            .chain(news)
             .chain(budget)
             .chain(scoped)
             .chain(gauge)
             .collect();
+        // Claude Code gives the agent only a preview of a longer string, so the says take what fits.
+        let room = heard::ROOM.saturating_sub(heard::width(&others.join("\n\n")) + 2);
+        let said = session
+            .and_then(|session| says(&session, room, false, within(NEWS_WAIT, by)))
+            .map(|said| heard::shown(&said));
+        let context: Vec<String> = said.into_iter().chain(others).collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() || updated.is_some() {

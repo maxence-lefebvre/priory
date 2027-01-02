@@ -769,7 +769,8 @@ PRAGMA user_version = 283;
 ";
 
 // A person's say to a running task, which the run's tool hook shows during the turn. Its `token`
-// in the run's transcript proves the agent got it (docs/daemon/routing.md#a-persons-say-during-a-turn).
+// in the run's transcript proves the agent got it. A `later` say is too long for a call, or waits
+// behind one that is, and is typed after the turn (docs/daemon/routing.md#a-persons-say-during-a-turn).
 pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS say_news (
   id      INTEGER PRIMARY KEY,
   task    INTEGER NOT NULL,
@@ -781,7 +782,8 @@ pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS say_news (
   offered TEXT,
   offset  INTEGER,
   read    TEXT,
-  ended   TEXT
+  ended   TEXT,
+  later   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS say_news_by_run ON say_news (run) WHERE read IS NULL AND ended IS NULL;
 CREATE INDEX IF NOT EXISTS say_news_by_task ON say_news (task);

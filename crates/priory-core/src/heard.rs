@@ -15,7 +15,15 @@ const OFFER_STANDS: &str = "-30 seconds";
 /// The most of a transcript the daemon reads after an offer, so a huge tool output costs no more.
 const READ_LIMIT: u64 = 16 * 1024 * 1024;
 
-/// The hook's line: `{"says": {"session": ...}}`.
+/// The most characters Claude Code adds to a call as one string, counted in UTF-16 units. Past
+/// it, the agent gets a file's path and a preview of the text, and may never read the rest.
+const CAP: usize = 10_000;
+
+/// What the says and the call's other added lines may take of `CAP`, with a margin.
+pub const ROOM: usize = CAP - 1_000;
+
+/// The hook's line: `{"says": {"session": ..., "room": ..., "held": ...}}`. `room` is what the
+/// call's other added lines leave of `ROOM`, and `held` says the call is refused with the says.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Line {
@@ -26,6 +34,46 @@ pub(crate) struct Line {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Asked {
     pub session: String,
+    pub room: usize,
+    #[serde(default)]
+    pub held: bool,
+}
+
+/// The length of `text` as Claude Code counts it.
+pub fn width(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The says a call shows, each as its words and then its token. The token comes last, so a text
+/// that Claude Code cut short never holds the token of a say it cut.
+fn lines(said: &[(String, String)]) -> String {
+    let lines: Vec<String> = said
+        .iter()
+        .map(|(token, said)| format!("{said}\n[Priory message {token}]"))
+        .collect();
+    lines.join("\n\n")
+}
+
+/// What a call adds when it shows `said`, as `(token, said)` pairs.
+pub fn shown(said: &[(String, String)]) -> String {
+    format!(
+        "A person sent you this through Priory while you worked. Take it into account now, before your next step. Priory does not type it again after this turn.\n{}",
+        lines(said)
+    )
+}
+
+/// Why an irreversible call is refused once while `said` waits.
+pub fn held(said: &[(String, String)]) -> String {
+    format!(
+        "Priory held this call once: a person sent you this through Priory while you worked, and this call cannot be undone. Take it into account first. Priory does not type it again after this turn.\n{}\nCall again if the call still makes sense.",
+        lines(said)
+    )
+}
+
+/// Whether `said` alone, under a token, fits `ROOM` shown or held.
+fn fits(said: &str) -> bool {
+    let one = [("0".repeat(16), said.to_owned())];
+    width(&shown(&one)).max(width(&held(&one))) <= ROOM
 }
 
 /// The file whose presence tells the hook of `session` that a say waits, beside news's marker.
@@ -34,13 +82,10 @@ pub(crate) fn marker(session: &str) -> PathBuf {
 }
 
 /// Records the person's say `said`, queued as `prompt`, for the live run of the running `task`,
-/// when that run is Claude Code's: its transcript is what proves the agent got it. Returns its id.
-pub(crate) fn keep(
-    tx: &Transaction,
-    task: i64,
-    prompt: i64,
-    said: &str,
-) -> rusqlite::Result<Option<i64>> {
+/// when that run is Claude Code's: its transcript is what proves the agent got it. Returns whether a
+/// tool call may show it: not when it is too long for one, nor behind a say that is, which keeps
+/// the order. Those wait for the turn's end, as before.
+pub(crate) fn keep(tx: &Transaction, task: i64, prompt: i64, said: &str) -> rusqlite::Result<bool> {
     let run: Option<(i64, String)> = tx
         .query_row(
             "SELECT runs.id, runs.session FROM runs JOIN tasks ON tasks.id = runs.task
@@ -52,16 +97,22 @@ pub(crate) fn keep(
         )
         .optional()?;
     let Some((run, session)) = run else {
-        return Ok(None);
+        return Ok(false);
     };
+    let mut later = !fits(said);
+    for (task, said) in pending(tx, run, true)? {
+        later |= carrier(tx, task, &said)?.is_some();
+    }
     tx.execute(
         &format!(
-            "INSERT INTO say_news (task, run, prompt, said, token, created)
-             VALUES (?1, ?2, ?3, ?4, lower(hex(randomblob(8))), {NOW})"
+            "INSERT INTO say_news (task, run, prompt, said, token, created, later)
+             VALUES (?1, ?2, ?3, ?4, lower(hex(randomblob(8))), {NOW}, ?5)"
         ),
-        params![task, run, prompt, said],
+        params![task, run, prompt, said, later],
     )?;
-    let id = tx.last_insert_rowid();
+    if later {
+        return Ok(false);
+    }
     // Best effort, as news's marker: without it the say is typed after the turn.
     let marker = marker(&session);
     if let Some(folder) = marker.parent() {
@@ -69,7 +120,17 @@ pub(crate) fn keep(
     }
     let _ = std::fs::remove_file(&marker);
     let _ = std::fs::File::create_new(marker);
-    Ok(Some(id))
+    Ok(true)
+}
+
+/// The says of `run` not read or typed yet, `later` or not, as `(task, said)`.
+fn pending(tx: &Connection, run: i64, later: bool) -> rusqlite::Result<Vec<(i64, String)>> {
+    tx.prepare(
+        "SELECT task, said FROM say_news
+         WHERE run = ?1 AND read IS NULL AND ended IS NULL AND later = ?2 ORDER BY id",
+    )?
+    .query_map(params![run, later], |row| Ok((row.get(0)?, row.get(1)?)))?
+    .collect()
 }
 
 /// The queued or held prompt of `task` that still carries `said`, with its text and its says.
@@ -199,25 +260,45 @@ pub(crate) fn typed(tx: &Connection, outbox: i64) -> rusqlite::Result<()> {
     .map(drop)
 }
 
-/// The says waiting for a tool call of `run`, oldest first, as `(id, token, said)`: every one not
-/// read yet, still queued, and not offered within `OFFER_STANDS`.
-fn waiting(tx: &Transaction, run: i64) -> rusqlite::Result<Vec<(i64, String, String)>> {
-    let rows: Vec<(i64, i64, String, String)> = tx
+/// The says this call of `run` shows, oldest first, as `(id, token, said)`: those not read yet and
+/// still queued, as many as fit `asked.room` together. It stops at the first that does not fit, or
+/// that a call showed within `OFFER_STANDS`, so a later say never goes ahead of an earlier one.
+fn waiting(
+    tx: &Transaction,
+    run: i64,
+    asked: &Asked,
+) -> rusqlite::Result<Vec<(i64, String, String)>> {
+    let rows: Vec<(i64, i64, String, String, bool)> = tx
         .prepare(&format!(
-            "SELECT id, task, token, said FROM say_news
-             WHERE run = ?1 AND read IS NULL AND ended IS NULL
-             AND (offered IS NULL OR julianday(offered) <= julianday('now', '{OFFER_STANDS}'))
+            "SELECT id, task, token, said,
+               offered IS NOT NULL AND julianday(offered) > julianday('now', '{OFFER_STANDS}')
+             FROM say_news WHERE run = ?1 AND read IS NULL AND ended IS NULL AND later = 0
              ORDER BY id"
         ))?
         .query_map([run], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut kept = Vec::new();
-    for (id, task, token, said) in rows {
-        if carrier(tx, task, &said)?.is_some() {
-            kept.push((id, token, said));
+    let wrap = |said: &[(String, String)]| match asked.held {
+        true => held(said),
+        false => shown(said),
+    };
+    let (mut kept, mut shows) = (Vec::new(), Vec::new());
+    for (id, task, token, said, standing) in rows {
+        if carrier(tx, task, &said)?.is_none() {
+            continue;
         }
+        shows.push((token.clone(), said.clone()));
+        if standing || width(&wrap(&shows)) > asked.room {
+            break;
+        }
+        kept.push((id, token, said));
     }
     Ok(kept)
 }
@@ -241,7 +322,7 @@ pub(crate) fn asked(
         return Ok(Ok("[]".to_owned()));
     };
     settle(&tx, run)?;
-    let shown = waiting(&tx, run)?;
+    let shown = waiting(&tx, run, asked)?;
     let from = length(transcript.as_deref());
     for (id, ..) in &shown {
         tx.execute(
@@ -252,7 +333,8 @@ pub(crate) fn asked(
         )?;
     }
     let open: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM say_news WHERE run = ?1 AND read IS NULL AND ended IS NULL)",
+        "SELECT EXISTS (SELECT 1 FROM say_news
+           WHERE run = ?1 AND read IS NULL AND ended IS NULL AND later = 0)",
         [run],
         |row| row.get(0),
     )?;

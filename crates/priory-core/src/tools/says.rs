@@ -478,7 +478,7 @@ fn queue_say(
     hear(tx, prompt, said)?;
     spoke(tx, prompt, speaker)?;
     if let (Some(Speaker::Person), "running") = (speaker, state)
-        && crate::heard::keep(tx, task, prompt, text)?.is_some()
+        && crate::heard::keep(tx, task, prompt, text)?
     {
         return Ok(Ok(format!(
             "task {task} is in a turn: its agent sees it on its next tool call, else once the turn ends (prompt {prompt}; priory unsay {task} {prompt} takes it back until the agent sees it)"

@@ -78,7 +78,7 @@ pub fn task(db: &Connection, id: i64) -> rusqlite::Result<Option<Value>> {
             "heard",
             "SELECT prompt, said, created, offered AS shown, read,
                CASE WHEN read IS NOT NULL THEN 'read' WHEN ended IS NOT NULL THEN 'typed'
-                 ELSE 'waiting' END AS state
+                 WHEN later THEN 'later' ELSE 'waiting' END AS state
              FROM say_news WHERE task = ?1 ORDER BY id",
         ),
         (
