@@ -71,6 +71,7 @@ fn early_warnings(factory: &Factory) -> Vec<Problem> {
             warnings.push(problem(settings, settings.lines.field("private"), message));
         }
     }
+    warnings.extend(super::terms_warning(factory));
     warnings.extend(caps_warnings(factory));
     warnings.extend(usage_warnings(factory));
     warnings.extend(cloud_warnings(factory));

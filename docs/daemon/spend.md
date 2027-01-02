@@ -142,16 +142,17 @@ snapshot file names no account, so it counts for whichever account is logged in.
 
 A runner file can name other Claude accounts under
 [`accounts`](../reference/runners.md#accounts), each with its own config folder. The daemon keeps
-readings for each one, so the person sees every account's windows in one place. Only the main
-account, the daemon's own, holds or starts runs: no run uses another account yet, and no reading
-of another account holds or releases a run of `main`.
+readings for each one, so the person sees every account's windows in one place. With the default
+[`[accounts] pick = "main"`](../reference/factory.md#accounts), every run uses the main account,
+the daemon's own, and no reading of another account holds or releases a run.
 
 - Each account's readings are kept in `usage/<account>.json`, under its own
   `oauthAccount.accountUuid`. A folder whose `.claude.json` names no account has no readings.
 - Only the probe reads another account. It runs with that account's `CLAUDE_CONFIG_DIR`, and the
   [probe's](#the-probe) rules and limits count for each account on its own: a cap that holds for
-  want of a fresh reading, with work waiting, asks for a probe of that account too. No run waits
-  on another account's reading, so the daemon probes one at most once every 30 minutes. The
+  want of a fresh reading, with work waiting, asks for a probe of that account too. With
+  `pick = "main"`, no run waits on another account's reading, so the daemon probes one at most
+  once every 30 minutes. The
   snapshot file and a cap's `source` hold the person's own sessions, so they count for `main`
   alone.
 - A linked `settings.json` runs the person's status line command in another account's sessions
@@ -173,6 +174,59 @@ of another account holds or releases a run of `main`.
 `priory budget` shows one block per account, `main` first, and `GET /api/usage` gives each account
 its `name`. Another account's block says nothing of new runs: its `holds` is null. The web view's
 meters show the first account, `main`, alone.
+
+### Picking an account with room
+
+Anthropic's terms do not say whether a move to a second subscription when the first one is full
+is allowed, as [the design note](../design/multiple-accounts.md#what-anthropics-terms-say) reads
+them. So the daemon moves no run unless the factory sets `[accounts] pick = "room"`, and
+`priory check` prints a notice while it does.
+
+With `pick = "room"`, a run that starts a new session walks the accounts its agent may use, `main`
+first, then the runner file's order, and takes the first one that:
+
+- has finished Claude Code's first start in its folder, by `hasCompletedOnboarding` of its
+  `.claude.json`, which `priory accounts add` writes. Before it, a run would wait on Claude Code's
+  theme question;
+- has room under every usage cap, with the account's own
+  [`ceiling`](../reference/runners.md#accounts) in place of the cap's when its runner file entry
+  sets one. A `priory budget set` override still wins;
+- has a fresh reading of each capped window. Another account is never picked on a guess, whatever
+  a cap's `stale` says;
+- is signed in, by `loggedIn` of `claude auth status --json` with its `CLAUDE_CONFIG_DIR`. The
+  daemon asks it in the background, at most once a minute, and only for an account with room. It
+  keeps the last answer meanwhile. Until the first answer, the account's reason is `its login is
+  being checked`.
+
+The agent key [`accounts`](../reference/agents.md#accounts) names the accounts its runs may use, `"any"` when
+unset. A run whose agent names `connectors`, and a `claude-cloud` run, stay on `main`: their
+connectors and cloud environments belong to it. With `CLAUDE_CODE_OAUTH_TOKEN` or
+`ANTHROPIC_API_KEY` in the daemon's environment, every run stays on `main`, and the wait reason says
+why.
+
+The run starts with `CLAUDE_CONFIG_DIR` set to its account's folder. The daemon records its folder
+trust in that folder's `.claude.json`, and a [sandbox](sandboxes.md) binds that folder and the part
+of the main folder each of its links leads to. A run of `main` keeps the daemon's own folder, as
+before. `priory runs` names each run's account, and a reading that a run's status line sends
+counts for the account it runs on.
+
+When no account has room, the run waits, and its reason names each one, such as `waits: usage
+cap: no account this run may use has room: main: seven_day at 83% of its ceiling of 80%; second:
+signed out`. While new runs start on another account because `main` is full, the desk says so on
+one line, such as `new runs use second: main is at its seven_day ceiling`.
+
+A session stays on the account its first run started on. A resume, an answer, a wake of a kept
+process and a compaction of an idle shared session all take that account, whatever the keys say
+now. The queue asks that account alone for room: the task waits while its cap holds, even when
+`main` has room, and starts while it has room, even when the agent's `accounts` no longer names
+it. The tasks behind a waiting one still start. When that account can no longer take the session, because
+`pick` is back to `main`, a token is set, or the runner file no longer names it, the task waits
+and its reason says which: it never moves to another account. `priory revive` starts a new session,
+which picks again.
+
+A run's account is kept in the state database's `run_accounts`, one row per run of an account other
+than `main`. A release before it opens the file, ignores the rows, and starts and resumes every
+run on `main`.
 
 ### When readings disagree
 

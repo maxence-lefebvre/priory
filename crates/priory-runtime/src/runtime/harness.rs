@@ -103,6 +103,9 @@ pub struct Launch<'a> {
     /// The run starts from the short list rather than the daemon's environment, as a staged run
     /// does. Its `env` holds [`confined_env`].
     pub confined: bool,
+    /// The config folder of the Claude account the run uses, set as its `CLAUDE_CONFIG_DIR`; none
+    /// for the daemon's own.
+    pub account: Option<&'a Path>,
 }
 
 /// The variables a run that starts from the short list keeps, beside the ones Priory gives it.
@@ -219,7 +222,13 @@ pub trait Harness {
         false
     }
     /// Records the harness's trust in `worktree` and its `clone`, each a real path Priory owns.
-    fn grant_trust(&self, worktree: &Path, clone: &Path) -> Vec<crate::trust::Grant>;
+    /// `account` is the config folder of the run's Claude account, when it is not the daemon's.
+    fn grant_trust(
+        &self,
+        worktree: &Path,
+        clone: &Path,
+        account: Option<&Path>,
+    ) -> Vec<crate::trust::Grant>;
     /// Whether the harness's config still holds the trust `grant_trust` recorded.
     fn holds_trust(&self, worktree: &Path, clone: &Path) -> Result<bool, String>;
     /// A file the harness reads at start, and its text, which `launch` writes first.
@@ -232,7 +241,8 @@ pub trait Harness {
     }
     /// The harness's own home under the person's `home`: its login, sessions, transcripts and
     /// trusted folders, which a jailed run keeps, each with how the jail binds it.
-    fn own_home(&self, home: Option<&Path>) -> Vec<(PathBuf, Own)>;
+    /// `account` is the config folder of the run's Claude account, when it is not the daemon's.
+    fn own_home(&self, home: Option<&Path>, account: Option<&Path>) -> Vec<(PathBuf, Own)>;
     /// The variables that move the harness's own home, which a jailed run keeps.
     fn home_env(&self) -> &'static [&'static str];
 }
@@ -256,6 +266,26 @@ fn named_or(variable: &str, home: Option<&Path>, fallback: &str) -> Option<PathB
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .or_else(|| home.map(|home| home.join(fallback)))
+}
+
+/// Each link in the account folder `dir` other than `projects`, read-only, so the jail binds the
+/// part of the main folder it leads to.
+fn linked(dir: &Path) -> Vec<(PathBuf, Own)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_symlink()))
+        .filter(|entry| entry.file_name() != "projects")
+        .map(|entry| {
+            let own = match entry.path().is_dir() {
+                true => Own::Read,
+                false => Own::File,
+            };
+            (entry.path(), own)
+        })
+        .collect()
 }
 
 /// The factory's instructions, then the agent's own prompt.
@@ -289,13 +319,14 @@ impl Harness for ClaudeCode {
     /// Claude Code runs hooks, plugins, MCP servers and scripts that its settings, plugins and
     /// `.claude.json` name, so those stay read-only. It writes its transcripts in `projects`, and
     /// the scripts its shell sources in `session-env` and `shell-snapshots`, which stay in the jail.
-    fn own_home(&self, home: Option<&Path>) -> Vec<(PathBuf, Own)> {
-        let named = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty());
-        let Some(dir) = named
-            .clone()
-            .map(PathBuf::from)
-            .or_else(|| Some(home?.join(".claude")))
-        else {
+    /// Another account's folder links parts of the main one, so each link's target is bound too.
+    fn own_home(&self, home: Option<&Path>, account: Option<&Path>) -> Vec<(PathBuf, Own)> {
+        let named = account.map(PathBuf::from).or_else(|| {
+            std::env::var_os("CLAUDE_CONFIG_DIR")
+                .filter(|dir| !dir.is_empty())
+                .map(PathBuf::from)
+        });
+        let Some(dir) = named.clone().or_else(|| Some(home?.join(".claude"))) else {
             return Vec::new();
         };
         let mut own = vec![
@@ -304,6 +335,9 @@ impl Harness for ClaudeCode {
             (dir.join("shell-snapshots"), Own::Scratch),
             (dir.clone(), Own::Read),
         ];
+        if account.is_some() {
+            own.extend(linked(&dir));
+        }
         if named.is_none() {
             own.extend(home.map(|home| (home.join(".claude.json"), Own::File)));
         }
@@ -391,8 +425,16 @@ impl Harness for ClaudeCode {
 
     /// Claude 2.1.330 reads the trust of the exact folder before it walks up, and keys a
     /// worktree's project by its clone, so the two keys cover the versions in the table.
-    fn grant_trust(&self, worktree: &Path, clone: &Path) -> Vec<crate::trust::Grant> {
-        crate::trust::claude(&crate::servers::claude_config(), &[worktree, clone])
+    fn grant_trust(
+        &self,
+        worktree: &Path,
+        clone: &Path,
+        account: Option<&Path>,
+    ) -> Vec<crate::trust::Grant> {
+        let config = account.map_or_else(crate::servers::claude_config, |dir| {
+            dir.join(".claude.json")
+        });
+        crate::trust::claude(&config, &[worktree, clone])
     }
 
     fn holds_trust(&self, worktree: &Path, clone: &Path) -> Result<bool, String> {
@@ -459,7 +501,7 @@ impl Harness for ClaudeCode {
 pub struct Codex;
 
 impl Harness for Codex {
-    fn own_home(&self, home: Option<&Path>) -> Vec<(PathBuf, Own)> {
+    fn own_home(&self, home: Option<&Path>, _account: Option<&Path>) -> Vec<(PathBuf, Own)> {
         // Priory's trust profile stays read-only, so a run cannot turn it into a link the daemon
         // would write through.
         named_or("CODEX_HOME", home, ".codex")
@@ -535,7 +577,12 @@ impl Harness for Codex {
     }
 
     /// Codex keys trust on the repository root, which is the clone for every worktree.
-    fn grant_trust(&self, _worktree: &Path, clone: &Path) -> Vec<crate::trust::Grant> {
+    fn grant_trust(
+        &self,
+        _worktree: &Path,
+        clone: &Path,
+        _account: Option<&Path>,
+    ) -> Vec<crate::trust::Grant> {
         match named_or("CODEX_HOME", Some(&crate::servers::home()), ".codex") {
             Some(codex_home) => crate::trust::codex(&codex_home, clone),
             None => Vec::new(),

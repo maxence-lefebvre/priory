@@ -18,7 +18,7 @@ use crate::{
     deliver, embed, handler, hold, notify, overlap, progress, push, search, sections, stall,
     subscribe, summary, sweep,
 };
-use priory_factory::factory::{self, Backend, Factory, Harness, OnChange, PermissionMode, Session};
+use priory_factory::factory::{self, Backend, Factory, Harness, PermissionMode, Session};
 use priory_factory::outside::{self as lines, OutsideTool, SocketLine};
 use priory_intake::intake::{self, OUTPUT};
 use priory_intake::log::{self, Log};

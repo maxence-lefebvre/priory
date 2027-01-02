@@ -1,5 +1,5 @@
 use crate::trace::Trace;
-use priory_factory::factory::Effect;
+use priory_factory::factory::{Effect, Harness};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 
@@ -141,8 +141,13 @@ pub(crate) fn ended(
         ))
     } else if kind == Kind::Person {
         let (what, fix) = cause(error);
+        let account = crate::state::session_account(tx, session)?;
+        let on = match account.as_str() {
+            crate::plan_usage::accounts::MAIN => String::new(),
+            name => format!(" on account {name}"),
+        };
         Some(format!(
-            "run {} stopped on an API error: {what} ({error}). {fix}, then resume the task",
+            "run {}{on} stopped on an API error: {what} ({error}). {fix}, then resume the task",
             run.id
         ))
     } else if tries > WAITS.len() {
@@ -166,7 +171,13 @@ pub(crate) fn ended(
     }
     // A usage limit the daemon can see waits as a new run waits for its usage cap.
     let limited = kind == Kind::Limit
-        && crate::plan_usage::waits(&crate::plan_usage::verdicts(factory), harness).is_some();
+        && matches!(harness, Some(Harness::ClaudeCode | Harness::ClaudeCloud))
+        && {
+            let account = crate::state::session_account(tx, session)?;
+            crate::plan_usage::pick::Usage::of(factory)
+                .choose(crate::plan_usage::pick::Wanted::Session(&account))
+                .is_err()
+        };
     if limited {
         return crate::tools::rest(tx, trace, run.id, "capped", &carry_on(error))
             .map(|tmux| Some(Some(tmux)));

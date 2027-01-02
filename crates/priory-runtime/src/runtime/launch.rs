@@ -223,6 +223,11 @@ pub fn launch(harness: &dyn Harness, launch: &Launch) -> Result<(), NotStarted> 
             .arg(format!("XDG_RUNTIME_DIR={}", run.to_string_lossy()));
     }
     command.args(launch.env.iter().flat_map(|variable| ["-e", variable]));
+    if let Some(account) = launch.account {
+        command
+            .arg("-e")
+            .arg(format!("CLAUDE_CONFIG_DIR={}", account.display()));
+    }
     if let Some(folder) = launch.direnv {
         command
             .arg("-e")

@@ -32,6 +32,9 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `accounts` | list of tables | no | none | This machine's other Claude accounts, in the order the daemon tries them after `main`. See [Accounts](#accounts) | `[{ name = "second", dir = "~/.claude-second" }]` |
 | `accounts.name` | string | yes | | The account's name, the same on every runner that has the account | `"second"` |
 | `accounts.dir` | string | yes | | The account's config folder: `~/` and a path, or an absolute path | `"~/.claude-second"` |
+| `accounts.ceiling` | table | no | each cap's own | The account's own usage cap ceilings, in percent, 1 to 100, with `[accounts] pick = "room"` | `{ seven_day = 95 }` |
+| `accounts.ceiling.five_hour` | integer, 1 to 100 | no | the cap's own | The five-hour window's ceiling on this account | `90` |
+| `accounts.ceiling.seven_day` | integer, 1 to 100 | no | the cap's own | The seven-day window's ceiling on this account | `95` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 
@@ -85,8 +88,12 @@ accounts = [{ name = "second", dir = "~/.claude-second" }]
   signs a folder in or out, and never reads its credentials.
 
 [`priory accounts`](cli.md#priory-accounts) lists each account, whether it is signed in, and its
-readings. The daemon probes each account for them. No run uses an account other than `main` yet.
-See [spend.md](../daemon/spend.md#several-accounts).
+readings. The daemon probes each account for them. A run uses an account other than `main` only
+when `factory.toml` sets [`[accounts] pick = "room"`](factory.md#accounts): see
+[spend.md](../daemon/spend.md#picking-an-account-with-room).
+
+- `priory check` also refuses a `ceiling` outside 1 to 100, and `pick = "room"` when no runner file
+  names an account.
 
 ## Several runners
 

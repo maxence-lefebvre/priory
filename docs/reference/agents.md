@@ -21,6 +21,7 @@ from it.
 <!-- keys: top -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
+| `accounts` | `any` or array of strings | no | The Claude accounts of its runner the run may use, when `[accounts] pick = "room"`: `"any"`, or a list of names such as `["main", "second"]`, tried in the runner file's order with `main` first. `"any"` when unset. Not on an agent with `connectors`, a `claude-cloud` agent or a Codex agent, whose runs stay on `main`. |
 | `compactAt` | integer, at least 1 | no | The context size, in tokens, past which the daemon compacts the conversation between turns. |
 | `connectorSignIn` | boolean | no | Lets the run call an MCP server's `authenticate` and `complete_authentication` tools. Off by default: an unattended run that signs in clears the stored token every later run needs. |
 | `connectors` | array of strings | no | The claude.ai connectors the run gets, by the name claude.ai shows, such as `Linear`. A Claude Code run that names one loads no other connector's or server's tools. Claude Code only; none when unset. |
@@ -193,6 +194,23 @@ wrong.
 Each of them blocks the task, and `priory resume` checks again. A connector that needs a sign-in
 offers an `authenticate` tool, which the guard denies unless the agent sets `connectorSignIn` (see
 [guard.md](../daemon/guard.md#connector-sign-in)).
+
+### `accounts`
+
+With [`[accounts] pick = "room"`](factory.md#accounts), `accounts` names the Claude accounts of its
+runner that the agent's runs may use: `"any"`, the default, or a list such as `["main", "second"]`.
+They are tried in the runner file's order, with `main` first. See
+[spend.md](../daemon/spend.md#picking-an-account-with-room).
+
+```toml
+accounts = ["main", "second"]
+```
+
+`priory check` refuses:
+
+- `accounts` other than `["main"]` on an agent with `connectors`, or on a `claude-cloud` agent;
+- `accounts` on a Codex agent;
+- an empty list, and a name no runner file's `accounts` names.
 
 ### Investigators
 

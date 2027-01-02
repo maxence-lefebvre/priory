@@ -39,6 +39,8 @@ pub struct Account {
     /// The account's config folder, such as `"~/.claude-second"`: `~/` and a path, or an absolute
     /// path.
     pub dir: String,
+    /// Its own usage cap ceilings, such as `{ seven_day = 95 }`; each cap's own when unset.
+    pub ceiling: Option<super::AccountCeiling>,
 }
 
 impl Runner {
@@ -63,7 +65,7 @@ pub fn account_problems(accounts: &[Account]) -> Vec<String> {
     let mut problems = Vec::new();
     let mut names = std::collections::BTreeSet::new();
     let mut dirs: std::collections::BTreeMap<std::path::PathBuf, &str> = Default::default();
-    for Account { name, dir } in accounts {
+    for Account { name, dir, .. } in accounts {
         if name == "main" {
             problems.push(
                 "`accounts` names `main`, which is the daemon's own account and needs no entry"
@@ -249,6 +251,7 @@ mod tests {
         let second = Account {
             name: "second".to_owned(),
             dir: "~/.claude-second".to_owned(),
+            ceiling: None,
         };
         let text =
             "# This desktop.\nplatform = { os = \"linux\" }\n\n[memory]\ngive_up_after = \"30m\"\n";
@@ -259,6 +262,7 @@ mod tests {
         let third = Account {
             name: "third".to_owned(),
             dir: "/srv/claude \"third\"".to_owned(),
+            ceiling: None,
         };
         let runner: Runner = toml::from_str(&with_account(&added, &third).unwrap()).unwrap();
         assert_eq!(runner.accounts, [second.clone(), third]);

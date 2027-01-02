@@ -31,6 +31,11 @@ pub struct Account {
     pub same_as: Option<String>,
     /// Whether its folder is the main account's.
     pub main_folder: bool,
+    /// Its own usage cap ceilings, from its runner file entry.
+    pub ceiling: Option<priory_factory::factory::AccountCeiling>,
+    /// Whether its `.claude.json` says Claude Code's first start finished. The main account's
+    /// counts as finished: its runs start there today.
+    pub onboarded: bool,
 }
 
 impl Account {
@@ -202,17 +207,25 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         id: Some(main_id.clone()),
         same_as: None,
         main_folder: false,
+        ceiling: None,
+        onboarded: true,
     }];
     if daemon.token.is_some() {
         return accounts;
     }
-    for Entry { name, dir: folder } in named {
+    for Entry {
+        name,
+        dir: folder,
+        ceiling,
+    } in named
+    {
         let dir = folder_path(folder);
         let main_folder = dir == main_path;
         let id = match main_folder {
             true => Some(main_id.clone()),
             false => readings::identity(&dir.join(".claude.json")),
         };
+        let onboarded = main_folder || readings::onboarded(&dir.join(".claude.json"));
         let same_as = id.as_ref().and_then(|id| {
             accounts
                 .iter()
@@ -226,6 +239,8 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
             id,
             same_as,
             main_folder,
+            ceiling: *ceiling,
+            onboarded,
         });
     }
     accounts

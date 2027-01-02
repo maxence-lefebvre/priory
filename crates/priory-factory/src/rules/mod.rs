@@ -1,5 +1,6 @@
 //! The checks `priory check` runs on a factory, one file per topic.
 
+mod accounts;
 mod agents;
 mod bands;
 mod caps;
@@ -14,6 +15,7 @@ mod triggers;
 mod warnings;
 mod workflows;
 
+use accounts::*;
 use agents::*;
 use bands::*;
 use caps::*;

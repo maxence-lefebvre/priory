@@ -10,7 +10,7 @@ This note designs how a runner names several accounts, which runs may use each o
 picks one at a launch, and what the person sees. It starts with what Anthropic's terms say, since
 they decide how far the design may go.
 
-Status: slices 1 and 2 are on `main`.
+Status: slices 1 to 4 are on `main`.
 
 ## What Anthropic's terms say
 
@@ -144,8 +144,32 @@ Linux, with a config folder that never signed in.
     turned into a file.
     Claude Code loads no `CLAUDE.md` under a session's scratchpad, so run the script with `TMPDIR`
     outside one.
+11. An interactive Claude Code asks questions on its first start in a new folder, and a run in
+    tmux would wait on them for a person. `scripts/accounts/first-start.sh` starts `claude` in
+    tmux with the flags Priory gives a run, in a folder that never signed in, with a dummy API key
+    and a local server. Each start seeds the folder's `.claude.json` with one more key. Its output
+    on Claude Code 2.1.358, on Linux, on 2027-01-02:
+
+    ```text
+    a new folder: Choose the text style that looks best with your terminal
+    hasCompletedOnboarding: Trust this folder?
+    and folder trust: Detected a custom API key in your environment
+    and the dummy key approved: the prompt, ready for a task
+    ```
+
+    So `hasCompletedOnboarding: true` answers the theme question, and the folder trust that Priory
+    writes with `trust_worktrees` answers the next one. The API key question comes from the dummy
+    key alone: a signed-in folder runs with no key, and the daemon moves no run while one is set.
+    No permission mode adds a question: `manual`, `acceptEdits`, `plan`, `auto` and `dontAsk` each
+    reach the prompt. `priory accounts add` writes a `.claude.json` that holds only
+    `hasCompletedOnboarding`, and copies nothing of the main folder's. The pick skips a folder
+    that lacks the key, and `priory accounts` names it.
 
 Could not check:
+- Whether a real login adds a question that a dummy key cannot show, such as a notice for the
+  subscription. A dummy key signs in to nothing, so the script cannot show it. To rule it out,
+  the person runs `CLAUDE_CONFIG_DIR=~/.claude-second claude` once in each new folder after
+  `claude auth login`, and answers what it asks.
 - Whether two `claude` processes on two folders, signed in to two accounts, run at the same time
   without trouble. The docs imply it, through one login per folder, and clauth's docs say it works.
 - Whether `claude --resume` on another account continues a session that started on the first

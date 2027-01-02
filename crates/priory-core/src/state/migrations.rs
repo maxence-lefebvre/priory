@@ -867,3 +867,32 @@ fn a_file_at_281_counts_each_report_it_holds_as_read_and_the_release_before_stil
         "a report written after the upgrade is unread, and a later write keeps one read"
     );
 }
+
+#[test]
+fn a_file_at_284_keeps_its_runs_on_main_and_the_release_before_still_opens_it() {
+    let mut db = at(284);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+             (1, 'cli:a', 'bonjour', 'write', 'running', 'cli', 'e');
+           INSERT INTO runs (id, task, step, tmux, session, ended) VALUES
+             (1, 1, 'write', 'priory-1', 'old', '2027-01-01T00:00:00Z'),
+             (2, 1, 'write', 'priory-1', 'new', NULL);"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+    db.execute(
+        "INSERT INTO run_accounts (run, name, identity) VALUES (2, 'second', 'acct-2')",
+        [],
+    )
+    .unwrap();
+
+    assert_eq!(
+        floor_after(284, 230),
+        230,
+        "285 keeps the oldest schema that opens it"
+    );
+    assert_eq!(super::session_account(&db, "old").unwrap(), "main");
+    assert_eq!(super::session_account(&db, "new").unwrap(), "second");
+    assert_eq!(super::session_account(&db, "none").unwrap(), "main");
+}

@@ -119,8 +119,20 @@ pub fn account() -> String {
 
 /// The `oauthAccount.accountUuid` of the Claude config file `path`, if it names one.
 pub fn identity(path: &Path) -> Option<String> {
+    config(path)?.0
+}
+
+/// Whether the Claude config file `path` says Claude Code's first start finished, by
+/// `hasCompletedOnboarding`. Before it, an interactive start asks for a theme, where a run in tmux
+/// would wait for a person.
+pub fn onboarded(path: &Path) -> bool {
+    config(path).is_some_and(|(_, onboarded)| onboarded)
+}
+
+/// The account id and the first start's end that the Claude config file `path` gives.
+fn config(path: &Path) -> Option<(Option<String>, bool)> {
     // The config can hold megabytes, so it is read again only once it changed.
-    type Known = BTreeMap<PathBuf, (SystemTime, Option<String>)>;
+    type Known = BTreeMap<PathBuf, (SystemTime, (Option<String>, bool))>;
     static KNOWN: Mutex<Known> = Mutex::new(BTreeMap::new());
     let modified = std::fs::metadata(path)
         .and_then(|file| file.modified())
@@ -128,18 +140,25 @@ pub fn identity(path: &Path) -> Option<String> {
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, account)) = known.get(path)
+    if let Some((at, read)) = known.get(path)
         && *at == modified
     {
-        return account.clone();
+        return Some(read.clone());
     }
-    let account = std::fs::read_to_string(path)
+    let config = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|config| named(&config["oauthAccount"]["accountUuid"]));
-    known.insert(path.to_owned(), (modified, account.clone()));
-    account
+        .unwrap_or_default();
+    let read = (
+        named(&config["oauthAccount"]["accountUuid"]),
+        config[ONBOARDED] == Value::Bool(true),
+    );
+    known.insert(path.to_owned(), (modified, read.clone()));
+    Some(read)
 }
+
+/// The key of a Claude config file that says Claude Code's first start finished.
+pub const ONBOARDED: &str = "hasCompletedOnboarding";
 
 /// An account id fit for a file name.
 fn named(value: &Value) -> Option<String> {
@@ -292,24 +311,27 @@ pub(crate) fn failed(home: &Path, account: &str, why: &str, now: Timestamp) {
     }
 }
 
-/// Keeps the reading a run's status line sent, as a reading of this machine's account, the one
-/// the run uses. It refuses a line whose session is no live run that Priory started.
+/// Keeps the reading a run's status line sent, as a reading of the account the run uses. It
+/// refuses a line whose session is no live run that Priory started, and one from another folder
+/// than its account's.
 pub(crate) fn sent(
     db: &Connection,
     home: &Path,
     line: &Line,
     now: Timestamp,
 ) -> rusqlite::Result<Result<(), String>> {
-    let live = db
+    let live: Option<(Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT 1 FROM runs WHERE session = ?1 AND ended IS NULL",
+            "SELECT run_accounts.name, run_accounts.identity
+             FROM runs LEFT JOIN run_accounts ON run_accounts.run = runs.id
+             WHERE runs.session = ?1 AND runs.ended IS NULL ORDER BY runs.id DESC LIMIT 1",
             [&line.usage.session],
-            |_| Ok(()),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    if live.is_none() {
+    let Some((name, recorded)) = live else {
         return Ok(Err("its session is no live run".to_owned()));
-    }
+    };
     let main = super::accounts::Daemon::own().main_folder();
     let from = line
         .usage
@@ -317,6 +339,16 @@ pub(crate) fn sent(
         .as_deref()
         .filter(|dir| !dir.is_empty());
     let from = from.unwrap_or("~/.claude");
+    if let Some(name) = name {
+        let signed = identity(&folder_path(from).join(".claude.json"));
+        let Some(identity) = recorded.filter(|recorded| signed.as_ref() == Some(recorded)) else {
+            return Ok(Err(format!(
+                "it comes from {from}, which is not signed in to the account of {name}"
+            )));
+        };
+        return Ok(parse(&line.usage.reading.to_string())
+            .and_then(|snapshot| keep(home, &identity, &snapshot, Origin::Run, now)));
+    }
     if folder_path(from) != folder_path(&main) {
         return Ok(Err(format!(
             "it comes from {from}, not the main account's folder, {main}"

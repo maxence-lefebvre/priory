@@ -237,6 +237,7 @@ fn launch_of<'a>(home: &'a Path, servers: &'a Servers, tools: crate::mcp::Tools)
         trust: false,
         direnv: None,
         confined: false,
+        account: None,
     }
 }
 

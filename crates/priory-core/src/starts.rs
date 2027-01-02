@@ -2,11 +2,10 @@
 //! share: the pause, the runner's filters, spend caps, usage caps, the review limit and
 //! `max_running`.
 
-use crate::plan_usage::Verdict;
+use crate::plan_usage::pick::{Usage, Wanted};
 use crate::spend::{Book, Scope};
-use priory_factory::factory::{Factory, Harness};
+use priory_factory::factory::{Agent, Checkout, Factory, Harness, OnChange, Session, Step};
 use priory_factory::filters::Labels;
-use priory_factory::usage::PlanWindow;
 use rusqlite::Connection;
 
 /// The factory-wide state the checks read once per pass.
@@ -15,7 +14,7 @@ pub(crate) struct Checks<'f> {
     runner: Option<&'f str>,
     paused: Option<String>,
     book: Book,
-    usage: Vec<(PlanWindow, Verdict)>,
+    usage: Usage,
     abbots: crate::abbots::caps::Ledger,
 }
 
@@ -52,6 +51,11 @@ pub(crate) struct Start<'a> {
     pub band: Option<&'a str>,
     pub batch: Option<i64>,
     pub harness: Option<&'a Harness>,
+    /// Its agent, whose `accounts` and connectors say which Claude accounts its run may use.
+    pub agent: Option<&'a Agent>,
+    /// The account of the Claude session its run resumes, which it stays on; none for a new
+    /// session, which takes the first account its agent may use with room.
+    pub session: Option<&'a str>,
     /// Its first run: the pause and the review limit hold only that one.
     pub new_work: bool,
     /// Ready again after a lifted hold or a revive, which the pause holds too.
@@ -74,7 +78,7 @@ impl<'f> Checks<'f> {
             paused: crate::state::paused(db)?,
             abbots: crate::abbots::caps::Ledger::read(db, &plan, now)?,
             book: Book::new(factory),
-            usage: crate::plan_usage::verdicts(factory),
+            usage: Usage::of(factory),
         })
     }
 
@@ -118,8 +122,17 @@ impl<'f> Checks<'f> {
         if let Some(reason) = self.abbot_waits(db, start)? {
             return Ok(Some(Wait::own(reason)));
         }
-        if let Some(reason) = crate::plan_usage::waits(&self.usage, start.harness) {
-            return Ok(Some(Wait::factory(reason)));
+        match start.session {
+            Some(account) => {
+                if let Err(reason) = self.usage.choose(Wanted::Session(account)) {
+                    return Ok(Some(Wait::own(format!("waits: {reason}"))));
+                }
+            }
+            None => {
+                if let Some(reason) = self.usage.waits(start.harness, start.agent) {
+                    return Ok(Some(Wait::factory(format!("waits: {reason}"))));
+                }
+            }
         }
         if start.new_work {
             let scope = (start.lane, start.batch, start.band);
@@ -166,30 +179,127 @@ impl<'f> Checks<'f> {
         }))
     }
 
-    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap for
-    /// `harness`, then `checking`, as `waits` checks them. A wake needs no room and holds no lane.
+    /// Why a wake of `task` into its kept process waits, if it does: a spend cap, a usage cap of
+    /// the account its `session` runs on for `harness`, then `checking`, as `waits` checks them. A
+    /// wake needs no room and holds no lane.
     pub(crate) fn wake(
         &self,
         db: &Connection,
         task: i64,
         (trigger, lane): (&str, Option<&str>),
-        harness: Option<&Harness>,
+        (harness, session): (Option<&Harness>, &str),
         checking: impl FnOnce() -> Option<String>,
     ) -> rusqlite::Result<Option<String>> {
         if let Some((reason, _)) = crate::spend::waits(db, &self.book, Some(task), (trigger, lane))?
         {
             return Ok(Some(reason));
         }
-        Ok(crate::plan_usage::waits(&self.usage, harness).or_else(checking))
+        if !matches!(harness, Some(Harness::ClaudeCode | Harness::ClaudeCloud)) {
+            return Ok(checking());
+        }
+        let account = crate::state::session_account(db, session)?;
+        let waits = self.usage.choose(Wanted::Session(&account)).err();
+        Ok(waits
+            .map(|reason| format!("waits: {reason}"))
+            .or_else(checking))
     }
 
     /// Why a usage cap holds any new run now, whatever its agent: the picker reads a stale or
     /// missing reading as no headroom.
     pub(crate) fn usage_holds(&self) -> Option<String> {
-        self.usage.iter().find_map(|(_, verdict)| match verdict {
-            Verdict::Holds { reason, .. } => Some(format!("waits: {reason}")),
-            _ => None,
-        })
+        self.usage
+            .holds_every_run()
+            .map(|reason| format!("waits: {reason}"))
+    }
+}
+
+/// The session a run of agent `name` at `step` of `task` resumes, before its harness is asked,
+/// and what changed in a shared agent since that session started. `turn` is the open debate's
+/// session for its speaker when the step debates. `changed` says what changed since a shared
+/// session started. The start and the queue both ask it, so the queue gates a resume on the
+/// account its session runs on.
+pub(crate) fn resumed(
+    db: &Connection,
+    task: i64,
+    step: &Step,
+    (name, agent): (&str, &Agent),
+    turn: Option<Option<String>>,
+    changed: impl FnOnce(&str) -> rusqlite::Result<Option<String>>,
+) -> rusqlite::Result<(Option<String>, Option<String>)> {
+    use crate::state;
+    let detached = step.checkout == Checkout::Detached;
+    // A run in a detached checkout reads the change afresh, never another run's conversation.
+    let shared = matches!(agent.session, Session::Shared) && !detached;
+    // With `freshAfterIdle`, another task may have started a newer shared session while this one slept.
+    let own = match (&turn, agent.fresh_after_idle) {
+        (None, Some(_)) if shared => state::own_shared(db, task, name)?,
+        _ => None,
+    };
+    // A session of another harness cannot be resumed, so the task takes the shared path instead.
+    let codex = matches!(agent.harness, Harness::Codex);
+    let own = match own {
+        Some(session) if state::thread(db, &session)?.is_some() == codex => Some(session),
+        _ => None,
+    };
+    let resumed = match turn {
+        Some(resume) => resume,
+        None if detached => None,
+        None if own.is_some() => own.clone(),
+        None if shared => state::shared(db, name)?,
+        None => state::resumable(db, task, name)?,
+    };
+    let changed = match &resumed {
+        Some(session) if shared => changed(session)?,
+        _ => None,
+    };
+    let idle = match (&resumed, agent.fresh_after_idle) {
+        (Some(session), Some(after)) if shared && own.is_none() => {
+            state::idle_past(db, session, after)?
+        }
+        _ => false,
+    };
+    let fresh = idle || (changed.is_some() && agent.on_change == OnChange::Fresh);
+    Ok((resumed.filter(|_| !fresh), changed))
+}
+
+/// What `harness` resumes for the `resumed` session: a Codex thread or a Claude session, none when
+/// the session belongs to the other harness.
+pub(crate) fn resume_of(
+    db: &Connection,
+    resumed: Option<&str>,
+    harness: &Harness,
+) -> rusqlite::Result<Option<String>> {
+    Ok(match (resumed, harness) {
+        (Some(session), Harness::Codex) => crate::state::thread(db, session)?,
+        (Some(session), Harness::ClaudeCode | Harness::ClaudeCloud) => {
+            crate::state::thread(db, session)?
+                .is_none()
+                .then(|| session.to_owned())
+        }
+        (None, _) => None,
+    })
+}
+
+/// The account of the Claude session a run of agent `name` at `step` resumes, when it resumes one:
+/// the queue gates its start on that account alone. A changed definition is taken as unchanged,
+/// so a run that starts afresh for it finds out at its start, which checks its account again.
+pub(crate) fn session_account(
+    db: &Connection,
+    task: i64,
+    step: &Step,
+    (name, agent): (&str, &Agent),
+) -> rusqlite::Result<Option<String>> {
+    if !matches!(agent.harness, Harness::ClaudeCode) {
+        return Ok(None);
+    }
+    let turn = match &step.debate {
+        Some(_) => Some(crate::debate::resumes(db, task, step, name)?),
+        None => None,
+    };
+    let (resumed, _) = resumed(db, task, step, (name, agent), turn, |_| Ok(None))?;
+    match resume_of(db, resumed.as_deref(), &agent.harness)? {
+        Some(session) => crate::state::session_account(db, &session).map(Some),
+        None => Ok(None),
     }
 }
 

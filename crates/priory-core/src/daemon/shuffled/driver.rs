@@ -1343,6 +1343,7 @@ impl Shuffle {
                     checkout: None,
                     instructions: None,
                     review: None,
+                    account: None,
                 },
             )
             .expect("the run starts");

@@ -73,6 +73,24 @@ pub(crate) struct NewRun<'a> {
     /// What a run in a detached checkout reads after the step's prompt: the checkout, the brief and
     /// the diff.
     pub review: Option<&'a str>,
+    /// The Claude account it starts on, by name and id, when it is not the main one.
+    pub account: Option<(&'a str, Option<&'a str>)>,
+}
+
+/// The name of the Claude account the first run of `session` started on: `main` when it recorded
+/// none, as every run before `[accounts]` did.
+pub(crate) fn session_account(db: &Connection, session: &str) -> rusqlite::Result<String> {
+    let name: Option<Option<String>> = db
+        .query_row(
+            "SELECT run_accounts.name FROM runs LEFT JOIN run_accounts ON run_accounts.run = runs.id
+             WHERE runs.session = ?1 ORDER BY runs.id LIMIT 1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(name
+        .flatten()
+        .unwrap_or_else(|| crate::plan_usage::accounts::MAIN.to_owned()))
 }
 
 /// The agent's shared session, once a run of it reached `SessionStart`, which every task resumes.
@@ -221,6 +239,12 @@ pub(crate) fn start(db: &mut Connection, run: &NewRun) -> rusqlite::Result<i64> 
         tx.execute(
             "INSERT INTO run_checkouts (run, path) VALUES (?1, ?2)",
             params![id, checkout],
+        )?;
+    }
+    if let Some((name, identity)) = run.account {
+        tx.execute(
+            "INSERT INTO run_accounts (run, name, identity) VALUES (?1, ?2, ?3)",
+            params![id, name, identity],
         )?;
     }
     tx.execute(
