@@ -193,6 +193,27 @@ pub(crate) fn turn(
     })
 }
 
+/// The session the open debate at `step` of `task` resumes for its speaker `agent`, as `turn`
+/// gives it, read without opening a debate.
+pub(crate) fn resumes(
+    db: &Connection,
+    task: i64,
+    step: &Step,
+    agent: &str,
+) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        &crate::state::unlost(
+            "SELECT runs.session AS session FROM runs JOIN debates ON debates.id = runs.debate
+             WHERE debates.task = ?1 AND debates.step = ?2 AND debates.ended IS NULL
+             AND runs.agent = ?3 AND runs.ready = 1
+             ORDER BY runs.id DESC LIMIT 1",
+        ),
+        params![task, step.id, agent],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
 /// A position's verdict, argument and concession, or why `position` refuses them.
 fn parse(arguments: &Value, step: &Step) -> Result<(String, String, Option<String>), String> {
     let text = |name: &str| match &arguments[name] {

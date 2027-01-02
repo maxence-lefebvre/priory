@@ -41,7 +41,7 @@ fn runner(name: &str, kept: &[(&str, String)], env: Option<&[(&str, &str)]>) -> 
         fs::set_permissions(setup.dir.join(folder), owner_only).unwrap();
         fs::write(
             setup.dir.join(folder).join(".claude.json"),
-            r#"{"oauthAccount": {"accountUuid": "acct-2", "emailAddress": "person@example.com"}}"#,
+            r#"{"oauthAccount": {"accountUuid": "acct-2", "emailAddress": "person@example.com"}, "hasCompletedOnboarding": true}"#,
         )
         .unwrap();
     }

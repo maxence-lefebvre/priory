@@ -98,6 +98,13 @@ pub(crate) fn accounts(args: Vec<String>) -> ExitCode {
         if let Some(exposed) = entry["exposed"].as_str() {
             println!("{}: {exposed}", account.name);
         }
+        if entry["onboarded"] == false {
+            println!(
+                "{}: {}",
+                account.name,
+                folders::first_start(&account.folder)
+            );
+        }
         for drift in entry["drift"].as_array().into_iter().flatten() {
             println!(
                 "{} drifted: {}",
@@ -152,6 +159,7 @@ fn listed(account: &Account, home: &Path, main: &Path, now: Timestamp) -> Value 
         "windows": windows,
         "drift": drift,
         "exposed": exposed,
+        "onboarded": account.onboarded,
     })
 }
 
@@ -197,6 +205,7 @@ fn added(factory: &factory::Factory, name: &str, folder: &str) -> Result<String,
     let entry = factory::Account {
         name: name.to_owned(),
         dir: folder.clone(),
+        ceiling: None,
     };
     let mut all = runner.value.accounts.clone();
     all.push(entry.clone());

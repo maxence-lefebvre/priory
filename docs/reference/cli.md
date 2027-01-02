@@ -657,9 +657,9 @@ Each line holds the account's name, its config folder, whether it is signed in, 
 
 An account signed in to the same account as an earlier one, or whose folder is the main one, shows that one's readings, with a notice. `main` is the daemon's own account, as the daemon last recorded it: a shell whose `CLAUDE_CONFIG_DIR` differs gets a notice. With `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` set in the daemon's environment, every folder would read one account: it says so, and the daemon probes only `main`. No run uses an account other than `main` yet.
 
-After the table, one line per part of another account's folder that no longer links to the main account's, such as `second drifted: settings.json is a file, not a link to ...`. It repairs nothing. A line such as `second: ... is open to its group or others` names a folder that another user owns, or that its group or others can open. While another account's folder names a `statusLine`, a notice says that the snapshot file counts for `main` only when it names `main`'s folder in `config_dir`.
+After the table, one line per part of another account's folder that no longer links to the main account's, such as `second drifted: settings.json is a file, not a link to ...`. It repairs nothing. A line such as `second: ... is open to its group or others` names a folder that another user owns, or that its group or others can open. A line such as `second: ... has not finished Claude Code's first start` names a folder whose `.claude.json` lacks `hasCompletedOnboarding`, where a run would wait on Claude Code's theme question, with the command that finishes it. While another account's folder names a `statusLine`, a notice says that the snapshot file counts for `main` only when it names `main`'s folder in `config_dir`.
 
-`add` makes `FOLDER` the config folder of the account `NAME`. It creates the folder for its owner only, links `settings.json`, `CLAUDE.md`, `skills`, `agents`, `commands`, `plugins` and `projects` to the main account's, each that the main folder holds, and adds the entry to this machine's runner file as an `[[accounts]]` table. It refuses a folder that another user owns or that its group or others can open, a folder that holds a `.credentials.json` or any part it would link, a name or folder that `priory check` would refuse, and a runner file that gives `accounts` as an inline list or is not TOML. A folder signed in with another tool takes an entry added to the runner file by hand, and `priory accounts` then lists each part it lacks. After a failure it removes what it made. It prints the `claude auth login` command to sign the folder in, and signs in to nothing itself. Only a person runs `add`: it refuses inside a run.
+`add` makes `FOLDER` the config folder of the account `NAME`. It creates the folder for its owner only, links `settings.json`, `CLAUDE.md`, `skills`, `agents`, `commands`, `plugins` and `projects` to the main account's, each that the main folder holds, writes a `.claude.json` that holds only `hasCompletedOnboarding`, when the folder has none, and adds the entry to this machine's runner file as an `[[accounts]]` table. It refuses a folder that another user owns or that its group or others can open, a folder that holds a `.credentials.json` or any part it would link, a name or folder that `priory check` would refuse, and a runner file that gives `accounts` as an inline list or is not TOML. A folder signed in with another tool takes an entry added to the runner file by hand, and `priory accounts` then lists each part it lacks. After a failure it removes what it made. It prints the `claude auth login` command to sign the folder in, and signs in to nothing itself. Only a person runs `add`: it refuses inside a run.
 
 | Flag | Meaning |
 | ---- | ------- |
@@ -1375,9 +1375,9 @@ See [Marks](label.md) and [Comment verdicts, edge rates and the weakest step](..
 
 Prints every run, one row each.
 
-A row holds its id, task, step, tmux session, harness session (a Codex run's thread), started, ended, how it ended, the hash and kit commit of the factory's skills, instructions and memories it got, the commit of the memories repository it got, and the sandbox its agent started in, or `-`.
+A row holds its id, task, step, tmux session, harness session (a Codex run's thread), started, ended, how it ended, the hash and kit commit of the factory's skills, instructions and memories it got, the commit of the memories repository it got, the sandbox its agent started in, or `-`, and the Claude account it ran on, `main` unless `[accounts] pick = "room"` started it on another.
 
-`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model, tokens and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes).
+`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model, tokens, `account` and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes).
 
 A value Priory did not measure is `null`, never 0: a run outside a scope has `null` for all but `disk`. `priory task TASK --json` shows the same `usage` on each of its runs, and the task's own `usage`: CPU and IO summed over its runs, the highest `memory_peak`, and the `disk` of its last run that measured one.
 
@@ -1385,7 +1385,7 @@ A value Priory did not measure is `null`, never 0: a run outside a scope has `nu
 | ---- | ------- |
 | `--json` | Prints JSON |
 
-See [Skills, instructions and memories: What a run records](../daemon/skills.md#what-a-run-records), [Sandboxes](../daemon/sandboxes.md) and [Room: What each run used](../daemon/room.md#what-each-run-used).
+See [Skills, instructions and memories: What a run records](../daemon/skills.md#what-a-run-records), [Sandboxes](../daemon/sandboxes.md), [Room: What each run used](../daemon/room.md#what-each-run-used) and [Spend caps: Picking an account with room](../daemon/spend.md#picking-an-account-with-room).
 
 ### `priory outbox`
 

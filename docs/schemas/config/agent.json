@@ -3,6 +3,33 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "Allowed": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/AnyAccount"
+            }
+          ],
+          "description": "`\"any\"`: every account of the runner."
+        },
+        {
+          "description": "Those accounts only, such as `[\"main\", \"second\"]`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "The agent key `accounts`: the runner accounts its runs may use, in the runner file's order."
+    },
+    "AnyAccount": {
+      "description": "The word `any`.",
+      "enum": [
+        "any"
+      ],
+      "type": "string"
+    },
     "Harness": {
       "description": "The coding agent CLI that runs an agent.",
       "oneOf": [
@@ -93,6 +120,17 @@
   },
   "description": "The frontmatter of `agents/<name>/agent.md`: who runs a model step. The Markdown after it is\nthe agent's instructions.",
   "properties": {
+    "accounts": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Allowed"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The Claude accounts of its runner the run may use, when `[accounts] pick = \"room\"`: `\"any\"`,\nor a list of names such as `[\"main\", \"second\"]`, tried in the runner file's order with\n`main` first. `\"any\"` when unset. Not on an agent with `connectors`, a `claude-cloud` agent\nor a Codex agent, whose runs stay on `main`."
+    },
     "compactAt": {
       "description": "The context size, in tokens, past which the daemon compacts the conversation between turns.",
       "format": "uint64",

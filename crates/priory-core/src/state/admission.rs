@@ -141,8 +141,8 @@ pub(crate) fn admissible<'r>(
             continue;
         }
         let kept = crate::kept::of(db, admission.task)?
-            .is_some_and(|kept| crate::kept::carries(factory, &kept, step));
-        if kept {
+            .filter(|kept| crate::kept::carries(factory, kept, step));
+        if let Some(kept) = kept {
             let harness = step
                 .agent
                 .as_ref()
@@ -152,7 +152,7 @@ pub(crate) fn admissible<'r>(
                 db,
                 admission.task,
                 (&admission.trigger, admission.lane.as_deref()),
-                harness,
+                (harness, &kept.session),
                 || checking(&admission),
             )?;
             let Some(reason) = waits else {
@@ -193,6 +193,13 @@ pub(crate) fn admissible<'r>(
         let new_work = admission.fresh && !helper;
         // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
         let restarted = admission.restarted && !helper;
+        // A resumed session stays on its account, so only that account's room counts for it.
+        let session = match (busy.is_none(), agent) {
+            (true, Some((name, agent))) => {
+                crate::starts::session_account(db, admission.task, step, (name, agent))?
+            }
+            _ => None,
+        };
         let busy = match busy {
             Some(reason) => Some(reason),
             None => checks
@@ -205,6 +212,8 @@ pub(crate) fn admissible<'r>(
                         band: admission.band.as_deref(),
                         batch: admission.batch,
                         harness: agent.map(|(_, agent)| &agent.harness),
+                        agent: agent.map(|(_, agent)| agent),
+                        session: session.as_deref(),
                         new_work,
                         restarted,
                         helper,

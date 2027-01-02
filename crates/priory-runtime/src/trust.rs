@@ -58,9 +58,16 @@ pub struct Grant {
 /// Records `harness`'s trust in `worktree` of `repo` and in its clone, both under Priory `home`.
 /// A path outside `home/worktrees/<repo>`, `home/checkouts` or `home/repos/<repo>` gets a refused
 /// grant only.
-pub fn grant(harness: &dyn Harness, home: &Path, repo: &str, worktree: &Path) -> Vec<Grant> {
+/// `account` is the config folder of the run's Claude account, when it is not the daemon's.
+pub fn grant(
+    harness: &dyn Harness,
+    home: &Path,
+    repo: &str,
+    worktree: &Path,
+    account: Option<&Path>,
+) -> Vec<Grant> {
     match own(home, repo, worktree) {
-        Ok((worktree, clone)) => harness.grant_trust(&worktree, &clone),
+        Ok((worktree, clone)) => harness.grant_trust(&worktree, &clone, account),
         Err(why) => vec![Grant {
             path: worktree.to_path_buf(),
             file: PathBuf::new(),
@@ -72,7 +79,12 @@ pub fn grant(harness: &dyn Harness, home: &Path, repo: &str, worktree: &Path) ->
 
 /// Records `harness`'s trust in `folder`, an investigator's folder under Priory `home`, as its own
 /// root. Any other path gets a refused grant only.
-pub fn grant_consult(harness: &dyn Harness, home: &Path, folder: &Path) -> Vec<Grant> {
+pub fn grant_consult(
+    harness: &dyn Harness,
+    home: &Path,
+    folder: &Path,
+    account: Option<&Path>,
+) -> Vec<Grant> {
     let own = fs::canonicalize(folder)
         .and_then(|folder| Ok((folder, fs::canonicalize(home)?)))
         .map_err(|error| format!("{}: {error}", folder.display()))
@@ -85,7 +97,7 @@ pub fn grant_consult(harness: &dyn Harness, home: &Path, folder: &Path) -> Vec<G
             )),
         });
     match own {
-        Ok(folder) => harness.grant_trust(&folder, &folder),
+        Ok(folder) => harness.grant_trust(&folder, &folder, account),
         Err(why) => vec![Grant {
             path: folder.to_path_buf(),
             file: PathBuf::new(),

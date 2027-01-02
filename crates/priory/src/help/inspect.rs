@@ -9,10 +9,11 @@ pub const COMMANDS: &[Command] = &[
 
 A row holds its id, task, step, tmux session, harness session (a Codex run's thread), started,
 ended, how it ended, the hash and kit commit of the factory's skills, instructions and memories it
-got, the commit of the memories repository it got, and the sandbox its agent started in, or `-`.
+got, the commit of the memories repository it got, the sandbox its agent started in, or `-`, and
+the Claude account it ran on, `main` unless `[accounts] pick = "room"` started it on another.
 
 `priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome,
-model, tokens and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in
+model, tokens, `account` and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in
 microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes).
 
 A value Priory did not measure is `null`, never 0: a run outside a scope has `null` for all but
@@ -23,6 +24,7 @@ that measured one."#,
             "daemon/skills.md#what-a-run-records",
             "daemon/sandboxes.md",
             "daemon/room.md#what-each-run-used",
+            "daemon/spend.md#picking-an-account-with-room",
         ],
         flags: &[("--json", "prints JSON")],
     },

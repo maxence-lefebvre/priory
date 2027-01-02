@@ -519,12 +519,15 @@ so, and the daemon probes only `main`. No run uses an account other than `main` 
 After the table, one line per part of another account's folder that no longer links to the main
 account's, such as `second drifted: settings.json is a file, not a link to ...`. It repairs
 nothing. A line such as `second: ... is open to its group or others` names a folder that another
-user owns, or that its group or others can open. While another account's folder names a `statusLine`, a notice says that the snapshot file
+user owns, or that its group or others can open. A line such as `second: ... has not finished
+Claude Code's first start` names a folder whose `.claude.json` lacks `hasCompletedOnboarding`,
+where a run would wait on Claude Code's theme question, with the command that finishes it. While another account's folder names a `statusLine`, a notice says that the snapshot file
 counts for `main` only when it names `main`'s folder in `config_dir`.
 
 `add` makes `FOLDER` the config folder of the account `NAME`. It creates the folder for its owner
 only, links `settings.json`, `CLAUDE.md`, `skills`, `agents`, `commands`, `plugins` and `projects`
-to the main account's, each that the main folder holds, and adds the entry to this machine's runner
+to the main account's, each that the main folder holds, writes a `.claude.json` that holds only
+`hasCompletedOnboarding`, when the folder has none, and adds the entry to this machine's runner
 file as an `[[accounts]]` table. It refuses a folder that another user owns or that its group or
 others can open, a folder that holds a `.credentials.json` or any part it would link, a name or
 folder that `priory check` would refuse, and a runner file that gives `accounts` as an inline list

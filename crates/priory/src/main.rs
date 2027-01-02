@@ -187,9 +187,10 @@ fn main() -> ExitCode {
         Some("serve") => serve_http(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("runs") => match (args.next(), args.next()) {
             (None, _) => list(
-                "id\ttask\tstep\ttmux\tsession\tstarted\tended\tend\tkit\tcommit\tmemories\tsandbox",
+                "id\ttask\tstep\ttmux\tsession\tstarted\tended\tend\tkit\tcommit\tmemories\tsandbox\taccount",
                 "SELECT id, task, step, tmux, coalesce(thread, session), started, ended, ended_as, kit_hash,
-                   kit_commit, memories_commit, sandbox
+                   kit_commit, memories_commit, sandbox,
+                   coalesce((SELECT name FROM run_accounts WHERE run = runs.id), 'main')
                  FROM runs ORDER BY id",
             ),
             (Some(flag), None) if flag == "--json" => runs_json(),

@@ -5,7 +5,7 @@
 use priory_factory::factory::folder_path;
 use serde_json::Value;
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// The parts of the main account's folder that another account's folder links to. Claude Code
@@ -22,6 +22,14 @@ pub const PARTS: [&str; 7] = [
 
 /// The file that holds a folder's login on Linux.
 const CREDENTIALS: &str = ".credentials.json";
+
+/// Why the account of `folder` takes no run before Claude Code's first start there finished, and
+/// the command that finishes it. Its theme question would wait for a person in a run's tmux.
+pub fn first_start(folder: &str) -> String {
+    format!(
+        "{folder} has not finished Claude Code's first start, whose theme question a run would wait on: run CLAUDE_CONFIG_DIR={folder} claude once and pick a theme"
+    )
+}
 
 /// What `set_up` made, so a later failure can take it away again.
 #[derive(Debug)]
@@ -45,7 +53,9 @@ impl Made {
 }
 
 /// Makes `folder` another account's config folder: creates it for its owner only when it is
-/// missing, and links each of `PARTS` that `main` holds to it. It refuses a folder that holds a
+/// missing, links each of `PARTS` that `main` holds to it, and writes a `.claude.json` that says
+/// Claude Code's first start finished when it has none. It copies nothing of the main folder's
+/// login or state. It refuses a folder that holds a
 /// credential file or any part it would link, and then changes nothing. After a failure it leaves
 /// nothing it made.
 pub fn set_up(main: &Path, folder: &Path) -> Result<Made, String> {
@@ -95,6 +105,24 @@ pub fn set_up(main: &Path, folder: &Path) -> Result<Made, String> {
         }
         made.linked.push(part);
         made.links.push(link);
+    }
+    let config = folder.join(".claude.json");
+    if fs::symlink_metadata(&config).is_err() {
+        let written = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&config)
+            .and_then(|mut file| {
+                use std::io::Write;
+                writeln!(file, "{{\"{}\": true}}", super::readings::ONBOARDED)
+            });
+        if let Err(error) = written {
+            let _ = fs::remove_file(&config);
+            made.undo();
+            return Err(format!("cannot write {}: {error}", config.display()));
+        }
+        made.links.push(config);
     }
     Ok(made)
 }

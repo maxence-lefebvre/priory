@@ -84,7 +84,15 @@ pub(crate) fn budget(args: Vec<String>) -> ExitCode {
                 ));
                 continue;
             };
-            let statuses = plan_usage::statuses_of(&caps, &home, id, account.main(), now, &zone);
+            let statuses = plan_usage::statuses_of(
+                &caps,
+                &home,
+                id,
+                account.main(),
+                account.ceiling,
+                now,
+                &zone,
+            );
             if !json {
                 println!("{}:", account.name);
             }

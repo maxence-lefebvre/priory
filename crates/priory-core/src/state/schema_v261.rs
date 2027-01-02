@@ -789,3 +789,13 @@ CREATE INDEX IF NOT EXISTS say_news_by_run ON say_news (run) WHERE read IS NULL 
 CREATE INDEX IF NOT EXISTS say_news_by_task ON say_news (task);
 PRAGMA user_version = 284;
 ";
+
+// The Claude account a run started on, by its name in the runner file and the account's id. A run
+// with no row ran on the main account (docs/daemon/spend.md#several-accounts).
+pub(super) const SCHEMA_285: &str = "CREATE TABLE IF NOT EXISTS run_accounts (
+  run      INTEGER PRIMARY KEY,
+  name     TEXT NOT NULL,
+  identity TEXT
+);
+PRAGMA user_version = 285;
+";

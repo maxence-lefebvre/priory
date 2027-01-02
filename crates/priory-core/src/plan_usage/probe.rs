@@ -123,7 +123,15 @@ fn start(
             .collect();
         date(home, id, &files, recent, now);
     }
-    let statuses = super::statuses_of(caps, home, id, account.main(), now, &TimeZone::system());
+    let statuses = super::statuses_of(
+        caps,
+        home,
+        id,
+        account.main(),
+        account.ceiling,
+        now,
+        &TimeZone::system(),
+    );
     for status in &statuses {
         if let Some(shown) = status
             .shown
@@ -144,8 +152,12 @@ fn start(
     let Some(mut every) = due(&statuses, waiting)? else {
         return Ok(None);
     };
-    // No run waits on another account's reading yet, and each probe spends a little of its plan.
-    if !account.main() {
+    // Unless the daemon picks accounts, no run waits on another account's reading, and each probe
+    // spends a little of its plan.
+    let picks = factory.settings.as_ref().is_some_and(|settings| {
+        settings.value.accounts.pick == priory_factory::factory::Pick::Room
+    });
+    if !account.main() && !picks {
         every = every.max(SLOW);
     }
     let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

@@ -80,12 +80,31 @@ fn accounts_add_links_a_new_folder_to_the_main_one_and_reports_a_link_that_turne
     for part in ["agents", "commands", "plugins"] {
         assert!(fs::symlink_metadata(second.join(part)).is_err(), "{part}");
     }
+    // Only the first start's end, so a run there meets no theme question, and nothing of main's.
+    let config = second.join(".claude.json");
+    assert_eq!(
+        fs::read_to_string(&config).unwrap(),
+        "{\"hasCompletedOnboarding\": true}\n"
+    );
+    assert_eq!(
+        fs::metadata(&config).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let runner = fs::read_to_string(setup.dir.join("factory/runners/runner.toml")).unwrap();
     assert!(runner.starts_with(RUNNER), "{runner}");
     let listed = accounts(&setup, &["--json"]);
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
     assert_eq!(listed["accounts"][1]["name"], "second");
     assert_eq!(listed["accounts"][1]["drift"], json!([]));
+    assert_eq!(listed["accounts"][1]["onboarded"], true);
+    fs::write(&config, "{}\n").unwrap();
+    let printed = String::from_utf8(accounts(&setup, &[]).stdout).unwrap();
+    let unfinished = format!(
+        "second: {0} has not finished Claude Code's first start, whose theme question a run would wait on: run CLAUDE_CONFIG_DIR={0} claude once and pick a theme",
+        second.display()
+    );
+    assert!(printed.contains(&unfinished), "{printed}");
+    fs::write(&config, "{\"hasCompletedOnboarding\": true}\n").unwrap();
     fs::set_permissions(&second, fs::Permissions::from_mode(0o750)).unwrap();
     let printed = String::from_utf8(accounts(&setup, &[]).stdout).unwrap();
     let open = format!(

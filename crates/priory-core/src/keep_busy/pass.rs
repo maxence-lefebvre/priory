@@ -67,6 +67,8 @@ pub(super) fn walk(
                 band: Some(pool.band()),
                 batch: None,
                 harness: agent.map(|agent| &agent.harness),
+                agent,
+                session: None,
                 new_work: true,
                 restarted: false,
                 helper: false,

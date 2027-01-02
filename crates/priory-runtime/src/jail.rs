@@ -295,7 +295,7 @@ impl Jail {
         if launch.dir.join(".git").exists() {
             git_folders(&mut binds, launch.dir)?;
         }
-        for (path, own) in harness.own_home(user) {
+        for (path, own) in harness.own_home(user, launch.account) {
             if own != Own::File {
                 std::fs::create_dir_all(&path)
                     .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -546,7 +546,7 @@ mod tests {
         let mut binds = Binds(Vec::new());
         // CODEX_HOME may move the folder, so the test reads it back from `own_home`.
         let home = Path::new("/nonexistent/h");
-        let own = crate::runtime::Codex.own_home(Some(home));
+        let own = crate::runtime::Codex.own_home(Some(home), None);
         let dir = own[0].0.clone();
         assert_eq!(own[1], (dir.join("priory-trust.config.toml"), Own::File));
         for (path, own) in own {

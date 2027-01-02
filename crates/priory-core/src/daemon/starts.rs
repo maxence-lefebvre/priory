@@ -1,4 +1,5 @@
 use super::*;
+use crate::plan_usage::pick::Chosen;
 
 /// The workflow whose sandbox a run of `task` starts in: its own, or, for a lead or an investigator
 /// task, that of the task it serves, since its prompt holds that task's agent's words. The inner
@@ -95,6 +96,7 @@ pub(super) fn start(
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     attaching: &mut Vec<crate::attach::Attaching>,
+    waited: &mut std::collections::BTreeMap<i64, String>,
 ) -> Result<Result<(), String>, Error> {
     let factory = trace.factory;
     let step = factory.workflows[&admission.workflow]
@@ -262,6 +264,7 @@ pub(super) fn start(
                 checkout: None,
                 instructions: None,
                 review: None,
+                account: None,
             },
         )?;
         // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.
@@ -362,52 +365,35 @@ pub(super) fn start(
         return Ok(Ok(()));
     }
     let detached = step.checkout == factory::Checkout::Detached;
-    // A run in a detached checkout reads the change afresh, never another run's conversation.
     let shared = matches!(agent.value.session, Session::Shared) && !detached;
-    // With `freshAfterIdle`, another task may have started a newer shared session while this one slept.
-    let own = match (&turn, agent.value.fresh_after_idle) {
-        (None, Some(_)) if shared => state::own_shared(db, admission.task, name)?,
-        _ => None,
-    };
-    // A session of another harness cannot be resumed, so the task takes the shared path instead.
-    let codex = matches!(agent.value.harness, Harness::Codex);
-    let own = match own {
-        Some(session) if state::thread(db, &session)?.is_some() == codex => Some(session),
-        _ => None,
-    };
-    let resumed = match &turn {
-        Some(turn) => turn.resume.clone(),
-        None if detached => None,
-        None if own.is_some() => own.clone(),
-        None if shared => state::shared(db, name)?,
-        None => state::resumable(db, admission.task, name)?,
-    };
     let definition = definition(factory, &agent.value, &sources);
-    let changed = match &resumed {
-        Some(session) if shared => {
-            state::definition(db, session)?.and_then(|stored| changed(&stored, &definition))
-        }
-        _ => None,
-    };
-    let idle = match (&resumed, agent.value.fresh_after_idle) {
-        (Some(session), Some(after)) if shared && own.is_none() => {
-            state::idle_past(db, session, after)?
-        }
-        _ => false,
-    };
-    let fresh = idle || (changed.is_some() && agent.value.on_change == OnChange::Fresh);
-    let resumed = resumed.filter(|_| !fresh);
-    let resume = match (&resumed, &agent.value.harness) {
-        (Some(session), Harness::Codex) => state::thread(db, session)?,
-        (Some(session), Harness::ClaudeCode | Harness::ClaudeCloud) => {
-            (state::thread(db, session)?.is_none()).then(|| session.clone())
-        }
-        (None, _) => None,
-    };
+    let (resumed, changed) = crate::starts::resumed(
+        db,
+        admission.task,
+        step,
+        (name, &agent.value),
+        turn.as_ref().map(|turn| turn.resume.clone()),
+        |session| {
+            Ok(state::definition(db, session)?.and_then(|stored| changed(&stored, &definition)))
+        },
+    )?;
+    let resume = crate::starts::resume_of(db, resumed.as_deref(), &agent.value.harness)?;
     // A session the harness cannot resume, such as one of another harness, starts again.
     let session = resumed
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let account = match account(db, factory, agent, resume.is_some(), &session)? {
+        Ok(account) => account,
+        // The queue asked the same account, so only a change in between lands here. The task
+        // stays out of the rest of the pass, or the pass would admit it again and again.
+        Err(why) => {
+            let reason = format!("waits: {why}");
+            set_reason(db, admission.task, &reason)?;
+            waited.insert(admission.task, reason);
+            return Ok(Ok(()));
+        }
+    };
+    let account_dir = account.as_ref().and_then(|chosen| chosen.dir.as_deref());
     let tmux = format!("priory-{}", admission.task);
     // The new run will be the task's only live one, so a session of this name is an ended run's
     // agent. The task waits while tmux gives no answer to its kill, and blocks when the session
@@ -497,6 +483,10 @@ pub(super) fn start(
             checkout: checkout.as_deref().and_then(Path::to_str),
             instructions: instructions.as_deref(),
             review: review.as_deref(),
+            account: account
+                .as_ref()
+                .filter(|chosen| !chosen.main())
+                .map(|chosen| (chosen.name.as_str(), chosen.identity.as_deref())),
         },
     )?;
     let dir = checkout.as_deref().unwrap_or(&worktree);
@@ -538,10 +528,19 @@ pub(super) fn start(
     let mut direnv = None;
     if factory.trust_worktrees() {
         let grants = match repo.filter(|_| !consulted) {
-            None => priory_runtime::trust::grant_consult(harness(&agent.value.harness), home, dir),
-            Some(repo) if factory.names_repo(repo) => {
-                priory_runtime::trust::grant(harness(&agent.value.harness), home, repo, dir)
-            }
+            None => priory_runtime::trust::grant_consult(
+                harness(&agent.value.harness),
+                home,
+                dir,
+                account_dir,
+            ),
+            Some(repo) if factory.names_repo(repo) => priory_runtime::trust::grant(
+                harness(&agent.value.harness),
+                home,
+                repo,
+                dir,
+                account_dir,
+            ),
             Some(repo) => vec![priory_runtime::trust::Grant {
                 path: worktree.clone(),
                 file: std::path::PathBuf::new(),
@@ -599,12 +598,35 @@ pub(super) fn start(
         secrets: &secrets,
         confined,
         jam: admission.trigger == crate::jam::TRIGGER,
+        account: account_dir,
     };
     let launched = launch(factory, &agent.value, &sources, home, scope, &env, &started);
     if launched.is_ok() && step.attach {
         crate::attach::start(db, trace, home, admission.task, run, &tmux, attaching)?;
     }
     Ok(launched)
+}
+
+/// The Claude account a run of `agent` starts on, or why it waits: a resumed `session` stays on
+/// the account it started on, and a new one takes the first the agent may use with room. None for
+/// a Codex run.
+fn account(
+    db: &Connection,
+    factory: &Factory,
+    agent: &factory::Loaded<factory::Agent>,
+    resumes: bool,
+    session: &str,
+) -> rusqlite::Result<Result<Option<Chosen>, String>> {
+    use crate::plan_usage::pick::{Usage, Wanted};
+    if matches!(agent.value.harness, Harness::Codex) {
+        return Ok(Ok(None));
+    }
+    let usage = Usage::of(factory);
+    let chosen = match resumes {
+        true => usage.choose(Wanted::Session(&state::session_account(db, session)?)),
+        false => usage.choose(Wanted::Fresh(&agent.value)),
+    };
+    Ok(chosen.map(Some))
 }
 
 /// A task's worktree, made or kept, its branch and the branch it stacks on.

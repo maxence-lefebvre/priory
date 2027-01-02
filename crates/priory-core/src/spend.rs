@@ -512,17 +512,20 @@ pub(crate) fn tick(
         .map(|cap| Ok((cap.clone(), spent_in(db, &book, cap, now)?)))
         .collect::<rusqlite::Result<_>>()?;
     // A notice of an account billed by use gets one push and no desk line: it holds nothing.
-    let usage: Vec<(String, String)> = crate::plan_usage::verdicts(factory)
+    let accounts = crate::plan_usage::pick::Usage::of(factory);
+    let usage: Vec<(String, String)> = accounts
+        .desk()
         .into_iter()
-        .filter_map(|(window, verdict)| match verdict {
-            crate::plan_usage::Verdict::Holds { desk, .. } => {
-                Some((format!("usage.{window}"), desk))
-            }
-            crate::plan_usage::Verdict::Unbilled { notice } => {
-                Some((format!("usage.{window}.{UNBILLED}"), notice))
-            }
-            crate::plan_usage::Verdict::Open => None,
-        })
+        .chain(
+            accounts
+                .main_verdicts()
+                .filter_map(|(window, verdict)| match verdict {
+                    crate::plan_usage::Verdict::Unbilled { notice } => {
+                        Some((format!("usage.{window}.{UNBILLED}"), notice.clone()))
+                    }
+                    _ => None,
+                }),
+        )
         .collect();
     {
         let reached: Vec<String> = windows
