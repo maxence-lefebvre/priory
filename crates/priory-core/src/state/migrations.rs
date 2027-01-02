@@ -874,8 +874,9 @@ fn a_file_at_284_keeps_its_runs_on_main_and_the_release_before_still_opens_it() 
     db.execute_batch(
         r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
              (1, 'cli:a', 'bonjour', 'write', 'running', 'cli', 'e');
-           INSERT INTO runs (id, task, step, tmux, session) VALUES
-             (1, 1, 'write', 'priory-1', 'old'), (2, 1, 'write', 'priory-1', 'new');"#,
+           INSERT INTO runs (id, task, step, tmux, session, ended) VALUES
+             (1, 1, 'write', 'priory-1', 'old', '2027-01-01T00:00:00Z'),
+             (2, 1, 'write', 'priory-1', 'new', NULL);"#,
     )
     .unwrap();
 

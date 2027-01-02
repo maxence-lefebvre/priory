@@ -22,13 +22,14 @@ fn a_queued_task_at_a_model_step_gets_a_worktree_a_tmux_session_and_a_run() {
         commit,
         memories,
         sandbox,
+        account,
     ] = &runs[0][..]
     else {
         panic!("runs: {runs:?}");
     };
     assert_eq!(
         [
-            id, task, step, tmux, ended, end, kit, commit, memories, sandbox
+            id, task, step, tmux, ended, end, kit, commit, memories, sandbox, account
         ]
         .map(String::as_str),
         [
@@ -41,7 +42,8 @@ fn a_queued_task_at_a_model_step_gets_a_worktree_a_tmux_session_and_a_run() {
             "-",
             "-",
             "-",
-            "-"
+            "-",
+            "main"
         ],
         "a factory without skills or instructions gives its runs none"
     );
