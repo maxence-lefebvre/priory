@@ -365,10 +365,10 @@ Set up the other account's environment as `main`'s, at claude.ai/code signed in 
    `PRIORY_CLOUD_KEY` with the gateway's key, as
    [How to run a step in the cloud](../running-a-step-in-the-cloud.md#4-reach-the-gateway) shows
    for `main`. Priory never reads or prints it.
-3. Copy its `env_` id into `cloud_environment`. Claude Code shows no id in a list, and `/remote-env`
-   saves its pick in the linked `settings.json`. So run `/remote-env` with the account's
-   `CLAUDE_CONFIG_DIR`, copy the id it saved under `remote.defaultEnvironmentId`, then run
-   `/remote-env` on `main` and pick `main`'s environment again.
+3. Copy its `env_` id into `cloud_environment`. Run `claude` with the account's
+   `CLAUDE_CONFIG_DIR` and type `/remote-env`, which lists each environment with its name and id,
+   such as `Default  env_01...`. Copy the id beside the environment's name, then press Esc, which
+   saves nothing. A pick there would land in the linked `settings.json`, so in `main`'s.
 
 `priory check` refuses a cloud agent whose `accounts` names an account with no
 `cloud_environment`, an id that does not start with `env_`, and two ids for one account.
