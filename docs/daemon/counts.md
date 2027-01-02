@@ -98,9 +98,11 @@ count, so a group's state stays live when the newest count failed:
   lower pull requests joins through its issue alone.
 - Each key shows once per runner, its newest task.
 
-A group's pull requests make stacks: one whose base branch is another open pull request's head
-stacks on it. The top is the one that no open pull request stacks on, and the page links a stack
-to its top, never to GitHub's page of the stack. A stack's status is its lowest open pull
+A group's pull requests make stacks: an open one whose base branch is the head of another open one
+of the group stacks on it. Priory reads each pull request's branches from its own events, so the
+read never scans the inbox, and a stack holds only the pull requests the script put in the group.
+The top is the one that none stacks on, and the page links a stack to its top, never to GitHub's
+page of the stack. A stack's status is its lowest open pull
 request's, as a stack step's is on the Runbooks page, so a draft is never ready to review.
 
 Each group then has one state, in the [ladder](../../DESIGN.md#ladder)'s words:

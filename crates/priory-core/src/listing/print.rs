@@ -8,7 +8,21 @@ use std::collections::BTreeMap;
 
 /// The rows of `query` as JSON objects keyed by column name.
 pub(crate) fn rows(db: &Connection, query: &str, params: impl Params) -> rusqlite::Result<Value> {
-    let mut statement = db.prepare(query)?;
+    read(&mut db.prepare(query)?, params)
+}
+
+/// `rows`, with the statement kept in the connection's cache: for a fixed query that one read runs
+/// many times, such as a pull request's for each stack of a runbook.
+pub(crate) fn cached_rows(
+    db: &Connection,
+    query: &str,
+    params: impl Params,
+) -> rusqlite::Result<Value> {
+    let mut statement = db.prepare_cached(query)?;
+    read(&mut statement, params)
+}
+
+fn read(statement: &mut rusqlite::Statement<'_>, params: impl Params) -> rusqlite::Result<Value> {
     let names: Vec<String> = statement
         .column_names()
         .into_iter()

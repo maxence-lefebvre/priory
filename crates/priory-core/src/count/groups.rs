@@ -13,12 +13,12 @@ const ORDER: [&str; 6] = ["stopped", "yours", "running", "next", "done", "unknow
 /// `groups` with each group's `state`, `tasks` and `stacks`, in the page's order. A group's state
 /// comes from its tasks and pull requests now, not from the count, so it stays live when the
 /// newest count failed.
-pub(crate) fn joined(db: &Connection, repo: &str, groups: &[Group]) -> rusqlite::Result<Value> {
+pub(crate) fn joined(db: &Connection, groups: &[Group]) -> rusqlite::Result<Value> {
     let tasks = tasks(db, groups)?;
-    let open = open(db, repo)?;
+    let pulls = pulls(db, groups)?;
     let mut shown = Vec::new();
     for group in groups {
-        let stacks = stacks(db, &open, group)?;
+        let stacks = stacks(db, &pulls, group)?;
         let tasks = tasks.get(&group.key).cloned().unwrap_or_default();
         let state = state(group, &tasks, &stacks);
         let mut value = serde_json::to_value(group).expect("a count serializes");
@@ -165,70 +165,81 @@ fn tasks(db: &Connection, groups: &[Group]) -> rusqlite::Result<BTreeMap<String,
         .collect())
 }
 
-/// An open pull request of the repository, as the inbox holds it.
-struct Open {
-    number: i64,
-    base: Option<String>,
+/// A pull request of a group, as its own events in the inbox tell it.
+struct Pull {
+    subject: String,
     head: Option<String>,
+    base: Option<String>,
+    open: bool,
 }
 
-/// The repository's open pull requests, as the count's script gets them.
-fn open(db: &Connection, repo: &str) -> rusqlite::Result<Vec<Open>> {
-    Ok(super::run::open_pulls(db, repo)?
-        .into_iter()
-        .filter_map(|pull| {
-            Some(Open {
-                number: pull["number"].as_i64()?,
-                base: pull["base_branch"].as_str().map(str::to_owned),
-                head: pull["head_branch"].as_str().map(str::to_owned),
+/// The branches and whether it is open of each pull request the groups name, read by its subject
+/// alone, so the read never scans the inbox. Each is `owner/name#7`.
+fn pulls(db: &Connection, groups: &[Group]) -> rusqlite::Result<BTreeMap<String, Pull>> {
+    let subjects: Vec<String> = groups
+        .iter()
+        .flat_map(|group| &group.pull_requests)
+        .map(|pull| pull.pull_request.trim_start_matches("github:").to_owned())
+        .collect();
+    let mut read = db.prepare(
+        "SELECT wanted.value,
+           (SELECT json_extract(data, '$.head_branch') FROM inbox WHERE inbox.subject = wanted.value
+              AND inbox.type LIKE 'github.pull_request%'
+              AND json_extract(data, '$.head_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+           (SELECT json_extract(data, '$.base_branch') FROM inbox WHERE inbox.subject = wanted.value
+              AND inbox.type LIKE 'github.pull_request%'
+              AND json_extract(data, '$.base_branch') IS NOT NULL ORDER BY seq DESC LIMIT 1),
+           NOT EXISTS (SELECT 1 FROM inbox WHERE inbox.subject = wanted.value
+              AND inbox.type = 'github.pull_request.closed')
+         FROM json_each(?1) AS wanted",
+    )?;
+    let found = read
+        .query_map([json!(subjects).to_string()], |row| {
+            Ok(Pull {
+                subject: row.get(0)?,
+                head: row.get(1)?,
+                base: row.get(2)?,
+                open: row.get(3)?,
             })
-        })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(found
+        .into_iter()
+        .map(|pull| (pull.subject.clone(), pull))
         .collect())
 }
 
-/// The stacks of `group`'s pull requests, bottom first. A pull request stacks on another open one
-/// when its base branch is that one's head. A stack's top is the one that no open pull request
-/// stacks on, and its status is its lowest open pull request's, as a stack step's is.
-fn stacks(db: &Connection, open: &[Open], group: &Group) -> rusqlite::Result<Vec<Value>> {
-    let subject =
-        |pull: &super::check::Pull| pull.pull_request.trim_start_matches("github:").to_owned();
-    let Some((repo, _)) = group.pull_requests.first().map(subject).and_then(|pull| {
-        pull.rsplit_once('#')
-            .map(|(repo, number)| (repo.to_owned(), number.to_owned()))
-    }) else {
-        return Ok(Vec::new());
-    };
-    let on = |pull: &Open| -> Option<i64> {
-        let base = pull.base.as_deref()?;
-        open.iter()
-            .find(|other| other.head.as_deref() == Some(base))
-            .map(|other| other.number)
-    };
-    let above = |number: i64| -> Option<i64> {
-        open.iter()
-            .filter(|pull| on(pull) == Some(number))
-            .map(|pull| pull.number)
-            .min()
-    };
-    let numbers: BTreeSet<i64> = group
+/// The stacks of `group`'s pull requests, each bottom first. An open one stacks on another open one
+/// of the group when its base branch is that one's head. A stack's top is the one that none stacks
+/// on, and its status is its lowest open pull request's, as a stack step's is.
+fn stacks(
+    db: &Connection,
+    pulls: &BTreeMap<String, Pull>,
+    group: &Group,
+) -> rusqlite::Result<Vec<Value>> {
+    let mine: Vec<&Pull> = group
         .pull_requests
         .iter()
-        .filter_map(|pull| subject(pull).rsplit_once('#')?.1.parse().ok())
+        .filter_map(|pull| pulls.get(pull.pull_request.trim_start_matches("github:")))
         .collect();
+    // The one of `mine` that `at` stacks on, by their places in it.
+    let on = |at: usize| -> Option<usize> {
+        let pull = mine[at];
+        let base = pull.base.as_deref().filter(|_| pull.open)?;
+        mine.iter().position(|other| {
+            other.open && other.head.as_deref() == Some(base) && other.subject != pull.subject
+        })
+    };
+    let above = |at: usize| (0..mine.len()).find(|&other| on(other) == Some(at));
     let mut seen = BTreeSet::new();
     let mut stacks = Vec::new();
-    for &number in &numbers {
-        if seen.contains(&number) {
+    for at in 0..mine.len() {
+        if seen.contains(&at) {
             continue;
         }
-        // Down to the lowest open pull request, then up from this one to the top.
-        let mut chain = vec![number];
-        while let Some(below) = open
-            .iter()
-            .find(|pull| pull.number == chain[0])
-            .and_then(on)
-            .filter(|below| !chain.contains(below))
-        {
+        // Down to the lowest, then up from this one to the top.
+        let mut chain = vec![at];
+        while let Some(below) = on(chain[0]).filter(|below| !chain.contains(below)) {
             chain.insert(0, below);
         }
         while let Some(next) = above(*chain.last().expect("a chain holds this one"))
@@ -237,16 +248,16 @@ fn stacks(db: &Connection, open: &[Open], group: &Group) -> rusqlite::Result<Vec
             chain.push(next);
         }
         seen.extend(chain.iter().copied());
-        stacks.push(stack(db, &repo, &chain)?);
+        let chain: Vec<&Pull> = chain.into_iter().map(|at| mine[at]).collect();
+        stacks.push(stack(db, &chain)?);
     }
     Ok(stacks)
 }
 
-/// One stack of `repo`'s pull requests `chain`, bottom first, with its top's link and its lowest
-/// one's status.
-fn stack(db: &Connection, repo: &str, chain: &[i64]) -> rusqlite::Result<Value> {
-    let subject = |number: i64| format!("{repo}#{number}");
-    let lowest = crate::listing::pull_request_at(db, &subject(chain[0]))?.unwrap_or(Value::Null);
+/// One stack of pull requests `chain`, bottom first, with its top's link and its lowest one's
+/// status.
+fn stack(db: &Connection, chain: &[&Pull]) -> rusqlite::Result<Value> {
+    let lowest = crate::listing::pull_request_at(db, &chain[0].subject)?.unwrap_or(Value::Null);
     let status = match lowest["state"].as_str() {
         Some("open") => crate::runbook::pull_status(
             lowest["draft"] == true,
@@ -256,11 +267,12 @@ fn stack(db: &Connection, repo: &str, chain: &[i64]) -> rusqlite::Result<Value> 
         Some(ended) => ended.to_owned(),
         None => "not seen yet".to_owned(),
     };
-    let top = *chain.last().expect("a stack has a pull request");
+    let top = &chain.last().expect("a stack has a pull request").subject;
+    let (repo, number) = top.rsplit_once('#').unwrap_or((top, ""));
     Ok(json!({
-        "pull_requests": chain.iter().map(|&number| subject(number)).collect::<Vec<_>>(),
-        "top": subject(top),
-        "url": format!("https://github.com/{repo}/pull/{top}"),
+        "pull_requests": chain.iter().map(|pull| &pull.subject).collect::<Vec<_>>(),
+        "top": top,
+        "url": format!("https://github.com/{repo}/pull/{number}"),
         "status": status,
         "draft": lowest["draft"] == true,
     }))

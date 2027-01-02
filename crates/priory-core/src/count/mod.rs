@@ -138,7 +138,7 @@ pub fn shown(db: &Connection, key: &str) -> rusqlite::Result<Value> {
             "in_pull_request": sums.in_pull_request,
             "left": sums.left,
             "set_aside": sums.set_aside,
-            "groups": groups::joined(db, data["repo"].as_str().unwrap_or_default(), &count.groups)?,
+            "groups": groups::joined(db, &count.groups)?,
             "failed": failed,
         }));
     }

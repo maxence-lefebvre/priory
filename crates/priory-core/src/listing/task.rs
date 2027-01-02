@@ -556,7 +556,7 @@ const PULL_REQUEST_AT: &str = "WITH pr AS (SELECT ?1 AS subject),
 /// own events, since a check run on an older commit can complete later. None when no event of it
 /// is stored.
 pub(crate) fn pull_request_at(db: &Connection, subject: &str) -> rusqlite::Result<Option<Value>> {
-    let found = rows(db, PULL_REQUEST_AT, [subject])?;
+    let found = super::print::cached_rows(db, PULL_REQUEST_AT, [subject])?;
     let Some(mut pull) = found.as_array().and_then(|rows| rows.first()).cloned() else {
         return Ok(None);
     };
