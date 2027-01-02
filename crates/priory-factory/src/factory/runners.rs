@@ -44,6 +44,12 @@ pub struct Account {
     /// The id of this account's own cloud environment, such as `"env_01abc"`. With it, a
     /// `claude-cloud` run may start on this account, in that environment; without it, none does.
     pub cloud_environment: Option<String>,
+    /// The claude.ai connectors this account shares with the main account, such as
+    /// `["Linear", "Sentry"]`, each signed in to the same workspace as main's. A run of an agent
+    /// that names connectors may start on this account only when this list holds each of them,
+    /// spelled exactly as the agent spells it.
+    #[serde(default)]
+    pub connectors: Vec<String>,
 }
 
 impl Runner {
@@ -256,6 +262,7 @@ mod tests {
             dir: "~/.claude-second".to_owned(),
             ceiling: None,
             cloud_environment: None,
+            connectors: Vec::new(),
         };
         let text =
             "# This desktop.\nplatform = { os = \"linux\" }\n\n[memory]\ngive_up_after = \"30m\"\n";
@@ -268,6 +275,7 @@ mod tests {
             dir: "/srv/claude \"third\"".to_owned(),
             ceiling: None,
             cloud_environment: None,
+            connectors: Vec::new(),
         };
         let runner: Runner = toml::from_str(&with_account(&added, &third).unwrap()).unwrap();
         assert_eq!(runner.accounts, [second.clone(), third]);

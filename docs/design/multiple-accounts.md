@@ -318,8 +318,12 @@ An agent then names the accounts its runs may use, with the agent key `accounts`
 
 Some runs stay on the main account whatever the keys say, because they need what belongs to it:
 
-- **A run whose agent names a connector.** Connectors follow the account, and the main account is
-  the one whose connectors [the check](claude-ai-connectors.md) found.
+- **A run whose agent names a connector**, unless another account lists it. Connectors follow the
+  account, and Priory cannot see whether two accounts reach the same workspace. So such a run
+  takes an account other than `main` only when its runner file entry lists each connector under
+  `connectors`, the person's word that each one is signed in to `main`'s workspace.
+  [The check](claude-ai-connectors.md) then asks that account. A failure there skips the account
+  for 10 minutes instead of blocking the task.
 - **A cloud run** (`harness = "claude-cloud"`), unless another account names its own cloud
   environment. An environment is the account's, and following the session later needs the same
   account. So a cloud run takes an account other than `main` only when its runner file entry sets
@@ -329,7 +333,8 @@ Some runs stay on the main account whatever the keys say, because they need what
 
 `priory check` refuses:
 
-- `accounts` other than `["main"]` on an agent with `connectors`;
+- a name in the `accounts` of an agent with `connectors` whose runner file entry lacks one of them
+  under `connectors`, naming the near miss when one differs only in case, spaces or a word;
 - a name in a `claude-cloud` agent's `accounts` whose runner file entry has no `cloud_environment`,
   an id that does not start with `env_`, and two ids for one account;
 - `accounts` on a Codex agent, which uses another plan;
@@ -450,3 +455,9 @@ Each slice is one pull request, and each one is useful alone. Rolling one back i
    call for the session, and the check of the key. Tests: a cloud run starts on `second` while
    `main` is full, its messages use `second`'s folder across a restart, and it waits for `main`
    without the key.
+7. **Connector runs on another account.** The runner file entry's `connectors`, the pick of such an
+   account for an agent with `connectors`, the connector check in that account's folder, and the
+   skip of an account whose check failed. Tests: a run starts on `second` with the check in its
+   folder, a connector missing there leaves the task waiting for `main` without a new lookup, a
+   connector found on `main` is asked again on `second`, and the run waits for `main` without the
+   key.

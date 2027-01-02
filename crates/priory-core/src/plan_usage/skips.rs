@@ -64,9 +64,8 @@ pub(crate) fn record(
         });
     }
     let path = path(home);
-    let written = std::fs::create_dir_all(path.parent().expect("a folder")).and_then(|()| {
-        std::fs::write(&path, serde_json::to_string(&skips).unwrap_or_default())
-    });
+    let written = std::fs::create_dir_all(path.parent().expect("a folder"))
+        .and_then(|()| std::fs::write(&path, serde_json::to_string(&skips).unwrap_or_default()));
     if let Err(error) = written {
         eprintln!("priory daemon: {}: {error}", path.display());
     }

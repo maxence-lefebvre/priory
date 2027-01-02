@@ -42,3 +42,6 @@ Built: [agents.md](../reference/agents.md#connectors) and
 2. Built. Read a plugin's servers from the person's enabled plugins
    ([agents.md](../reference/agents.md#connectors)).
 3. Not built. Show each connector's last check on the runner's health page.
+4. Built. Check the connectors on the account the run will use, with its `CLAUDE_CONFIG_DIR`, and
+   keep what was found per account. A run may use another account whose runner file entry lists
+   each connector ([runners.md](../reference/runners.md#connectors-on-another-account)).

@@ -36,6 +36,7 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `accounts.ceiling.five_hour` | integer, 1 to 100 | no | the cap's own | The five-hour window's ceiling on this account | `90` |
 | `accounts.ceiling.seven_day` | integer, 1 to 100 | no | the cap's own | The seven-day window's ceiling on this account | `95` |
 | `accounts.cloud_environment` | string | no | none | The `env_` id of this account's own cloud environment. Without it, no `claude-cloud` run starts on this account. See [cloud.md](../daemon/cloud.md#on-another-account) | `"env_01abc"` |
+| `accounts.connectors` | list of strings | no | none | The claude.ai connectors this account shares with `main`, each signed in to the same workspace as `main`'s. A run of an agent with [`connectors`](agents.md#connectors) starts on this account only when this list holds each of them. Names must match exactly. See [Connectors on another account](#connectors-on-another-account) | `["Linear", "Sentry"]` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 
@@ -89,7 +90,8 @@ accounts = [{ name = "second", dir = "~/.claude-second" }]
   signs a folder in or out, and never reads its credentials.
 
 [`priory accounts`](cli.md#priory-accounts) lists each account, whether it is signed in, and its
-readings. The daemon probes each account for them. A run uses an account other than `main` only
+readings. The daemon probes each account for them. It also lists each connector whose last check
+failed on an account, until that account is asked again. A run uses an account other than `main` only
 when `factory.toml` sets [`[accounts] pick = "room"`](factory.md#accounts): see
 [spend.md](../daemon/spend.md#picking-an-account-with-room).
 
@@ -97,6 +99,32 @@ when `factory.toml` sets [`[accounts] pick = "room"`](factory.md#accounts): see
   names an account.
 - It refuses a `cloud_environment` that does not start with `env_`, two runner files that give one
   account two ids, and a `claude-cloud` agent whose `accounts` names an account with none.
+- It refuses an agent with `connectors` whose `accounts` names an account whose `connectors` lacks
+  one of them.
+
+### Connectors on another account
+
+Connectors belong to the claude.ai account that `claude` signs in with. Priory cannot see whether
+two accounts reach the same workspace, so an account's `connectors` is the person's word that each
+one does:
+
+```toml
+accounts = [
+  { name = "second", dir = "~/.claude-second", connectors = ["Linear", "Sentry"] },
+]
+```
+
+- Names must match exactly, since Claude Code builds the tool names from them: `Honeycomb` and
+  `Honeycomb MCP` are two connectors. `priory check` names the near miss when a listed name differs
+  only in case, spaces or one added word.
+- Without the key, no run of an agent with `connectors` starts on the account.
+- Before the run, the daemon checks the connectors on the account the run will use, with that
+  account's `CLAUDE_CONFIG_DIR`: see [agents.md](agents.md#connectors).
+- When that check fails on an account other than `main`, the task is not blocked. For 10 minutes,
+  no run that names that connector starts on that account, and no check asks it again. The run
+  goes to the next account or waits for `main`, and its reason and `priory accounts` say why.
+- A resumed session stays on its account. Its connector check asks that account, and a failure
+  there blocks the task, as on `main`.
 
 ## Several runners
 

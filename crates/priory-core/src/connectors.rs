@@ -123,7 +123,12 @@ impl Probes {
                 let failed = verdict.as_ref().err();
                 if !main {
                     let failed = failed.map(|(name, reason)| (name.as_str(), reason.as_str()));
-                    crate::plan_usage::skips::record(home, &check.account, &check.connectors, failed);
+                    crate::plan_usage::skips::record(
+                        home,
+                        &check.account,
+                        &check.connectors,
+                        failed,
+                    );
                 }
                 if let Err((_, reason)) = verdict {
                     return match (main, fresh) {
@@ -135,8 +140,10 @@ impl Probes {
                     };
                 }
                 for name in check.connectors {
-                    self.found
-                        .insert((check.account.clone(), name), priory_runtime::clock::instant());
+                    self.found.insert(
+                        (check.account.clone(), name),
+                        priory_runtime::clock::instant(),
+                    );
                 }
             }
         }
@@ -261,9 +268,13 @@ fn finds(
     let (mut tries, mut timed_out) = (1, 0);
     loop {
         let failed = match runtime::claude_finds(dir, server, env, limits.timeout) {
-            Ok(Lookup::NoConnectors) => format!("lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, {after}"),
+            Ok(Lookup::NoConnectors) => format!(
+                "lists no claude.ai connector, so claude on this runner could not load the account's connector list or the account has none: check claude's sign-in and network, {after}"
+            ),
             Ok(Lookup::Cut) if loaded => return Ok(false),
-            Ok(Lookup::Cut) => format!("did not find it, and its list of servers is cut before any claude.ai connector: run claude mcp list on this runner to see whether the account has it, {after}"),
+            Ok(Lookup::Cut) => format!(
+                "did not find it, and its list of servers is cut before any claude.ai connector: run claude mcp list on this runner to see whether the account has it, {after}"
+            ),
             Ok(Lookup::Found) => return Ok(true),
             Ok(Lookup::Absent) => return Ok(false),
             Err(failure @ LookupFailure::TimedOut(_)) => {
@@ -356,7 +367,13 @@ until{waits} true; do sleep 0.05; done"#
     fn a_lookup_that_hangs_is_tried_twice_then_blocks() {
         let (dir, env) = fake("hang", "sleep 30");
 
-        let verdict = check(&names(&["Linear"]), &dir, &env, short(1), "then resume the task");
+        let verdict = check(
+            &names(&["Linear"]),
+            &dir,
+            &env,
+            short(1),
+            "then resume the task",
+        );
 
         assert_eq!(
             verdict,
@@ -376,7 +393,13 @@ until{waits} true; do sleep 0.05; done"#
             &meeting(&["claude.ai Linear", "claude.ai Slack"]),
         );
 
-        let verdict = check(&names(&["Linear", "Slack"]), &dir, &env, short(20), "then resume the task");
+        let verdict = check(
+            &names(&["Linear", "Slack"]),
+            &dir,
+            &env,
+            short(20),
+            "then resume the task",
+        );
 
         assert_eq!(verdict, Ok(()));
         assert_eq!(
@@ -398,7 +421,13 @@ until{waits} true; do sleep 0.05; done"#
             &meeting(&["claude.ai Figma", "claude.ai Linear", "claude.ai Slack"]),
         );
 
-        let verdict = check(&names(&["Figma", "Linear", "Slack"]), &dir, &env, short(1), "then resume the task");
+        let verdict = check(
+            &names(&["Figma", "Linear", "Slack"]),
+            &dir,
+            &env,
+            short(1),
+            "then resume the task",
+        );
 
         assert_eq!(
             verdict,
@@ -429,7 +458,13 @@ echo "No MCP server named \"$3\". Configured servers: claude.ai Linear" >&2
 exit 1"#,
         );
 
-        let verdict = check(&names(&["Linear"]), &dir, &env, short(1), "then resume the task");
+        let verdict = check(
+            &names(&["Linear"]),
+            &dir,
+            &env,
+            short(1),
+            "then resume the task",
+        );
 
         assert_eq!(verdict, Ok(()));
         assert_eq!(
@@ -452,7 +487,13 @@ echo "No MCP server named \"$3\". Configured servers: claude.ai Figma" >&2
 exit 1"#,
         );
 
-        let verdict = check(&names(&["Slack", "Linear", "Figma"]), &dir, &env, short(1), "then resume the task");
+        let verdict = check(
+            &names(&["Slack", "Linear", "Figma"]),
+            &dir,
+            &env,
+            short(1),
+            "then resume the task",
+        );
 
         assert_eq!(
             verdict,
@@ -489,13 +530,22 @@ exit 1"#,
 case "$3" in *"(2)") echo "No MCP server named \"$3\". Configured servers: claude.ai Linear" >&2; exit 1 ;; esac"#,
         );
         let mut probes = Probes::default();
-        let main = Account { name: "main", dir: None };
+        let main = Account {
+            name: "main",
+            dir: None,
+        };
         let folder = dir.join("second");
-        let second = Account { name: "second", dir: Some(&folder) };
+        let second = Account {
+            name: "second",
+            dir: Some(&folder),
+        };
 
         assert!(matches!(settle(&mut probes, main, &dir, &env), Before::Go));
         assert!(matches!(settle(&mut probes, main, &dir, &env), Before::Go));
-        assert!(matches!(settle(&mut probes, second, &dir, &env), Before::Go));
+        assert!(matches!(
+            settle(&mut probes, second, &dir, &env),
+            Before::Go
+        ));
 
         let dirs = fs::read_to_string(dir.join("dirs")).unwrap();
         let second_dir = folder.display().to_string();
@@ -515,7 +565,10 @@ case "$3" in *"(2)") echo "No MCP server named \"$3\". Configured servers: claud
         );
         let mut probes = Probes::default();
         let folder = dir.join("second");
-        let second = Account { name: "second", dir: Some(&folder) };
+        let second = Account {
+            name: "second",
+            dir: Some(&folder),
+        };
         let Before::Skipped(reason) = settle(&mut probes, second, &dir, &env) else {
             panic!("a fresh session on second skips it");
         };
@@ -525,12 +578,21 @@ case "$3" in *"(2)") echo "No MCP server named \"$3\". Configured servers: claud
         );
         let skips = crate::plan_usage::skips::current(&dir, priory_runtime::clock::wall());
         assert_eq!(
-            skips.iter().map(|skip| (skip.account.as_str(), skip.connector.as_str())).collect::<Vec<_>>(),
+            skips
+                .iter()
+                .map(|skip| (skip.account.as_str(), skip.connector.as_str()))
+                .collect::<Vec<_>>(),
             [("second", "Linear")]
         );
 
-        let main = Account { name: "main", dir: None };
-        assert!(matches!(settle(&mut probes, main, &dir, &env), Before::Blocked(_)));
+        let main = Account {
+            name: "main",
+            dir: None,
+        };
+        assert!(matches!(
+            settle(&mut probes, main, &dir, &env),
+            Before::Blocked(_)
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -13,7 +13,7 @@ fn now() -> u64 {
 
 /// Sets the seven-day reading of the account `id` to `used` percent, both as the daemon keeps it
 /// and as its probe reads it, from `folder`'s `rate-limit-info` or the fake's own for main.
-fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
+pub(super) fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
     let resets = now() + 3600;
     write_atomic(
         &setup.dir.join(format!("home/usage/{id}.json")),
@@ -210,32 +210,6 @@ fn a_run_waits_while_every_account_it_may_use_is_full_and_skips_a_signed_out_one
     assert_eq!(
         reason,
         "waits: usage cap: no account this run may use has room: main: seven_day at 90% of its ceiling of 40%; third: signed out; second: seven_day at 95% of its ceiling of 60%"
-    );
-    assert!(config_dirs(&setup).is_empty());
-}
-
-#[test]
-fn an_agent_with_connectors_stays_on_main_while_second_has_room() {
-    let mut setup = runner("picks-connectors", "room", 90.0, 10.0);
-    let agent = setup.dir.join("factory/agents/implementer/agent.md");
-    let text = fs::read_to_string(&agent).unwrap();
-    fs::write(
-        &agent,
-        text.replacen("model = ", "connectors = [\"Linear\"]\nmodel = ", 1),
-    )
-    .unwrap();
-    setup.calls(&[result("passed")]);
-    setup.publish(&requested(42));
-    start(&mut setup);
-
-    let reason = setup.until("tasks", |rows| {
-        rows.first()
-            .is_some_and(|row| row[7].starts_with("waits: usage cap"))
-    })[0][7]
-        .clone();
-    assert_eq!(
-        reason,
-        "waits: usage cap: seven_day at 90% of its ceiling of 40%"
     );
     assert!(config_dirs(&setup).is_empty());
 }

@@ -9,9 +9,9 @@ pub mod overrides;
 pub mod pick;
 pub(crate) mod probe;
 pub mod readings;
-pub mod skips;
 #[cfg(test)]
 mod review_tests;
+pub mod skips;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
