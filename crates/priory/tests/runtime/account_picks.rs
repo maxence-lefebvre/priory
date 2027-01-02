@@ -103,6 +103,22 @@ fn config_dirs(setup: &Setup) -> Vec<String> {
         .collect()
 }
 
+/// The config folders of the fake `claude`'s runs, once `count` of them started.
+fn until_config_dirs(setup: &Setup, count: usize) -> Vec<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let dirs = config_dirs(setup);
+        if dirs.len() >= count {
+            return dirs;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{count} runs never started: {dirs:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn a_run_starts_on_second_while_main_is_full_and_its_session_stays_there() {
     let mut setup = runner("picks-second", "room", 90.0, 50.0);
@@ -277,7 +293,7 @@ fn a_resume_that_waits_for_its_session_s_account_ends_the_pass_and_a_new_task_st
 
     let runs = setup.until("runs", |rows| rows.len() == 2);
     assert_eq!((runs[1][1].as_str(), runs[1][12].as_str()), ("2", "main"));
-    assert_eq!(config_dirs(&setup)[1], format!("{dir}/claude"));
+    assert_eq!(until_config_dirs(&setup, 2)[1], format!("{dir}/claude"));
     assert_eq!(
         setup.rows("tasks")[0][7],
         "waits: usage cap: seven_day at 70% of its ceiling of 60%"
@@ -302,7 +318,7 @@ fn a_session_on_second_with_room_resumes_there_while_its_agent_names_main_alone(
 
     let runs = setup.until("runs", |rows| rows.len() == 2);
     assert_eq!(runs[1][12], "second");
-    assert_eq!(config_dirs(&setup)[1], format!("{dir}/second"));
+    assert_eq!(until_config_dirs(&setup, 2)[1], format!("{dir}/second"));
 }
 
 #[test]

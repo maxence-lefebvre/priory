@@ -289,7 +289,7 @@ pub(super) fn tend(
     let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
     // Tasks whose start found the account of the session they resume without room after the queue
     // admitted them, with that reason: held for the rest of the tick.
-    let waited = std::cell::RefCell::new(std::collections::BTreeMap::new());
+    let waited = std::cell::RefCell::new(std::collections::BTreeMap::<i64, String>::new());
     ticks::profiled_part("tend: admission");
     // This pass finds again whether its next start waits for the log.
     crate::memory::waits_for_log(None);
