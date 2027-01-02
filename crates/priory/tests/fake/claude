@@ -170,8 +170,9 @@ if [ "${1-}" = --cloud ] && [[ " $* " != *" -p "* ]]; then
   echo "Resume with: claude --teleport session_01Fake$n"
   exit 0
 fi
-# `claude mcp get NAME` logs NAME to mcp-get.log, then finds it as Claude Code 2.1.358 does when
-# FAKE_DIR/connectors lists it, one name a line. Otherwise it exits 1 naming no such server, and
+# `claude mcp get NAME` logs NAME to mcp-get.log and CLAUDE_CONFIG_DIR, or unset, to
+# mcp-get-dirs.log. It then finds it as Claude Code 2.1.358 does when the account's connectors list
+# it, one name a line: $CLAUDE_CONFIG_DIR/connectors when that file exists, else FAKE_DIR/connectors. Otherwise it exits 1 naming no such server, and
 # lists the servers it has, sorted, 8 at most: sentry, those of FAKE_DIR/local-servers and those
 # connectors. While FAKE_DIR/mcp-get-fails holds a count above 0, it counts down and lists sentry
 # alone, as a failed connector fetch does.
@@ -179,17 +180,20 @@ fi
 if [ "${1-}" = mcp ] && [ "${2-}" = get ]; then
   [ -e "$FAKE_DIR/mcp-get-probe" ] && sh "$FAKE_DIR/mcp-get-probe"
   printf '%s\n' "$3" >> "$FAKE_DIR/mcp-get.log"
+  echo "${CLAUDE_CONFIG_DIR-unset}" >> "$FAKE_DIR/mcp-get-dirs.log"
+  account_connectors="$FAKE_DIR/connectors"
+  [ -n "${CLAUDE_CONFIG_DIR-}" ] && [ -e "$CLAUDE_CONFIG_DIR/connectors" ] && account_connectors="$CLAUDE_CONFIG_DIR/connectors"
   fails=$(cat "$FAKE_DIR/mcp-get-fails" 2>/dev/null || echo 0)
   if [ "$fails" -gt 0 ]; then
     echo $((fails - 1)) > "$FAKE_DIR/mcp-get-fails"
     printf 'No MCP server named "%s". Configured servers: sentry\n' "$3" >&2
     exit 1
   fi
-  if grep -qxF -- "$3" "$FAKE_DIR/connectors" 2>/dev/null; then
+  if grep -qxF -- "$3" "$account_connectors" 2>/dev/null; then
     printf '%s:\n  Scope: claude.ai\n  Status: \xe2\x9c\x93 Connected\n' "$3"
     exit 0
   fi
-  all=$( { echo sentry; cat "$FAKE_DIR/local-servers" "$FAKE_DIR/connectors" 2>/dev/null; } | LC_ALL=C sort)
+  all=$( { echo sentry; cat "$FAKE_DIR/local-servers" "$account_connectors" 2>/dev/null; } | LC_ALL=C sort)
   listed=$(head -n 8 <<< "$all" | paste -sd, - | sed 's/,/, /g')
   more=$(( $(wc -l <<< "$all") - 8 ))
   [ "$more" -gt 0 ] && listed="$listed (and $more more $(printf '\xe2\x80\x94') run \`claude mcp list\` to see all)"
