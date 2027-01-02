@@ -293,9 +293,10 @@ impl Usage {
             .err()
     }
 
-    /// The account a new session of `agent` would start on now, when one it may use has room.
+    /// The account a new session of `agent` would start on now, when one it may use has room and
+    /// no failed check of one of its connectors.
     pub fn fresh_room(&self, agent: &Agent) -> Option<String> {
-        self.pick_of(&self.allowed(Some(agent)))
+        self.pick_of(&self.allowed(Some(agent)), &agent.connectors)
             .ok()
             .map(|chosen| chosen.name)
     }
@@ -541,6 +542,23 @@ mod tests {
             "usage cap: seven_day at 50% of its ceiling of 40%"
         );
         assert!(room.waits(Some(&both.harness), Some(&both)).is_some());
+    }
+
+    #[test]
+    fn fresh_never_offers_an_account_whose_check_of_the_agents_connector_failed() {
+        let mut room = usage(Pick::Room, 50.0, 10.0);
+        room.skips.push(crate::plan_usage::skips::Skip {
+            account: "second".to_owned(),
+            connector: "Linear".to_owned(),
+            reason: "names connector Linear, which it does not have".to_owned(),
+            at: "2027-01-02T12:00:00Z".parse().unwrap(),
+        });
+        let linear = agent(
+            serde_json::json!({"description": "d", "harness": "claude-code", "connectors": ["Linear"]}),
+        );
+        assert_eq!(room.fresh_room(&linear), None);
+        let plain = agent(serde_json::json!({"description": "d", "harness": "claude-code"}));
+        assert_eq!(room.fresh_room(&plain).as_deref(), Some("second"));
     }
 
     #[test]
