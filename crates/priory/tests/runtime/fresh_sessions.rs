@@ -42,7 +42,8 @@ fn without_fresh_a_task_whose_session_is_on_full_main_waits_and_its_reason_names
 
     answer(&setup, "1");
 
-    let tasks = setup.until("tasks", |rows| rows[0][7].starts_with("waits: usage cap"));
+    // A start that found main full after the queue admitted it writes the cap's reason alone first.
+    let tasks = setup.until("tasks", |rows| rows[0][7].contains("priory fresh"));
     assert_eq!(
         tasks[0][7],
         "waits: usage cap: seven_day at 90% of its ceiling of 40%; `priory fresh 1` starts a new session on second, which has room, and loses the conversation"

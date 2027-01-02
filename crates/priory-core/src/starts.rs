@@ -131,7 +131,8 @@ impl<'f> Checks<'f> {
                         }
                         _ => String::new(),
                     };
-                    return Ok(Some(Wait::own(format!("waits: {reason}{fresh}"))));
+                    let reason = format!("{reason}{fresh}");
+                    return Ok(Some(Wait::own(format!("waits: {reason}"))));
                 }
             }
             None => {
