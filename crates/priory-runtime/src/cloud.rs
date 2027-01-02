@@ -53,6 +53,17 @@ pub struct Start {
     pub session: Option<String>,
     /// The environment of each `claude -p --cloud` call that sends the session a message.
     pub env: crate::script::Env,
+    /// The other Claude account a new session starts on: none for the main account.
+    pub account: Option<Account>,
+}
+
+/// A Claude account other than the main one, with its own cloud environment.
+pub struct Account {
+    /// Its config folder, set as `CLAUDE_CONFIG_DIR`.
+    pub dir: PathBuf,
+    /// The `env_` id of its cloud environment. Its `settings.json` may be a link to the main
+    /// account's, so the create names this one with `--settings`, which outranks that file.
+    pub environment: String,
 }
 
 /// The folder `claude --cloud` runs in for `repo`: a clone of one branch, made anew per start.
@@ -356,8 +367,9 @@ fn create(
 
 const EXIT: &str = "priory-cloud-exit-";
 
-/// The tmux command that runs `claude --cloud` in `dir` and then prints `mark`. It passes no MCP
-/// server: the session loads the repository's `.mcp.json`, and nothing else from this machine.
+/// The tmux command that runs `claude --cloud` in `dir` and then prints `mark`, on the start's
+/// account. It passes no MCP server: the session loads the repository's `.mcp.json`, and nothing
+/// else from this machine.
 fn launch(start: &Start, dir: &Path, mark: &str) -> Command {
     let upload = ["CCR_FORCE_BUNDLE", "CCR_ENABLE_BUNDLE"];
     let mut new = new_session();
@@ -370,8 +382,15 @@ fn launch(start: &Start, dir: &Path, mark: &str) -> Command {
                 .iter()
                 .chain(&upload)
                 .flat_map(|variable| ["-u", variable]),
-        )
-        .arg("claude");
+        );
+    if let Some(account) = &start.account {
+        new.arg(format!("CLAUDE_CONFIG_DIR={}", account.dir.display()));
+    }
+    new.arg("claude");
+    if let Some(account) = &start.account {
+        let settings = serde_json::json!({"remote": {"defaultEnvironmentId": account.environment}});
+        new.arg("--settings").arg(settings.to_string());
+    }
     new.arg("--cloud").arg(description(start));
     new
 }
@@ -797,6 +816,7 @@ mod tests {
             prompt: "Fix the secret-prompt bug.".into(),
             session: None,
             env: crate::script::Env::scrubbed(Vec::new()),
+            account: None,
         };
         let launch = launch(&start, Path::new("/d"), "priory-cloud-exit-1=");
         let wake = wake_command("session_01", &start.env);

@@ -108,9 +108,9 @@ pub fn grant_consult(
 }
 
 /// Records Claude Code's trust in the folder `claude --cloud` runs in for `repo` under Priory `home`,
-/// which keeps its path from start to start. A folder that a symlink leads elsewhere gets a refused
-/// grant only.
-pub fn grant_cloud(home: &Path, repo: &str) -> Vec<Grant> {
+/// which keeps its path from start to start, in the config of the account whose folder is
+/// `account`, else the main one's. A folder that a symlink leads elsewhere gets a refused grant only.
+pub fn grant_cloud(home: &Path, repo: &str, account: Option<&Path>) -> Vec<Grant> {
     let folder = crate::cloud::folder(home, repo);
     let own = fs::create_dir_all(&folder)
         .and_then(|()| Ok((fs::canonicalize(&folder)?, fs::canonicalize(home)?)))
@@ -123,7 +123,12 @@ pub fn grant_cloud(home: &Path, repo: &str) -> Vec<Grant> {
             }
         });
     match own {
-        Ok(real) => claude(&crate::servers::claude_config(), &[&real]),
+        Ok(real) => {
+            let config = account.map_or_else(crate::servers::claude_config, |dir| {
+                dir.join(".claude.json")
+            });
+            claude(&config, &[&real])
+        }
         Err(why) => grants(&folder, &[&folder], Err(why)),
     }
 }

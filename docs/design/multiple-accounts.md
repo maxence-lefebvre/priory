@@ -109,7 +109,12 @@ Linux, with a config folder that never signed in.
    and a personal cloud environment belongs to one person
    ([cloud-environments](https://code.claude.com/docs/en/cloud-environments#organization-shared-environments)).
    [diocese.md](diocese.md#sign-in-and-tokens) found that a session cannot get messages from
-   another account.
+   another account. `claude --cloud` runs in the environment that `remote.defaultEnvironmentId`
+   names, which `/remote-env` saves in user settings, and `--environment` takes only self-hosted
+   `ccpool_` ids ([cloud-environments](https://code.claude.com/docs/en/cloud-environments)). JSON
+   given with `--settings` outranks local, project and user settings
+   ([settings](https://code.claude.com/docs/en/settings)), so it names another account's own
+   environment over the linked `settings.json`.
 8. The OAuth login of a remote MCP server is kept in the same credential store as the Claude login:
    its secret is "stored securely in your system keychain (macOS) or a credentials file, not in
    your config" ([mcp](https://code.claude.com/docs/en/mcp)).
@@ -315,13 +320,18 @@ Some runs stay on the main account whatever the keys say, because they need what
 
 - **A run whose agent names a connector.** Connectors follow the account, and the main account is
   the one whose connectors [the check](claude-ai-connectors.md) found.
-- **A cloud run** (`harness = "claude-cloud"`). Its cloud environment is the account's, and
-  following the session later needs the same account.
+- **A cloud run** (`harness = "claude-cloud"`), unless another account names its own cloud
+  environment. An environment is the account's, and following the session later needs the same
+  account. So a cloud run takes an account other than `main` only when its runner file entry sets
+  `cloud_environment`, and every later call for the session uses that account's folder: see
+  [cloud.md](../daemon/cloud.md#on-another-account).
 - **The probe of an account** runs on that account, by definition.
 
 `priory check` refuses:
 
-- `accounts` other than `["main"]` on an agent with `connectors`, or on a `claude-cloud` agent;
+- `accounts` other than `["main"]` on an agent with `connectors`;
+- a name in a `claude-cloud` agent's `accounts` whose runner file entry has no `cloud_environment`,
+  an id that does not start with `env_`, and two ids for one account;
 - `accounts` on a Codex agent, which uses another plan;
 - a name in `accounts` that no runner file names, when the factory has runner files;
 - a runner file that names `main` under `accounts`, or two names with one folder;
@@ -405,8 +415,8 @@ transcript. The task would then lose:
    the account with the most room first, which spreads use but spends the second plan sooner.
    Recommendation: main first.
 2. **Agents that may use any account.** `"any"` by default once `pick = "room"`, or `["main"]` by
-   default so each agent opts in. Recommendation: `"any"`, since connector and cloud agents stay on
-   `main` anyway.
+   default so each agent opts in. Recommendation: `"any"`, since connector agents stay on `main`
+   anyway, and cloud agents take only the accounts that name a cloud environment.
 3. **`projects/` shared or apart.** Shared, as `clauth start` does, keeps auto memory the same on
    every account. Apart keeps each account's folder whole. Recommendation: shared, once slice 2
    shows Claude Code follows the link.
@@ -435,3 +445,8 @@ Each slice is one pull request, and each one is useful alone. Rolling one back i
    `second` while `main` is at its ceiling, waits while both are, skips a signed-out account, and a
    resume keeps its session's account.
 5. **The web view.** One meter per account, the desk line, and the account on the run's page.
+6. **Cloud runs on another account.** The runner file entry's `cloud_environment`, the pick of
+   such an account for a `claude-cloud` run, its `--settings` and `CLAUDE_CONFIG_DIR` on every
+   call for the session, and the check of the key. Tests: a cloud run starts on `second` while
+   `main` is full, its messages use `second`'s folder across a restart, and it waits for `main`
+   without the key.

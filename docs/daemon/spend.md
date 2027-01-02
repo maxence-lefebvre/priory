@@ -201,8 +201,9 @@ first, then the runner file's order, and takes the first one that:
   being checked`.
 
 The agent key [`accounts`](../reference/agents.md#accounts) names the accounts its runs may use, `"any"` when
-unset. A run whose agent names `connectors`, and a `claude-cloud` run, stay on `main`: their
-connectors and cloud environments belong to it. With `CLAUDE_CODE_OAUTH_TOKEN` or
+unset. A run whose agent names `connectors` stays on `main`: its connectors belong to it. A
+`claude-cloud` run takes only the accounts whose runner file entry names their own
+`cloud_environment`, as [cloud.md](cloud.md#on-another-account) says. With `CLAUDE_CODE_OAUTH_TOKEN` or
 `ANTHROPIC_API_KEY` in the daemon's environment, every run stays on `main`, and the wait reason says
 why.
 
@@ -218,8 +219,8 @@ signed out`. While new runs start on another account because `main` is full, the
 one line, such as `new runs use second: main is at its seven_day ceiling`.
 
 A session stays on the account its first run started on. A resume, an answer, a wake of a kept
-process and a compaction of an idle shared session all take that account, whatever the keys say
-now. The queue asks that account alone for room: the task waits while its cap holds, even when
+process, a compaction of an idle shared session and each message to a cloud session all take that
+account, whatever the keys say now. The queue asks that account alone for room: the task waits while its cap holds, even when
 `main` has room, and starts while it has room, even when the agent's `accounts` no longer names
 it. The tasks behind a waiting one still start. When that account can no longer take the session, because
 `pick` is back to `main`, a token is set, or the runner file no longer names it, the task waits

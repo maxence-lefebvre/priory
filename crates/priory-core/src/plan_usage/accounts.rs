@@ -36,6 +36,9 @@ pub struct Account {
     /// Whether its `.claude.json` says Claude Code's first start finished. The main account's
     /// counts as finished: its runs start there today.
     pub onboarded: bool,
+    /// The id of its own cloud environment, from its runner file entry: none for the main
+    /// account, whose runs use the environment Claude Code picks.
+    pub cloud_environment: Option<String>,
 }
 
 impl Account {
@@ -209,6 +212,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         main_folder: false,
         ceiling: None,
         onboarded: true,
+        cloud_environment: None,
     }];
     if daemon.token.is_some() {
         return accounts;
@@ -217,6 +221,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
         name,
         dir: folder,
         ceiling,
+        cloud_environment,
     } in named
     {
         let dir = folder_path(folder);
@@ -241,6 +246,7 @@ pub fn resolve(named: &[Entry], daemon: &Daemon) -> Vec<Account> {
             main_folder,
             ceiling: *ceiling,
             onboarded,
+            cloud_environment: cloud_environment.clone(),
         });
     }
     accounts

@@ -35,6 +35,7 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `accounts.ceiling` | table | no | each cap's own | The account's own usage cap ceilings, in percent, 1 to 100, with `[accounts] pick = "room"` | `{ seven_day = 95 }` |
 | `accounts.ceiling.five_hour` | integer, 1 to 100 | no | the cap's own | The five-hour window's ceiling on this account | `90` |
 | `accounts.ceiling.seven_day` | integer, 1 to 100 | no | the cap's own | The seven-day window's ceiling on this account | `95` |
+| `accounts.cloud_environment` | string | no | none | The `env_` id of this account's own cloud environment. Without it, no `claude-cloud` run starts on this account. See [cloud.md](../daemon/cloud.md#on-another-account) | `"env_01abc"` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 
@@ -94,6 +95,8 @@ when `factory.toml` sets [`[accounts] pick = "room"`](factory.md#accounts): see
 
 - `priory check` also refuses a `ceiling` outside 1 to 100, and `pick = "room"` when no runner file
   names an account.
+- It refuses a `cloud_environment` that does not start with `env_`, two runner files that give one
+  account two ids, and a `claude-cloud` agent whose `accounts` names an account with none.
 
 ## Several runners
 

@@ -186,6 +186,7 @@ fn isolate(github: &Github, branch: &str, head: &str, folder: &str) -> Result<Pa
         prompt: String::new(),
         session: None,
         env: crate::script::Env::cleared(),
+        account: None,
     };
     let dir = github.dir.join(folder);
     crate::cloud::isolate(&start, &dir).map(|()| dir)

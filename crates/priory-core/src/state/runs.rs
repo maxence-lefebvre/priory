@@ -80,11 +80,23 @@ pub(crate) struct NewRun<'a> {
 /// The name of the Claude account the first run of `session` started on: `main` when it recorded
 /// none, as every run before `[accounts]` did.
 pub(crate) fn session_account(db: &Connection, session: &str) -> rusqlite::Result<String> {
+    first_account(db, "session", session)
+}
+
+/// The name of the Claude account the first run of cloud session `thread` started on, as
+/// [`session_account`] reads it: every later call for that session uses that account.
+pub(crate) fn thread_account(db: &Connection, thread: &str) -> rusqlite::Result<String> {
+    first_account(db, "thread", thread)
+}
+
+fn first_account(db: &Connection, column: &str, value: &str) -> rusqlite::Result<String> {
     let name: Option<Option<String>> = db
         .query_row(
-            "SELECT run_accounts.name FROM runs LEFT JOIN run_accounts ON run_accounts.run = runs.id
-             WHERE runs.session = ?1 ORDER BY runs.id LIMIT 1",
-            [session],
+            &format!(
+                "SELECT run_accounts.name FROM runs LEFT JOIN run_accounts ON run_accounts.run = runs.id
+                 WHERE runs.{column} = ?1 ORDER BY runs.id LIMIT 1"
+            ),
+            [value],
             |row| row.get(0),
         )
         .optional()?;

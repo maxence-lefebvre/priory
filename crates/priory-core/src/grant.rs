@@ -288,8 +288,12 @@ pub(crate) fn reported(db: &Connection, run: i64) -> rusqlite::Result<Option<Val
 }
 
 /// Wakes each live cloud session that asked or waited once something is queued for its task: an
-/// answer, an event or feedback. It reads them as its next turn's message. Each wake starts with `env`.
-pub(crate) fn wake(db: &mut Connection, env: &priory_runtime::script::Env) -> Result<(), Error> {
+/// answer, an event or feedback. It reads them as its next turn's message, on the account the
+/// session started on.
+pub(crate) fn wake(
+    db: &mut Connection,
+    factory: &priory_factory::factory::Factory,
+) -> Result<(), Error> {
     let due: Vec<(i64, String)> = db
         .prepare(
             "SELECT run_grants.run, runs.thread FROM run_grants JOIN runs ON runs.id = run_grants.run
@@ -307,7 +311,7 @@ pub(crate) fn wake(db: &mut Connection, env: &priory_runtime::script::Env) -> Re
             continue;
         }
         db.execute("UPDATE run_grants SET wake = 0 WHERE run = ?1", [run])?;
-        crate::cloud::send(db, run, session, said.join("\n\n"), env)?;
+        crate::cloud::send(db, run, session, said.join("\n\n"), factory)?;
     }
     Ok(())
 }
