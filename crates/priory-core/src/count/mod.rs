@@ -3,7 +3,12 @@
 //! (docs/design/migration-progress.md, docs/daemon/counts.md).
 
 pub mod check;
+mod groups;
+#[cfg(test)]
+mod groups_tests;
 pub mod run;
+#[cfg(test)]
+mod timing_tests;
 
 use herdr_bus::Message;
 use priory_factory::factory::Factory;
@@ -87,9 +92,9 @@ fn accepted(factory: &Factory, kind: &str, data: &Value) -> bool {
     runbook && runner && started && said
 }
 
-/// The count of runbook `key` as `GET /api/runbooks` shows it: the newest count taken, the time and
-/// commit of the last run that confirmed it, and the newest run when it failed. Null when no count
-/// ran.
+/// The count of runbook `key` as `GET /api/runbooks` shows it: the newest count taken, with its
+/// groups joined to their tasks and pull requests now, the time and commit of the last run that
+/// confirmed it, and the newest run when it failed. Null when no count ran.
 pub fn shown(db: &Connection, key: &str) -> rusqlite::Result<Value> {
     let mut read = db.prepare(
         "SELECT type, data FROM inbox WHERE subject = ?1 AND type IN (?2, ?3, ?4)
@@ -133,7 +138,7 @@ pub fn shown(db: &Connection, key: &str) -> rusqlite::Result<Value> {
             "in_pull_request": sums.in_pull_request,
             "left": sums.left,
             "set_aside": sums.set_aside,
-            "groups": count.groups,
+            "groups": groups::joined(db, &count.groups)?,
             "failed": failed,
         }));
     }

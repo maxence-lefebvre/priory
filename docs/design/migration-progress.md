@@ -13,7 +13,7 @@ and the [standalone runbook](../daemon/runbooks.md), and reuses the Numbers and 
 [Reports](../../DESIGN.md#reports). Fixes to runbook drafts and a command for pull request steps
 are a separate task.
 
-Status: slice 1 is on `main`. [counts.md](../daemon/counts.md) describes what it built.
+Status: slices 1 and 4 are on `main`. [counts.md](../daemon/counts.md) describes what it built.
 
 ## The question the page answers
 
@@ -342,10 +342,11 @@ and overdue, your turn, running, next, done, then No group last.
   its counts, its issue, its tasks with their step and runner, its pull requests with each stack's
   top, the units set aside, and the names left. Open the task and Open api#533 sit at its foot.
 
-**The state words** follow the ladder: Stopped when a group's task failed or its lowest pull
-request fails its checks, Your turn when a pull request is ready to review or to merge, Running
-while a task works or CI runs, Next when no task works on it and units are left, Done when nothing
-is left to port, and "Set aside, overdue".
+**The state words** follow the ladder: Stopped when its lowest pull request fails its checks, or
+a group's task failed or is blocked and no other task works on the group or ended done since, Your
+turn when a pull request is ready to review or to merge or a task waits on the person, Running
+while a task runs or CI runs, Next when no task runs on it and units are left, Done when nothing is
+left to port, and "Set aside, overdue". A held, queued or asleep task is not Running.
 
 ## The boards
 
@@ -393,8 +394,9 @@ alone.
    in words over the last numbers.
 2. Not built. The holder's timer and its triggers: merges, pushes and `every`, one run at a time.
 3. Not built. The failed, late and "does not add up" states, and See its error.
-4. Not built. The groups as rungs and as a table, the No group row, and the tasks and pull requests
-   joined to each group, with stack links to the top.
+4. Built. The groups as rungs and as a table, the No group row, the stuck banner, and the tasks and
+   pull requests joined to each group, with stack links to the top. Open group moves to the row
+   until the group's panel exists.
 5. Not built. The group's panel, with its names left and its stack.
 6. Not built. Units set aside, and the overdue state.
 7. Not built. The pace chart and the end date, with each "cannot tell" case.

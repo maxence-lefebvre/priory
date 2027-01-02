@@ -3582,6 +3582,36 @@ before.
   `--tile-muted`, and the Counted at line goes, so the old number never reads as current. With no
   count that worked yet, the box ends "No count has worked yet." and nothing follows it.
 
+### Runbook groups
+
+A count's groups follow it, so the page answers "what is stuck?" second
+([counts.md](docs/daemon/counts.md#how-work-joins-a-group)).
+
+- **Stuck banner**: between the count and the groups, on `--surface` with a 1 px `--line` edge and a
+  3 px `--tile-warn` left edge, the `octagon-alert` icon in `--warn-text`: "Billing is stopped." in
+  `--warn-text` weight 600, then what blocks it in `--text-2`, such as "cli:billing-2 failed at
+  build 3 days ago. Its stack of 3 waits, top api#533." or "cli:billing-2 is blocked at build 3
+  days ago.", its pull request a mono link in `--action-text` as in the rows, and "and 1 more stuck" when more are
+  stopped. Open group at its end, in `--action-text` weight 600, moves to the group's row and
+  focuses it, until the group's panel exists. No group stopped, no banner. The stopped group keeps
+  its row, first.
+- **Head**: "Groups" at 17 px weight 600, then "10, stuck and your turn first" in `--type-caption`
+  `--text-3`. On a failed count it says "Counts from 14:05, states live".
+- **Phone**: one [ladder](#ladder) rung per group: the node, the title, its state word, and
+  "22 of 40" at the right in weight 600, with "1 set aside" under it when there is one. Under the
+  head, a 6 px bar of the group's four parts as the count's bar draws them, then what blocks it or
+  what runs in `--type-small`, each pull request a link in mono, then the task that works, "at" its
+  step, and the runner when it is another, in `--type-caption` `--text-3`.
+- **From 1024 px**: a table: Group (node, title, state word and a 88 px bar), Merged, In a PR,
+  Left and Now. The numbers are right-aligned in `tabular-nums`, and Left adds "+1 aside" under it.
+- **Words**: Stopped in `--danger-text`, Your turn and Running in `--action-text`, Next with its
+  number in the node, Done with the `check` node, and No group last with a `?` node, its count and
+  "Operations the map gives no group show here, so a gap is seen." in `--text-3`.
+- **Links**: a stack links to its top pull request, never to GitHub's page of the stack. A draft
+  reads "api#560 is a draft." and is never ready to review.
+- **Failed count**: the merged and pull request parts of each group's bar turn `--tile-muted`, and
+  the states stay in colour, since they come from the tasks and pull requests.
+
 ### Buttons and inputs
 
 | Kind      | Fill            | Text            | Edge             | Use                                  |

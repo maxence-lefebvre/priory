@@ -489,7 +489,7 @@ fn entry_status(stage: &str) -> Option<String> {
 
 /// An open pull request's status, as the pull request summary reads its checks and review. A draft
 /// is never ready for a person, whatever its checks say.
-fn pull_status(draft: bool, review: Option<&str>, checks: &[Value]) -> String {
+pub(crate) fn pull_status(draft: bool, review: Option<&str>, checks: &[Value]) -> String {
     if draft {
         return "draft".to_owned();
     }
