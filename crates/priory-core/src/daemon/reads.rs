@@ -403,6 +403,7 @@ fn take_line(
         }
         Ok(Input::Scoped(line)) => Ok((replied(crate::scoped::sent(db, &line.scoped)?), None)),
         Ok(Input::News(line)) => Ok((replied(crate::news::asked(db, &line.news)?), None)),
+        Ok(Input::Says(line)) => Ok((replied(crate::heard::asked(db, &line.says)?), None)),
         Ok(Input::Gauge(line)) => {
             Ok((replied(crate::gauge::warned(db, &line.gauge, trace)?), None))
         }
