@@ -26,11 +26,12 @@ const PICKUP = {
 // Its ten groups as the server joins them, halfway: Billing stopped, Search the person's turn, and
 // No group last.
 const stackOf = (numbers, status) => ({ pull_requests: numbers.map((number) => `acme/api#${number}`), top: `acme/api#${numbers.at(-1)}`, url: `https://github.com/acme/api/pull/${numbers.at(-1)}`, status, draft: status === "draft" });
-const task = (key, state, step, runner = null, since = ago(30)) => ({ id: runner ? null : 40, key, runner, state, step, since, pull_request: null });
+const ROLE = { failed: "stopped", blocked: "stopped", done: "done", running: "running", held: "held" };
+const task = (key, state, step, runner = null, since = ago(30)) => ({ id: runner ? null : 40, key, runner, state, step, since, pull_request: null, role: ROLE[state] ?? "waiting", stops: ROLE[state] === "stopped" });
 const group = (key, title, state, [total, merged, inPull, left], extra = {}) => ({ key, title, issue: `github:acme/api#${401 + title.length}`, state, total, merged, in_pull_request: inPull, left, set_aside: [], pull_requests: [], tasks: [], stacks: [], ...extra });
 const GROUPS = [
   group("billing", "Billing", "stopped", [40, 22, 12, 6], { tasks: [task("cli:billing-2", "failed", "build", null, ago(3 * 1440))], stacks: [stackOf([531, 532, 533], "CI running")] }),
-  group("search", "Search", "yours", [31, 14, 9, 8], { issue: "linear:ENG-412", tasks: [task("cli:search-3", "waiting", "review")], stacks: [stackOf([547, 548], "ready to review")] }),
+  group("search", "Search", "yours", [31, 14, 9, 8], { issue: "linear:ENG-412", tasks: [task("cli:search-3", "running", "review")], stacks: [stackOf([547, 548], "ready to review")] }),
   group("orders", "Orders", "running", [34, 20, 6, 7], { set_aside: [{ name: "LegacyExport", reason: "Deleted by another pull request, never ported.", until: "2027-02-01", pull_request: "acme/api#540" }], tasks: [task("cli:orders-4", "running", "build")], stacks: [stackOf([552], "CI running")] }),
   group("reports", "Reports", "running", [24, 12, 6, 6], { tasks: [task("cli:reports-2", "running", "review")], stacks: [stackOf([556], "CI running")] }),
   group("inventory", "Inventory", "running", [26, 10, 4, 12], { tasks: [task("cli:inventory-1", "running", "build", "the second runner")], stacks: [stackOf([559], "CI running")] }),

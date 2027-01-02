@@ -3590,7 +3590,8 @@ A count's groups follow it, so the page answers "what is stuck?" second
 - **Stuck banner**: between the count and the groups, on `--surface` with a 1 px `--line` edge and a
   3 px `--tile-warn` left edge, the `octagon-alert` icon in `--warn-text`: "Billing is stopped." in
   `--warn-text` weight 600, then what blocks it in `--text-2`, such as "cli:billing-2 failed at
-  build 3 days ago. Its stack of 3 waits, top api#533.", and "and 1 more stuck" when more are
+  build 3 days ago. Its stack of 3 waits, top api#533." or "cli:billing-2 is blocked at build 3
+  days ago.", its pull request a mono link in `--action-text` as in the rows, and "and 1 more stuck" when more are
   stopped. Open group at its end, in `--action-text` weight 600, moves to the group's row and
   focuses it, until the group's panel exists. No group stopped, no banner. The stopped group keeps
   its row, first.

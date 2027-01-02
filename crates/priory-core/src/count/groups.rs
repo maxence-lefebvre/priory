@@ -32,14 +32,36 @@ pub(crate) fn joined(db: &Connection, groups: &[Group]) -> rusqlite::Result<Valu
     Ok(Value::Array(shown))
 }
 
-/// Whether a task in `state` still works.
-fn active(state: &str) -> bool {
-    !matches!(state, "done" | "failed" | "dropped")
+/// What task `task` means for its group, as the ladder reads a task's state: `stopped` when it
+/// failed or is blocked, `held`, `yours` when it waits on the person, `running`, `waiting` when it
+/// is queued or asleep, and `done` or `dropped` once it ended.
+fn role(task: &Value) -> &'static str {
+    match task["state"].as_str().unwrap_or_default() {
+        "failed" | "blocked" => "stopped",
+        "done" => "done",
+        "dropped" => "dropped",
+        "held" => "held",
+        _ if task["turn"]["party"] == "you" => "yours",
+        "running" => "running",
+        _ => "waiting",
+    }
 }
 
-/// The state of `group`: Done once nothing is left to port, Stopped when a task failed or the
-/// lowest pull request of a stack fails its checks, Your turn when one is ready to review or to
-/// merge, Running while a task works or CI runs, else Next.
+/// Whether a task that `role` calls stopped no longer stops its group: another task of the group
+/// works, or a newer one ended done. A failed task never runs again, and a newer one replaces it.
+fn replaced(task: &Value, tasks: &[Value]) -> bool {
+    let since = task["since"].as_str().unwrap_or_default();
+    tasks.iter().any(|other| match other["role"].as_str() {
+        Some("yours" | "running" | "waiting" | "held") => true,
+        Some("done") => other["since"].as_str().unwrap_or_default() > since,
+        _ => false,
+    })
+}
+
+/// The state of `group`: Done once nothing is left to port; Stopped when the lowest pull request of
+/// a stack fails its checks, or a task failed or is blocked and no other work replaced it; Your
+/// turn when a pull request is ready to review or to merge, or a task waits on the person; Running
+/// while a task runs or CI runs; else Next.
 fn state(group: &Group, tasks: &[Value], stacks: &[Value]) -> &'static str {
     if group.key == "unknown" {
         return "unknown";
@@ -54,16 +76,12 @@ fn state(group: &Group, tasks: &[Value], stacks: &[Value]) -> &'static str {
                 .is_some_and(|it| it.ends_with(word))
         })
     };
-    let task = |pick: &dyn Fn(&str) -> bool| {
-        tasks
-            .iter()
-            .any(|task| task["state"].as_str().is_some_and(pick))
-    };
-    if task(&|state| state == "failed") || status("failing") {
+    let role = |role: &str| tasks.iter().any(|task| task["role"] == role);
+    if status("failing") || tasks.iter().any(|task| task["stops"] == true) {
         "stopped"
-    } else if status("ready to review") || status("ready to merge") {
+    } else if status("ready to review") || status("ready to merge") || role("yours") {
         "yours"
-    } else if task(&active) || status("CI running") {
+    } else if role("running") || status("CI running") {
         "running"
     } else {
         "next"
@@ -153,13 +171,40 @@ fn tasks(db: &Connection, groups: &[Group]) -> rusqlite::Result<BTreeMap<String,
             found.entry(group).or_default().insert((runner, key), task);
         }
     }
+    // Each task's turn, read once for every group.
+    let mut all: Vec<Value> = found
+        .values()
+        .flat_map(|tasks| tasks.values().cloned())
+        .collect();
+    crate::turn::attach_unplaced(db, &mut all, "id")?;
+    let mut turns = all.into_iter();
     Ok(found
         .into_iter()
         .map(|(group, tasks)| {
-            let mut tasks: Vec<Value> = tasks.into_values().collect();
+            let mut tasks: Vec<Value> = tasks
+                .into_values()
+                .map(|mut task| {
+                    let turn = turns.next().map(|turned| turned["turn"].clone());
+                    task["turn"] = turn.unwrap_or_default();
+                    task["role"] = json!(role(&task));
+                    task
+                })
+                .collect();
+            let stops: Vec<bool> = tasks
+                .iter()
+                .map(|task| task["role"] == "stopped" && !replaced(task, &tasks))
+                .collect();
+            for (task, stops) in tasks.iter_mut().zip(stops) {
+                task["stops"] = json!(stops);
+            }
             // Stable: those that work first, then the newest change.
             tasks.sort_by(|one, other| other["since"].as_str().cmp(&one["since"].as_str()));
-            tasks.sort_by_key(|task| !task["state"].as_str().is_some_and(active));
+            tasks.sort_by_key(|task| {
+                !matches!(
+                    task["role"].as_str(),
+                    Some("yours" | "running" | "waiting" | "held")
+                )
+            });
             (group, tasks)
         })
         .collect())

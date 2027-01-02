@@ -105,15 +105,21 @@ The top is the one that none stacks on, and the page links a stack to its top, n
 page of the stack. A stack's status is its lowest open pull
 request's, as a stack step's is on the Runbooks page, so a draft is never ready to review.
 
-Each group then has one state, in the [ladder](../../DESIGN.md#ladder)'s words:
+Each task of a group means what the [ladder](../../DESIGN.md#ladder) makes of its state: a failed
+or blocked task is stopped, a held, queued or asleep one waits, a task that waits on the person's
+answer is the person's turn, and a running one runs. A failed task never runs again: a newer task,
+with another key, replaces it. So a failed or blocked task stops its group only while no other
+task of the group works, and no newer task of the group ended done.
+
+Each group then has one state:
 
 | State | When |
 | ----- | ---- |
 | Done | Nothing is left to port and no pull request is open: every unit is merged or set aside |
-| Stopped | A task of the group failed, or the lowest pull request of a stack fails its checks |
-| Your turn | A stack's lowest pull request is ready to review or to merge |
-| Running | A task of the group works, or CI runs on a stack |
-| Next | No task works on it, and units are left |
+| Stopped | The lowest pull request of a stack fails its checks, whatever the tasks say, or a task failed or is blocked and no other work replaced it |
+| Your turn | A stack's lowest pull request is ready to review or to merge, or a task waits on the person |
+| Running | A task runs, or CI runs on a stack |
+| Next | No task runs on it, and units are left |
 
 The groups go in that order: stopped, your turn, running, next, done, and `unknown` last as No
 group.
@@ -129,7 +135,8 @@ out after 120 s. These numbers are from 14:05, 2 h ago." The bar turns grey, and
 line reads the old count as current.
 
 Under the count, a banner names the first stopped group and what blocks it, such as "Billing is
-stopped. cli:billing-2 failed at build 3 days ago. Its stack of 3 waits, top api#533.", with "and 1
+stopped. cli:billing-2 failed at build 3 days ago. Its stack of 3 waits, top api#533." or
+"cli:billing-2 is blocked at build 3 days ago.", with "and 1
 more stuck" when there are more. Open group moves to that group's row. Then the groups: one rung
 each on a phone, and a table from 1024 px. On a failed count their bars turn grey and their head
 says "Counts from 14:05, states live". [DESIGN.md](../../DESIGN.md#runbook-count) gives the look.

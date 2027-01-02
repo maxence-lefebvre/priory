@@ -1190,7 +1190,7 @@ Each group of a count adds what Priory joins to it when it reads the count. See
 | Field | Meaning |
 | ----- | ------- |
 | `state` | `stopped`, `yours`, `running`, `next` or `done`, and `unknown` for the group of that key. The groups come in that order |
-| `tasks` | The tasks that work on it, those that work first, then the newest change: `id` (null on another runner), `key`, `runner` (null here), `state`, `step`, `since` and `pull_request`, its newest as `owner/name#N` |
+| `tasks` | The tasks that work on it, those that work first, then the newest change: `id` (null on another runner), `key`, `runner` (null here), `state`, `step`, `since`, `pull_request`, its newest as `owner/name#N`, `turn` as [tasks](#tasks) give it, `role` (`stopped`, `held`, `yours`, `running`, `waiting`, `done` or `dropped`, as the ladder reads the state) and `stops`, true for a failed or blocked task that no other task replaced |
 | `stacks` | Its pull requests as stacks: `pull_requests`, bottom first, each `owner/name#N`; `top` and its `url`; `status`, the lowest open pull request's, as a [stack step's](#runbook-steps); and `draft` |
 
 ### Runbook steps

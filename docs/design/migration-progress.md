@@ -342,10 +342,11 @@ and overdue, your turn, running, next, done, then No group last.
   its counts, its issue, its tasks with their step and runner, its pull requests with each stack's
   top, the units set aside, and the names left. Open the task and Open api#533 sit at its foot.
 
-**The state words** follow the ladder: Stopped when a group's task failed or its lowest pull
-request fails its checks, Your turn when a pull request is ready to review or to merge, Running
-while a task works or CI runs, Next when no task works on it and units are left, Done when nothing
-is left to port, and "Set aside, overdue".
+**The state words** follow the ladder: Stopped when its lowest pull request fails its checks, or
+a group's task failed or is blocked and no other task works on the group or ended done since, Your
+turn when a pull request is ready to review or to merge or a task waits on the person, Running
+while a task runs or CI runs, Next when no task runs on it and units are left, Done when nothing is
+left to port, and "Set aside, overdue". A held, queued or asleep task is not Running.
 
 ## The boards
 

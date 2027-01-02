@@ -45,11 +45,11 @@ const group = (key, state, extra = {}) => ({
 });
 const groups = [
   group("billing", "stopped", {
-    tasks: [{ key: "cli:billing-2", state: "failed", step: "build", since: "2027-01-21T11:17:00Z", runner: null }],
+    tasks: [{ key: "cli:billing-2", state: "failed", role: "stopped", stops: true, step: "build", since: "2027-01-21T11:17:00Z", runner: null }],
     stacks: [stack([531, 532, 533], "CI running")],
   }),
-  group("search", "yours", { stacks: [stack([547, 548], "ready to review")], tasks: [{ key: "cli:search-3", state: "waiting", step: "review" }] }),
-  group("inventory", "running", { stacks: [stack([559], "CI running")], tasks: [{ key: "cli:inventory-1", state: "running", step: "build", runner: "b" }] }),
+  group("search", "yours", { stacks: [stack([547, 548], "ready to review")], tasks: [{ key: "cli:search-3", state: "running", role: "running", step: "review" }] }),
+  group("inventory", "running", { stacks: [stack([559], "CI running")], tasks: [{ key: "cli:inventory-1", state: "running", role: "running", step: "build", runner: "b" }] }),
   group("shipping", "next", { stacks: [stack([560], "draft")] }),
   group("admin", "next"),
   group("accounts", "done", { merged: 10, in_pull_request: 0, left: 0 }),
@@ -92,4 +92,18 @@ test("on a failed count the numbers are old and the states live, so the head say
   assert.equal(view.failed, true);
   assert.equal(view.head, `Counts from ${clock(count.started)}, states live`);
   assert.equal(view.rows[0].word, "Stopped");
+});
+
+test("a blocked task says so, a task that waits on the person makes the turn yours, and a replaced failure names no task", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  const blocked = group("billing", "stopped", { tasks: [{ key: "cli:billing-2", state: "blocked", role: "stopped", stops: true, step: "build", since: "2027-01-21T11:17:00Z" }] });
+  const asking = group("search", "yours", { tasks: [{ key: "cli:search-3", state: "asleep", role: "yours", step: "plan" }] });
+  const held = group("admin", "next", { tasks: [{ key: "cli:admin-1", state: "held", role: "held", step: "build" }, { key: "cli:admin-0", state: "failed", role: "stopped", stops: false, step: "build" }] });
+  const [first, second, third] = groupsView({ ...count, groups: [blocked, asking, held] }).rows;
+
+  assert.equal(text(first.line), "cli:billing-2 is blocked at build 3 h ago.");
+  assert.equal(text(second.line), "cli:search-3 waits on you.");
+  assert.equal(second.who, "cli:search-3 waits on you");
+  assert.equal(third.who, "cli:admin-1 is held");
+  assert.equal(text(third.line), "No task now.", "a failure a newer task replaced stops nothing");
 });

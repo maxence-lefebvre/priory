@@ -53,7 +53,7 @@ const pr = (subject, href = url(subject)) => ({ text: short(subject), href });
 function line(group, units) {
   const stacks = group.stacks ?? [];
   const tasks = group.tasks ?? [];
-  const failed = tasks.find((task) => task.state === "failed");
+  const stopper = tasks.find((task) => task.stops);
   const stack = (pick) => stacks.find((one) => pick(one.status ?? ""));
   const size = (one) => one.pull_requests.length;
   const topOf = (one) => pr(one.top, one.url);
@@ -68,7 +68,9 @@ function line(group, units) {
         const head = [pr(red.pull_requests[0]), { text: ` ${red.status}.` }];
         return size(red) > 1 ? [...head, { text: ` Its stack of ${size(red)} waits, top ` }, topOf(red), { text: "." }] : head;
       }
-      const head = [{ text: `${failed.key} failed${failed.step ? ` at ${failed.step}` : ""} ${ago(failed.since)}.` }];
+      if (!stopper) return [];
+      const what = stopper.state === "blocked" ? "is blocked" : "failed";
+      const head = [{ text: `${stopper.key} ${what}${stopper.step ? ` at ${stopper.step}` : ""} ${ago(stopper.since)}.` }];
       const waiting = stacks.find((one) => one.status !== "merged" && one.status !== "closed");
       if (!waiting) return head;
       return size(waiting) > 1 ? [...head, { text: ` Its stack of ${size(waiting)} waits, top ` }, topOf(waiting), { text: "." }]
@@ -76,6 +78,10 @@ function line(group, units) {
     }
     case "yours": {
       const ready = stack((status) => status.startsWith("ready to"));
+      if (!ready) {
+        const asking = tasks.find((task) => task.role === "yours");
+        return asking ? [{ text: `${asking.key} waits on you.` }] : [];
+      }
       const words = [topOf(ready), { text: ` is ${ready.status}` }];
       return [...words, { text: size(ready) > 1 ? `, top of a stack of ${size(ready)}.` : "." }];
     }
@@ -93,11 +99,13 @@ function line(group, units) {
   }
 }
 
-/** Who works on group `group`: its first task that works, at its step, and where it runs. */
+const DOING = { running: (task) => `at ${task.step ?? "its step"}`, yours: () => "waits on you", held: () => "is held", waiting: (task) => `is ${task.state}` };
+
+/** Who works on group `group`: its first task that works, what it does, and where it runs. */
 function who(group) {
   const tasks = group.tasks ?? [];
-  const working = tasks.find((task) => !["done", "failed", "dropped"].includes(task.state));
-  if (working) return `${working.key} at ${working.step ?? working.state}${working.runner ? `, on ${working.runner}` : ""}`;
+  const working = tasks.find((task) => DOING[task.role]);
+  if (working) return `${working.key} ${DOING[working.role](working)}${working.runner ? `, on ${working.runner}` : ""}`;
   return group.state === "stopped" ? "No other task works on it" : null;
 }
 

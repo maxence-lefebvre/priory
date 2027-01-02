@@ -282,3 +282,155 @@ fn a_group_s_state_stays_live_when_its_newest_count_failed() {
         "its task is done now, and its stack ready to review"
     );
 }
+
+/// Runner `a`'s state after it noted a count of one group per entry of `tasks`, keyed by that
+/// group's issue, each task as `(state, changed)`, with no pull request.
+fn one_group_each(tasks: &[(&str, &[(&str, &str)])]) -> Connection {
+    let mut db = state::memory();
+    db.execute_batch(&format!(
+        "INSERT INTO runner (id, name) VALUES (1, 'a');
+         INSERT INTO runbooks (key, title, by, opened)
+           VALUES ('{RUNBOOK}', 'Framework move', 'ana', '2027-01-04T09:00:00Z');"
+    ))
+    .unwrap();
+    let mut groups = Vec::new();
+    for (at, (name, states)) in tasks.iter().enumerate() {
+        let issue = format!("github:{REPO}#{}", 400 + at);
+        for (part, (state, changed)) in states.iter().enumerate() {
+            // A newer task of the issue is its next part: the key a failed task leaves free.
+            let key = format!("{issue}.{part}");
+            task(&db, &key, state, None);
+            let id = db.last_insert_rowid();
+            db.execute(
+                "UPDATE tasks SET changed = ?2 WHERE id = ?1",
+                params![id, changed],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
+                params![id, issue],
+            )
+            .unwrap();
+            if *state == "asleep" {
+                db.execute(
+                    "INSERT INTO runs (task, step, tmux, session) VALUES (?1, 'build', 't', 's')",
+                    [id],
+                )
+                .unwrap();
+                let run = db.last_insert_rowid();
+                db.execute(
+                    "INSERT INTO waits (task, run, kind, until)
+                     VALUES (?1, ?2, 'time', '2099-01-01T00:00:00Z')",
+                    params![id, run],
+                )
+                .unwrap();
+            }
+            if *name == "an open ask" {
+                db.execute(
+                    "INSERT INTO asks (task, step, kind, question, options)
+                     VALUES (?1, 'build', 'agent', 'Which framework?', '[]')",
+                    [id],
+                )
+                .unwrap();
+            }
+        }
+        groups.push(group(name, Some(&issue), [1, 0, 1], &[]));
+    }
+    let total: u64 = groups
+        .iter()
+        .map(|group| group["total"].as_u64().unwrap())
+        .sum();
+    let message = Message::new(
+        COUNT_TAKEN,
+        json!({ "runbook": RUNBOOK, "started": "2027-01-21T14:05:00Z",
+                "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "branch": "main",
+                "unit": "operation", "units": "operations", "repo": REPO, "runner": null,
+                "count": { "version": 1, "total": total, "groups": groups } }),
+    )
+    .subject(RUNBOOK);
+    let tx = db.transaction().unwrap();
+    super::handle(&tx, &Factory::default(), &message).unwrap();
+    tx.commit().unwrap();
+    db
+}
+
+#[test]
+fn each_task_state_gives_its_group_the_state_the_ladder_gives_it() {
+    const EARLY: &str = "2027-01-20T10:00:00Z";
+    const LATE: &str = "2027-01-21T10:00:00Z";
+    let cases: &[(&str, &[(&str, &str)], &str)] = &[
+        ("blocked", &[("blocked", EARLY)], "stopped"),
+        ("held", &[("held", EARLY)], "next"),
+        ("queued", &[("queued", EARLY)], "next"),
+        ("asleep", &[("asleep", EARLY)], "next"),
+        ("running", &[("running", EARLY)], "running"),
+        ("an open ask", &[("asleep", EARLY)], "yours"),
+        ("failed", &[("failed", EARLY)], "stopped"),
+        ("done", &[("done", EARLY)], "next"),
+        ("dropped", &[("dropped", EARLY)], "next"),
+        (
+            "failed, then running",
+            &[("failed", EARLY), ("running", LATE)],
+            "running",
+        ),
+        (
+            "failed, then done",
+            &[("failed", EARLY), ("done", LATE)],
+            "next",
+        ),
+        (
+            "done, then failed",
+            &[("done", EARLY), ("failed", LATE)],
+            "stopped",
+        ),
+    ];
+    let tasks: Vec<(&str, &[(&str, &str)])> = cases
+        .iter()
+        .map(|(name, tasks, _)| (*name, *tasks))
+        .collect();
+    let db = one_group_each(&tasks);
+    let shown = groups(&db);
+
+    for (name, _, expected) in cases {
+        let group = shown.iter().find(|group| group["key"] == *name).unwrap();
+        assert_eq!(group["state"], *expected, "{name}: {group}");
+    }
+    let blocked = shown
+        .iter()
+        .find(|group| group["key"] == "blocked")
+        .unwrap();
+    assert_eq!(blocked["tasks"][0]["stops"], true);
+    let replaced = shown
+        .iter()
+        .find(|group| group["key"] == "failed, then done")
+        .unwrap();
+    assert!(
+        replaced["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|task| task["stops"] == false),
+        "{replaced}"
+    );
+}
+
+#[test]
+fn red_checks_on_a_stack_s_lowest_pull_request_stop_its_group_whatever_its_tasks_say() {
+    let db = migration();
+    opened(&db, 570, "main", "red-1", Some("failure"));
+    db.execute(
+        "UPDATE inbox SET data = json_set(data, '$.count.groups[2].pull_requests',
+           json('[{\"pull_request\": \"github:acme/api#570\", \"count\": 1}]'))
+         WHERE type = ?1",
+        [COUNT_TAKEN],
+    )
+    .unwrap();
+    task(&db, "github:acme/api#402", "running", None);
+
+    let search = groups(&db)
+        .into_iter()
+        .find(|group| group["key"] == "search")
+        .unwrap();
+    assert_eq!(search["stacks"][0]["status"], "test failing");
+    assert_eq!(search["state"], "stopped", "{search}");
+}
