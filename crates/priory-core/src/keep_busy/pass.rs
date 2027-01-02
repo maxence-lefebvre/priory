@@ -68,6 +68,7 @@ pub(super) fn walk(
                 batch: None,
                 harness: agent.map(|agent| &agent.harness),
                 agent,
+                session: None,
                 new_work: true,
                 restarted: false,
                 helper: false,

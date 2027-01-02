@@ -287,6 +287,9 @@ pub(super) fn tend(
     // Tasks whose carried approval's check failed: held for the rest of the tick, so the others
     // still start.
     let faulted = std::cell::RefCell::new(std::collections::HashSet::new());
+    // Tasks whose start found the account of the session they resume without room after the queue
+    // admitted them, with that reason: held for the rest of the tick.
+    let waited = std::cell::RefCell::new(std::collections::BTreeMap::new());
     ticks::profiled_part("tend: admission");
     // This pass finds again whether its next start waits for the log.
     crate::memory::waits_for_log(None);
@@ -318,6 +321,9 @@ pub(super) fn tend(
             }
             if faulted.borrow().contains(&admission.task) {
                 return Some(crate::plan::carried::FAULTED.to_owned());
+            }
+            if let Some(reason) = waited.borrow().get(&admission.task) {
+                return Some(reason.clone());
             }
             // A check of its agent's claude.ai connectors runs in the background.
             if probes.checking(admission.task) {
@@ -439,6 +445,7 @@ pub(super) fn tend(
             probes,
             kit,
             attaching,
+            &mut waited.borrow_mut(),
         )?;
         // The run's agent takes memory that the gate's last room read still counts as free.
         crate::memory::forget();

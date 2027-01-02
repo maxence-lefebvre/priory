@@ -185,13 +185,18 @@ them. So the daemon moves no run unless the factory sets `[accounts] pick = "roo
 With `pick = "room"`, a run that starts a new session walks the accounts its agent may use, `main`
 first, then the runner file's order, and takes the first one that:
 
-- is signed in, by `loggedIn` of `claude auth status --json` with its `CLAUDE_CONFIG_DIR`, read at
-  most once a minute;
-- has a fresh reading of each capped window. Another account is never picked on a guess, whatever
-  a cap's `stale` says;
+- has finished Claude Code's first start in its folder, by `hasCompletedOnboarding` of its
+  `.claude.json`, which `priory accounts add` writes. Before it, a run would wait on Claude Code's
+  theme question;
 - has room under every usage cap, with the account's own
   [`ceiling`](../reference/runners.md#accounts) in place of the cap's when its runner file entry
-  sets one. A `priory budget set` override still wins.
+  sets one. A `priory budget set` override still wins;
+- has a fresh reading of each capped window. Another account is never picked on a guess, whatever
+  a cap's `stale` says;
+- is signed in, by `loggedIn` of `claude auth status --json` with its `CLAUDE_CONFIG_DIR`. The
+  daemon asks it in the background, at most once a minute, and only for an account with room. It
+  keeps the last answer meanwhile. Until the first answer, the account's reason is `its login is
+  being checked`.
 
 The agent key [`accounts`](../reference/agents.md#accounts) names the accounts its runs may use, `"any"` when
 unset. A run whose agent names `connectors`, and a `claude-cloud` run, stay on `main`: their
@@ -212,7 +217,9 @@ one line, such as `new runs use second: main is at its seven_day ceiling`.
 
 A session stays on the account its first run started on. A resume, an answer, a wake of a kept
 process and a compaction of an idle shared session all take that account, whatever the keys say
-now, and wait while its cap holds. When that account can no longer take the session, because
+now. The queue asks that account alone for room: the task waits while its cap holds, even when
+`main` has room, and starts while it has room, even when the agent's `accounts` no longer names
+it. The tasks behind a waiting one still start. When that account can no longer take the session, because
 `pick` is back to `main`, a token is set, or the runner file no longer names it, the task waits
 and its reason says which: it never moves to another account. `priory revive` starts a new session,
 which picks again.

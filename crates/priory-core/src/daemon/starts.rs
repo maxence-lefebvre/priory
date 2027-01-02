@@ -96,6 +96,7 @@ pub(super) fn start(
     probes: &mut crate::connectors::Probes,
     kit: crate::kit::Current<'_>,
     attaching: &mut Vec<crate::attach::Attaching>,
+    waited: &mut std::collections::BTreeMap<i64, String>,
 ) -> Result<Result<(), String>, Error> {
     let factory = trace.factory;
     let step = factory.workflows[&admission.workflow]
@@ -364,57 +365,31 @@ pub(super) fn start(
         return Ok(Ok(()));
     }
     let detached = step.checkout == factory::Checkout::Detached;
-    // A run in a detached checkout reads the change afresh, never another run's conversation.
     let shared = matches!(agent.value.session, Session::Shared) && !detached;
-    // With `freshAfterIdle`, another task may have started a newer shared session while this one slept.
-    let own = match (&turn, agent.value.fresh_after_idle) {
-        (None, Some(_)) if shared => state::own_shared(db, admission.task, name)?,
-        _ => None,
-    };
-    // A session of another harness cannot be resumed, so the task takes the shared path instead.
-    let codex = matches!(agent.value.harness, Harness::Codex);
-    let own = match own {
-        Some(session) if state::thread(db, &session)?.is_some() == codex => Some(session),
-        _ => None,
-    };
-    let resumed = match &turn {
-        Some(turn) => turn.resume.clone(),
-        None if detached => None,
-        None if own.is_some() => own.clone(),
-        None if shared => state::shared(db, name)?,
-        None => state::resumable(db, admission.task, name)?,
-    };
     let definition = definition(factory, &agent.value, &sources);
-    let changed = match &resumed {
-        Some(session) if shared => {
-            state::definition(db, session)?.and_then(|stored| changed(&stored, &definition))
-        }
-        _ => None,
-    };
-    let idle = match (&resumed, agent.value.fresh_after_idle) {
-        (Some(session), Some(after)) if shared && own.is_none() => {
-            state::idle_past(db, session, after)?
-        }
-        _ => false,
-    };
-    let fresh = idle || (changed.is_some() && agent.value.on_change == OnChange::Fresh);
-    let resumed = resumed.filter(|_| !fresh);
-    let resume = match (&resumed, &agent.value.harness) {
-        (Some(session), Harness::Codex) => state::thread(db, session)?,
-        (Some(session), Harness::ClaudeCode | Harness::ClaudeCloud) => {
-            (state::thread(db, session)?.is_none()).then(|| session.clone())
-        }
-        (None, _) => None,
-    };
+    let (resumed, changed) = crate::starts::resumed(
+        db,
+        admission.task,
+        step,
+        (name, &agent.value),
+        turn.as_ref().map(|turn| turn.resume.clone()),
+        |session| {
+            Ok(state::definition(db, session)?.and_then(|stored| changed(&stored, &definition)))
+        },
+    )?;
+    let resume = crate::starts::resume_of(db, resumed.as_deref(), &agent.value.harness)?;
     // A session the harness cannot resume, such as one of another harness, starts again.
     let session = resumed
         .filter(|_| resume.is_some())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let account = match account(db, factory, agent, resume.is_some(), &session)? {
         Ok(account) => account,
+        // The queue asked the same account, so only a change in between lands here. The task
+        // stays out of the rest of the pass, or the pass would admit it again and again.
         Err(why) => {
             let reason = format!("waits: {why}");
             set_reason(db, admission.task, &reason)?;
+            waited.insert(admission.task, reason);
             return Ok(Ok(()));
         }
     };

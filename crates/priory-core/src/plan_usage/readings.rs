@@ -119,8 +119,20 @@ pub fn account() -> String {
 
 /// The `oauthAccount.accountUuid` of the Claude config file `path`, if it names one.
 pub fn identity(path: &Path) -> Option<String> {
+    config(path)?.0
+}
+
+/// Whether the Claude config file `path` says Claude Code's first start finished, by
+/// `hasCompletedOnboarding`. Before it, an interactive start asks for a theme, where a run in tmux
+/// would wait for a person.
+pub fn onboarded(path: &Path) -> bool {
+    config(path).is_some_and(|(_, onboarded)| onboarded)
+}
+
+/// The account id and the first start's end that the Claude config file `path` gives.
+fn config(path: &Path) -> Option<(Option<String>, bool)> {
     // The config can hold megabytes, so it is read again only once it changed.
-    type Known = BTreeMap<PathBuf, (SystemTime, Option<String>)>;
+    type Known = BTreeMap<PathBuf, (SystemTime, (Option<String>, bool))>;
     static KNOWN: Mutex<Known> = Mutex::new(BTreeMap::new());
     let modified = std::fs::metadata(path)
         .and_then(|file| file.modified())
@@ -128,18 +140,25 @@ pub fn identity(path: &Path) -> Option<String> {
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, account)) = known.get(path)
+    if let Some((at, read)) = known.get(path)
         && *at == modified
     {
-        return account.clone();
+        return Some(read.clone());
     }
-    let account = std::fs::read_to_string(path)
+    let config = std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|config| named(&config["oauthAccount"]["accountUuid"]));
-    known.insert(path.to_owned(), (modified, account.clone()));
-    account
+        .unwrap_or_default();
+    let read = (
+        named(&config["oauthAccount"]["accountUuid"]),
+        config[ONBOARDED] == Value::Bool(true),
+    );
+    known.insert(path.to_owned(), (modified, read.clone()));
+    Some(read)
 }
+
+/// The key of a Claude config file that says Claude Code's first start finished.
+pub const ONBOARDED: &str = "hasCompletedOnboarding";
 
 /// An account id fit for a file name.
 fn named(value: &Value) -> Option<String> {

@@ -33,7 +33,7 @@ fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
 
 /// A factory capped at 40% of the seven-day window with `pick`, whose runner file names `second`,
 /// signed in to `acct-2` with its own ceiling of 60%, and `third`, signed in to `acct-3` but
-/// signed out. Main is at `main`%, second at `second`% and third at 10%.
+/// signed out. Claude Code's first start finished in both folders. Main is at `main`%, second at `second`% and third at 10%.
 fn runner(name: &str, pick: &str, main: f64, second: f64) -> Setup {
     let setup = Setup::new(name);
     for (folder, id) in [("second", "acct-2"), ("third", "acct-3")] {
@@ -41,7 +41,9 @@ fn runner(name: &str, pick: &str, main: f64, second: f64) -> Setup {
         fs::set_permissions(setup.dir.join(folder), fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(
             setup.dir.join(folder).join(".claude.json"),
-            format!(r#"{{"oauthAccount": {{"accountUuid": "{id}"}}}}"#),
+            format!(
+                r#"{{"oauthAccount": {{"accountUuid": "{id}"}}, "hasCompletedOnboarding": true}}"#
+            ),
         )
         .unwrap();
     }
@@ -180,9 +182,10 @@ fn a_run_waits_while_every_account_it_may_use_is_full_and_skips_a_signed_out_one
     setup.publish(&requested(42));
     start(&mut setup);
 
+    // Third has room, so its login is asked in the background: its reason comes a tick later.
     let reason = setup.until("tasks", |rows| {
         rows.first()
-            .is_some_and(|row| row[7].starts_with("waits: usage cap"))
+            .is_some_and(|row| row[7].contains("third: signed out"))
     })[0][7]
         .clone();
     assert_eq!(
@@ -231,4 +234,97 @@ fn with_pick_main_a_run_keeps_the_daemon_s_own_config_folder() {
     });
     assert_eq!(config_dirs(&setup), [format!("{dir}/claude")]);
     assert_eq!(setup.rows("runs")[0][12], "main");
+}
+
+/// Starts task 42 while main is full, so its session runs on second, and waits until its
+/// permission prompt blocks it.
+fn on_second(name: &str, then: serde_json::Value) -> (Setup, String) {
+    let mut setup = runner(name, "room", 90.0, 50.0);
+    setup.hold("undecided");
+    setup.hold("hold-stop");
+    let prompted = json!({ "name": "Bash", "arguments": { "command": "rm -rf /" } });
+    setup.calls(&[prompted, then]);
+    setup.publish(&requested(42));
+    start(&mut setup);
+    let dir = setup.dir.display().to_string();
+    setup.until("tasks", |rows| {
+        rows.first().is_some_and(|row| row[4] == "blocked")
+    });
+    assert_eq!(config_dirs(&setup), [format!("{dir}/second")]);
+    (setup, dir)
+}
+
+#[test]
+fn a_resume_that_waits_for_its_session_s_account_ends_the_pass_and_a_new_task_starts_on_main() {
+    let (setup, dir) = on_second("picks-behind", result("passed"));
+
+    // Main has room and second is full: task 1's session waits for second, and task 2 behind it
+    // starts a new session on main in the same daemon.
+    reading(
+        &setup,
+        "default",
+        &setup.dir.join("fake/rate-limit-info"),
+        10.0,
+    );
+    reading(
+        &setup,
+        "acct-2",
+        &setup.dir.join("second/rate-limit-info"),
+        70.0,
+    );
+    assert!(setup.priory(&["resume", "1"]).status.success());
+    setup.publish(&requested(43));
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!((runs[1][1].as_str(), runs[1][12].as_str()), ("2", "main"));
+    assert_eq!(config_dirs(&setup)[1], format!("{dir}/claude"));
+    assert_eq!(
+        setup.rows("tasks")[0][7],
+        "waits: usage cap: seven_day at 70% of its ceiling of 60%"
+    );
+}
+
+#[test]
+fn a_session_on_second_with_room_resumes_there_while_its_agent_names_main_alone() {
+    let prompted = json!({ "name": "Bash", "arguments": { "command": "rm -rf /" } });
+    let (setup, dir) = on_second("picks-stays", prompted);
+
+    // Main is still full, and the agent now names main alone: a new session of it would wait,
+    // but this one stays on second, which has room.
+    let agent = setup.dir.join("factory/agents/implementer/agent.md");
+    let text = fs::read_to_string(&agent).unwrap();
+    write_atomic(
+        &agent,
+        &text.replacen("model = ", "accounts = [\"main\"]\nmodel = ", 1),
+    );
+    until_record(&setup, "factory.config.reloaded");
+    assert!(setup.priory(&["resume", "1"]).status.success());
+
+    let runs = setup.until("runs", |rows| rows.len() == 2);
+    assert_eq!(runs[1][12], "second");
+    assert_eq!(config_dirs(&setup)[1], format!("{dir}/second"));
+}
+
+#[test]
+fn a_folder_whose_first_start_never_finished_takes_no_run() {
+    let mut setup = runner("picks-first-start", "room", 90.0, 10.0);
+    let config = setup.dir.join("second/.claude.json");
+    fs::write(&config, r#"{"oauthAccount": {"accountUuid": "acct-2"}}"#).unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    start(&mut setup);
+    let dir = setup.dir.display().to_string();
+
+    let reason = setup.until("tasks", |rows| {
+        rows.first()
+            .is_some_and(|row| row[7].contains("third: signed out"))
+    })[0][7]
+        .clone();
+    assert!(
+        reason.ends_with(&format!(
+            "second: {dir}/second has not finished Claude Code's first start, whose theme question a run would wait on: run CLAUDE_CONFIG_DIR={dir}/second claude once and pick a theme"
+        )),
+        "{reason}"
+    );
+    assert!(config_dirs(&setup).is_empty());
 }

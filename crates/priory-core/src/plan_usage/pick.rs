@@ -13,16 +13,25 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// How long the daemon trusts an account's `claude auth status`.
+/// How long the daemon trusts an account's `claude auth status` before it asks again.
 const SIGNED_IN_FOR: Duration = Duration::from_secs(60);
 
 /// How long `claude auth status` may take.
 const SIGNED_IN_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Why an account waits until the first answer of its `claude auth status`.
+pub const CHECKING: &str = "its login is being checked";
+
 type Answer = Result<bool, String>;
 
-static SIGNED_IN: Mutex<BTreeMap<PathBuf, (std::time::Instant, Answer)>> =
-    Mutex::new(BTreeMap::new());
+/// The last answer of `claude auth status` for one config folder, and whether a check runs.
+#[derive(Default)]
+struct Login {
+    answer: Option<(std::time::Instant, Answer)>,
+    checking: bool,
+}
+
+static SIGNED_IN: Mutex<BTreeMap<PathBuf, Login>> = Mutex::new(BTreeMap::new());
 
 /// The account a run starts on.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,12 +55,13 @@ struct Candidate {
     account: Account,
     statuses: Vec<Status>,
     env: priory_runtime::script::Env,
-    signed_in: OnceCell<Answer>,
+    /// Its login, none until the first check answers.
+    signed_in: OnceCell<Option<Answer>>,
 }
 
 impl Candidate {
     /// Why no run starts on it now, if none does: a usage cap's reason, or for another account a
-    /// login, a reading or an id it lacks.
+    /// login, a reading or an id it lacks. Its caps come before its login, which costs a check.
     fn held(&self) -> Option<String> {
         let capped = self
             .statuses
@@ -69,15 +79,10 @@ impl Candidate {
         if self.account.id.is_none() {
             return Some(format!("{} names no account", self.account.folder));
         }
-        let signed_in = self
-            .signed_in
-            .get_or_init(|| signed_in(self.account.dir.as_deref(), &self.env));
-        match signed_in {
-            Ok(true) => {}
-            Ok(false) => return Some("signed out".to_owned()),
-            Err(why) => return Some(format!("cannot tell whether it is signed in: {why}")),
+        if !self.account.onboarded {
+            return Some(super::folders::first_start(&self.account.folder));
         }
-        capped.or_else(|| {
+        let stale = || {
             self.statuses
                 .iter()
                 .find_map(|status| match &status.reading {
@@ -86,7 +91,19 @@ impl Candidate {
                     }
                     _ => None,
                 })
-        })
+        };
+        if let Some(reason) = capped.or_else(stale) {
+            return Some(reason);
+        }
+        let signed_in = self
+            .signed_in
+            .get_or_init(|| signed_in(self.account.dir.as_deref(), &self.env));
+        match signed_in {
+            Some(Ok(true)) => None,
+            Some(Ok(false)) => Some("signed out".to_owned()),
+            Some(Err(why)) => Some(format!("cannot tell whether it is signed in: {why}")),
+            None => Some(CHECKING.to_owned()),
+        }
     }
 
     fn chosen(&self) -> Chosen {
@@ -98,31 +115,42 @@ impl Candidate {
     }
 }
 
-/// `loggedIn` of `claude auth status` for the folder `dir`, read at most once a minute.
-fn signed_in(dir: Option<&Path>, env: &priory_runtime::script::Env) -> Answer {
+/// `loggedIn` of `claude auth status` for the folder `dir` as last read, none before the first
+/// answer. The check runs in the background, at most once a minute, so the daemon's pass never
+/// waits for it.
+fn signed_in(dir: Option<&Path>, env: &priory_runtime::script::Env) -> Option<Answer> {
     let Some(dir) = dir else {
-        return Ok(true);
+        return Some(Ok(true));
     };
     if !dir.is_dir() {
-        return Err(format!("{} is missing", dir.display()));
+        return Some(Err(format!("{} is missing", dir.display())));
     }
     let mut cache = SIGNED_IN
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, answer)) = cache.get(dir)
-        && priory_runtime::clock::since(*at) < SIGNED_IN_FOR
-    {
-        return answer.clone();
+    let login = cache.entry(dir.to_path_buf()).or_default();
+    let fresh = login
+        .answer
+        .as_ref()
+        .is_some_and(|(at, _)| priory_runtime::clock::since(*at) < SIGNED_IN_FOR);
+    if !fresh && !login.checking {
+        login.checking = true;
+        let (dir, env) = (dir.to_path_buf(), env.clone().set("CLAUDE_CONFIG_DIR", dir));
+        priory_runtime::clock::spawn(move || {
+            let answer = priory_runtime::runtime::claude_signed_in(&env, SIGNED_IN_TIMEOUT);
+            let mut cache = SIGNED_IN
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            cache.insert(
+                dir,
+                Login {
+                    answer: Some((priory_runtime::clock::instant(), answer)),
+                    checking: false,
+                },
+            );
+        });
     }
-    let answer = priory_runtime::runtime::claude_signed_in(
-        &env.clone().set("CLAUDE_CONFIG_DIR", dir),
-        SIGNED_IN_TIMEOUT,
-    );
-    cache.insert(
-        dir.to_path_buf(),
-        (priory_runtime::clock::instant(), answer.clone()),
-    );
-    answer
+    login.answer.as_ref().map(|(_, answer)| answer.clone())
 }
 
 /// What a run asks of the accounts.
@@ -261,7 +289,7 @@ impl Usage {
             Some(reason) if candidate.account.main() || reason.starts_with("usage cap: ") => {
                 Err(reason)
             }
-            Some(reason) => Err(format!("its session's account {name} is {reason}")),
+            Some(reason) => Err(format!("its session's account {name}: {reason}")),
         }
     }
 
@@ -341,13 +369,17 @@ impl Usage {
                 _ => None,
             })
             .collect();
+        // Another account is looked at only while a cap holds main.
+        let Some((status, _)) = holding.first() else {
+            return Vec::new();
+        };
         let taken = self
             .candidates
             .iter()
             .skip(1)
             .find(|candidate| candidate.held().is_none());
-        match (holding.first(), taken) {
-            (Some((status, _)), Some(taken)) => {
+        match taken {
+            Some(taken) => {
                 let window = status.window;
                 let why = match status.reading {
                     Ok(_) => format!("is at its {window} ceiling"),
@@ -356,7 +388,7 @@ impl Usage {
                 let line = format!("new runs use {}: {MAIN} {why}", taken.account.name);
                 vec![(format!("usage.{window}"), line)]
             }
-            _ => holding
+            None => holding
                 .into_iter()
                 .map(|(status, desk)| (format!("usage.{}", status.window), desk.to_owned()))
                 .collect(),
@@ -409,10 +441,11 @@ mod tests {
                 same_as: None,
                 main_folder: false,
                 ceiling: None,
+                onboarded: true,
             },
             statuses: vec![status(used, 40.0)],
             env: priory_runtime::script::Env::persons(),
-            signed_in: OnceCell::from(Ok(signed_in)),
+            signed_in: OnceCell::from(Some(Ok(signed_in))),
         }
     }
 
@@ -485,7 +518,7 @@ mod tests {
         );
         assert_eq!(
             room.choose(Wanted::Session("third")).unwrap_err(),
-            "its session's account third is signed out"
+            "its session's account third: signed out"
         );
         assert!(
             room.choose(Wanted::Session("gone"))
@@ -499,6 +532,34 @@ mod tests {
                 .contains("`[accounts] pick = \"main\"` no longer uses")
         );
         assert_eq!(off.choose(Wanted::Session(MAIN)).unwrap().dir, None);
+    }
+
+    #[test]
+    fn an_account_s_caps_come_before_its_login_and_the_desk_asks_no_login_while_main_has_room() {
+        let unasked = |name: &str, used: f64| Candidate {
+            signed_in: OnceCell::new(),
+            ..candidate(name, used, true)
+        };
+        let mut room = usage(Pick::Room, 10.0, 0.0);
+        room.candidates = vec![candidate(MAIN, 10.0, true), unasked("second", 50.0)];
+        assert_eq!(
+            room.choose(Wanted::Session("second")).unwrap_err(),
+            "usage cap: seven_day at 50% of its ceiling of 40%"
+        );
+        assert!(room.desk().is_empty());
+        assert!(
+            room.candidates[1].signed_in.get().is_none(),
+            "no login was asked"
+        );
+
+        room.candidates[1] = Candidate {
+            signed_in: OnceCell::from(None),
+            ..candidate("second", 10.0, true)
+        };
+        assert_eq!(
+            room.choose(Wanted::Session("second")).unwrap_err(),
+            "its session's account second: its login is being checked"
+        );
     }
 
     #[test]

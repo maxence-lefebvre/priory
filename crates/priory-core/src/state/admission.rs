@@ -193,6 +193,13 @@ pub(crate) fn admissible<'r>(
         let new_work = admission.fresh && !helper;
         // A pause holds new and restarted tasks: a woken or resumed one is `ready` and goes on.
         let restarted = admission.restarted && !helper;
+        // A resumed session stays on its account, so only that account's room counts for it.
+        let session = match (busy.is_none(), agent) {
+            (true, Some((name, agent))) => {
+                crate::starts::session_account(db, admission.task, step, (name, agent))?
+            }
+            _ => None,
+        };
         let busy = match busy {
             Some(reason) => Some(reason),
             None => checks
@@ -206,6 +213,7 @@ pub(crate) fn admissible<'r>(
                         batch: admission.batch,
                         harness: agent.map(|(_, agent)| &agent.harness),
                         agent: agent.map(|(_, agent)| agent),
+                        session: session.as_deref(),
                         new_work,
                         restarted,
                         helper,
