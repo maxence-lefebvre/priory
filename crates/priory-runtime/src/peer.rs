@@ -376,6 +376,12 @@ pub enum Refused {
     Unknown(String),
 }
 
+/// The user this process runs as.
+pub fn own_uid() -> u32 {
+    // SAFETY: geteuid reads the process's own user and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
 /// Why an HTTP request on the connection from `client` to `server` cannot act as a person: the
 /// process that holds the client's end runs inside a run. A client at one of this machine's
 /// addresses is refused too when no live socket holds its end, as when it hung up before the
@@ -386,11 +392,9 @@ pub fn http_refusal(client: SocketAddr, server: SocketAddr) -> Option<Refused> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    // SAFETY: geteuid reads the process's own user and cannot fail.
-    let uid = unsafe { libc::geteuid() };
     let mine = Own {
         pid: std::process::id(),
-        uid,
+        uid: own_uid(),
     };
     refusal_in(
         Path::new("/proc"),

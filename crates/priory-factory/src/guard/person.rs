@@ -52,6 +52,8 @@ pub fn person_verb(args: &[String]) -> bool {
         // Until agents get their own runbook tool, a run could close, retitle or reopen a
         // person's runbook in that person's name.
         | ["runbook", "new" | "close", ..]
+        // It writes the factory's runner file and makes a config folder that a run may later use.
+        | ["accounts", "add", ..]
         | ["patterns", "close" | "dismiss" | "capture", ..] => true,
         ["score", ..] => args
             .iter()
@@ -140,6 +142,7 @@ mod tests {
             "priory eval prompts/review.md",
             "priory label 7 wrong --evidence https://example.com/pull/9",
             "priory upgrade resume",
+            "priory accounts add second /home/person/.claude-second",
             "priory upgrade retry 1.4.0",
             "priory memories accept 3",
             "priory memories drop ~/factory 3",

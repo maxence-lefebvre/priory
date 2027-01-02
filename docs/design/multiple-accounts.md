@@ -10,7 +10,7 @@ This note designs how a runner names several accounts, which runs may use each o
 picks one at a launch, and what the person sees. It starts with what Anthropic's terms say, since
 they decide how far the design may go.
 
-Status: designed. No slice is on `main`.
+Status: slices 1 and 2 are on `main`.
 
 ## What Anthropic's terms say
 
@@ -116,13 +116,36 @@ Linux, with a config folder that never signed in.
 9. A status line command gets `rate_limits.five_hour` and `rate_limits.seven_day` for a Pro, Max or
    Ultra subscriber ([statusline](https://code.claude.com/docs/en/statusline#available-data)).
 
-Could not check:
+10. Claude Code reads every part of the table in [What each folder must hold
+    again](#what-each-folder-must-hold-again) through a symbolic link, and writes through one.
+    `scripts/accounts/links.sh` tests it with a folder that never signed in. It gives `claude` a
+    dummy API key and a local server that records each request, so it signs in to nothing. Its
+    output on Claude Code 2.1.358, on Linux, on 2027-01-02:
 
-- Whether `skills/`, `agents/` and `commands/` move with `CLAUDE_CONFIG_DIR`. The pages list
-  settings, transcripts, plugins and `.claude.json` only. Slice 2 tests it.
-- Whether Claude Code follows a symbolic link for `settings.json`, `CLAUDE.md`, `skills/`,
-  `plugins/` or `projects/` in a config folder. clauth's docs say it links `projects/`. Slice 2
-  tests each link before Priory relies on it.
+    ```text
+    control, the main folder itself: MARKER_AGENT MARKER_CLAUDE_MD MARKER_COMMAND MARKER_PLUGIN MARKER_SKILL marker-settings-model
+    through links, a folder that never signed in: MARKER_AGENT MARKER_CLAUDE_MD MARKER_COMMAND MARKER_PLUGIN MARKER_SKILL marker-settings-model
+    transcripts in the target of projects/: 2
+    settings.json after a plugin disable through it: link, main's enabledPlugins: "probe@probe-market": false
+    settings.json after a plugin enable through it: link
+    CLAUDE.md after the runs: link
+    skills after the runs: link
+    agents after the runs: link
+    commands after the runs: link
+    plugins after the runs: link
+    projects after the runs: link
+    ```
+
+    So `skills/`, `agents/` and `commands/` move with `CLAUDE_CONFIG_DIR`. The settings' model,
+    `CLAUDE.md`, a skill, an agent, a command and a plugin's skill all reach the request through
+    links. A transcript lands in the target of `projects/`. A settings change through the link
+    writes the main folder's file and keeps the link. The script tests one settings write, a plugin
+    change, and not every command that writes settings, so `priory accounts` reports a link that
+    turned into a file.
+    Claude Code loads no `CLAUDE.md` under a session's scratchpad, so run the script with `TMPDIR`
+    outside one.
+
+Could not check:
 - Whether two `claude` processes on two folders, signed in to two accounts, run at the same time
   without trouble. The docs imply it, through one login per folder, and clauth's docs say it works.
 - Whether `claude --resume` on another account continues a session that started on the first
@@ -220,7 +243,7 @@ keeps one copy of what the person configures and links the other folders to it:
 | Part | Where it is | How the second folder gets it |
 | ---- | ----------- | ----------------------------- |
 | Settings, `CLAUDE.md` | `settings.json`, `CLAUDE.md` | A link to the main folder's file |
-| Skills, agents, commands | `skills/`, `agents/`, `commands/` | A link to the main folder's, if Claude Code reads them there (not checked) |
+| Skills, agents, commands | `skills/`, `agents/`, `commands/` | A link to the main folder's |
 | Plugins | `plugins/`, and `enabledPlugins` of the settings | A link to the main folder's `plugins/`. Its `known_marketplaces.json` names absolute paths in the main folder, so a copy would point back there anyway |
 | Transcripts and auto memory | `projects/` | A link to the main folder's `projects/`, as `clauth start` does |
 | Folder trust | `projects` of `.claude.json` | Priory writes it in each account's `.claude.json`, as it writes the main one's today |
@@ -229,12 +252,25 @@ keeps one copy of what the person configures and links the other folders to it:
 
 `.claude.json` is not linked: it holds the account's `oauthAccount` and the login state.
 
-`priory accounts add NAME DIR` creates the folder, makes the links and adds the runner file's
-entry. It refuses a folder that holds a `.credentials.json` or any file it would replace. Then it
-prints the login command. `priory accounts` lists each account with its folder, whether it is
-signed in, its readings, and each part above that has drifted, such as a `settings.json` that is a
-file and no longer a link. Drift is reported and never repaired by itself, since the person may
-have meant it.
+`priory accounts add NAME DIR` creates the folder for its owner only, links each part above that
+the main folder holds, and adds the runner file's entry as an `[[accounts]]` table, so the file's
+comments stay. A part the main folder lacks gets no link. It refuses a folder that another user
+owns or that its group or others can open, since the login would land there. It also refuses a
+folder that holds a `.credentials.json` or any part it would link, a name or folder that
+`priory check` would refuse, and a runner file that gives `accounts` as an inline list. A folder
+signed in with another tool takes an entry added by hand instead. After a failure, it removes what
+it made. Then it prints the login command. Only a person runs it, since it writes the runner file
+and makes a folder that a run may later use. `priory accounts` lists each account with its folder,
+whether it is signed in, its readings, and each part above that has drifted, such as a
+`settings.json` that is a file and no longer a link, and a folder that others can open. Drift is reported and never repaired by
+itself, since the person may have meant it.
+
+A linked `settings.json` runs the person's status line command in the other folder's sessions
+too. That command may write the [snapshot file](../daemon/spend.md#where-the-reading-comes-from),
+which counts for `main`. So while another account's folder names a `statusLine`, the snapshot
+file counts for `main` only when it names the main account's folder in `config_dir`. A run's
+status line sends its `CLAUDE_CONFIG_DIR`, and the daemon refuses a reading from another folder.
+The probe loads no user settings, so it runs no status line.
 
 The [sandbox](../daemon/sandboxes.md) mounts the folder of the run's account, as `own_home` does
 today for the main one. It also mounts the target of each link: read-only, except `projects/`,

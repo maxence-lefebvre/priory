@@ -601,7 +601,8 @@ fn status_line() {
     let Some(snapshot) = readings::status_line(&input, jiff::Timestamp::now()) else {
         return;
     };
-    if let Some(line) = readings::line(&session, &snapshot) {
+    let config_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
+    if let Some(line) = readings::line(&session, config_dir.as_deref(), &snapshot) {
         let _ = runtime::call(&runtime::home(), &line, Duration::from_secs(1));
     }
 }

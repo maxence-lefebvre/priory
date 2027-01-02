@@ -152,6 +152,38 @@ pub fn seen(home: &Path) -> (Daemon, Vec<String>) {
     (daemon, notices)
 }
 
+fn folders_path(home: &Path) -> PathBuf {
+    home.join("usage/folders.json")
+}
+
+/// Records in Priory's `home` the config folders of `named` other than the main account's, when
+/// they differ from the ones recorded. The snapshot file may come from any of them.
+pub fn record_folders(home: &Path, named: &[Entry]) {
+    let main = folder_path(&Daemon::own().main_folder());
+    let folders: Vec<PathBuf> = named
+        .iter()
+        .map(|entry| folder_path(&entry.dir))
+        .filter(|dir| *dir != main)
+        .collect();
+    if recorded_folders(home) == folders {
+        return;
+    }
+    let path = folders_path(home);
+    let written = std::fs::create_dir_all(path.parent().expect("a folder"))
+        .and_then(|()| std::fs::write(&path, serde_json::to_string(&folders).unwrap_or_default()));
+    if let Err(error) = written {
+        eprintln!("priory daemon: {}: {error}", path.display());
+    }
+}
+
+/// The other config folders the daemon last recorded in Priory's `home`.
+pub fn recorded_folders(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_to_string(folders_path(home))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
 /// The accounts of this machine's runner, as the daemon sees them.
 pub fn here(factory: &Factory) -> Vec<Account> {
     resolve(&named(factory), &Daemon::own())

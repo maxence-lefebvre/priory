@@ -5,6 +5,7 @@ mod harness;
 #[macro_use]
 mod fixtures;
 
+mod account_folders;
 mod accounts;
 mod aging;
 mod auto_answer;
