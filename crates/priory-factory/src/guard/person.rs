@@ -11,6 +11,7 @@ pub const PERSON_VERBS: &[&str] = &[
     "deliver",
     "resume",
     "revive",
+    "fresh",
     "cancel",
     "release",
     "hold",

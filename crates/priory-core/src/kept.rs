@@ -152,6 +152,8 @@ pub(crate) enum Stop {
     Kit,
     /// It started in another sandbox, or with another network list, than a new run would get.
     Sandbox,
+    /// A person started its task's next run in a new session.
+    Fresh,
 }
 
 impl Stop {
@@ -165,6 +167,7 @@ impl Stop {
             Stop::Pane => "pane",
             Stop::Kit => "kit",
             Stop::Sandbox => "sandbox",
+            Stop::Fresh => "fresh",
         }
     }
 
@@ -180,6 +183,7 @@ impl Stop {
             Stop::Sandbox => {
                 "it started in another sandbox or network list than a new run would get"
             }
+            Stop::Fresh => "a person started its task's next run in a new session",
         }
     }
 }
@@ -194,6 +198,19 @@ pub(crate) fn stop(
     why: Option<&str>,
 ) -> rusqlite::Result<Option<String>> {
     let tx = db.unchecked_transaction()?;
+    let tmux = stop_in(&tx, trace, task, reason, why)?;
+    tx.commit()?;
+    Ok(tmux)
+}
+
+/// Forgets the kept run of `task` inside the caller's transaction, as `stop` does.
+pub(crate) fn stop_in(
+    tx: &Transaction,
+    trace: &Trace,
+    task: i64,
+    reason: Stop,
+    why: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
     let stopped: Option<(i64, String)> = tx
         .query_row(
             "DELETE FROM kept_runs WHERE task = ?1
@@ -205,8 +222,7 @@ pub(crate) fn stop(
     let Some((run, tmux)) = stopped else {
         return Ok(None);
     };
-    crate::trace::kept_stopped(&tx, trace, run, reason.name(), why.unwrap_or(reason.why()))?;
-    tx.commit()?;
+    crate::trace::kept_stopped(tx, trace, run, reason.name(), why.unwrap_or(reason.why()))?;
     Ok(Some(tmux))
 }
 

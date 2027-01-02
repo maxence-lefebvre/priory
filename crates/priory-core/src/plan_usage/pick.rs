@@ -278,6 +278,13 @@ impl Usage {
         self.pick_of(&self.allowed(agent)).err()
     }
 
+    /// The account a new session of `agent` would start on now, when one it may use has room.
+    pub fn fresh_room(&self, agent: &Agent) -> Option<String> {
+        self.pick_of(&self.allowed(Some(agent)))
+            .ok()
+            .map(|chosen| chosen.name)
+    }
+
     /// Why a new run waits whatever its agent, as the picker asks: no account has room.
     pub fn holds_every_run(&self) -> Option<String> {
         self.pick_of(&self.candidates.iter().collect::<Vec<_>>())
@@ -314,13 +321,13 @@ impl Usage {
         let gone = || format!("its session runs on account {name}, which");
         if self.pick == Pick::Main {
             return Err(format!(
-                "{} `[accounts] pick = \"main\"` no longer uses: set `pick = \"room\"` again, or revive the task to start a new session on {MAIN}",
+                "{} `[accounts] pick = \"main\"` no longer uses: set `pick = \"room\"` again, or run `priory fresh` on the task to start a new session on {MAIN}",
                 gone()
             ));
         }
         if let Some(token) = &self.token {
             return Err(format!(
-                "{} no run uses while {token} is set in the daemon's environment: unset it, or revive the task to start a new session on {MAIN}",
+                "{} no run uses while {token} is set in the daemon's environment: unset it, or run `priory fresh` on the task to start a new session on {MAIN}",
                 gone()
             ));
         }
@@ -330,7 +337,7 @@ impl Usage {
             .filter(|_| self.named.iter().any(|named| named == name))
             .ok_or_else(|| {
                 format!(
-                    "{} this runner's file no longer names: add it back, or revive the task to start a new session",
+                    "{} this runner's file no longer names: add it back, or run `priory fresh` on the task to start a new session",
                     gone()
                 )
             })

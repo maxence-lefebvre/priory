@@ -787,6 +787,20 @@ describes."#,
         flags: &[("--step STEP", "starts from this step")],
     },
     Command {
+        verb: "fresh",
+        summary: "Starts a task's next run in a new session",
+        usage: &["priory fresh TASK"],
+        about: r#"Drops the session that the task's next run would resume, so that run starts a new session.
+
+The new session picks its Claude account as any new session does, so the task can move off a full
+account. The task keeps its state, key, branch, worktree, asks, waits and pull requests: a task
+that waits keeps waiting, and a ready task starts as usual. The new session's first prompt says an
+earlier session did the work so far. It refuses a running task, an agent whose session is shared
+or runs in the cloud, and a step with no session to drop."#,
+        see: &["daemon/sessions.md#starting-a-new-session-by-hand"],
+        flags: &[],
+    },
+    Command {
         verb: "say",
         summary: "Sends a task's agent a message",
         usage: &[

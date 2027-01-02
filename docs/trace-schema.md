@@ -278,7 +278,7 @@ the kept run.
 
 | Field    | Required | Meaning |
 | -------- | -------- | ------- |
-| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `sandbox`: it started in another sandbox or `network` list than a new run would get. `kit`: it started with another kit |
+| `reason` | yes      | `left`: its task left its sleep for anything but a wake. `idle`: past `[keep] idle`. `max`: past `[keep] max`. `memory`: a queued task waited for memory. `filter`: this runner's filters exclude its task. `pane`: its pane was gone. `sandbox`: it started in another sandbox or `network` list than a new run would get. `kit`: it started with another kit. `fresh`: a person ran `priory fresh` on its task |
 | `why`    | yes      | The reason in words. For `filter`, the filter's refusal |
 
 ```json

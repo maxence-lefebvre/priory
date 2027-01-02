@@ -226,7 +226,7 @@ fn main() -> ExitCode {
         ),
         Some("move") => move_task(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("preview") => run::preview(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
-        Some(verb @ ("resume" | "cancel" | "revive" | "release" | "say")) => act(
+        Some(verb @ ("resume" | "cancel" | "revive" | "fresh" | "release" | "say")) => act(
             verb,
             args.map(|arg| arg.to_string_lossy().into_owned()).collect(),
             None,

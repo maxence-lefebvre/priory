@@ -896,3 +896,33 @@ fn a_file_at_284_keeps_its_runs_on_main_and_the_release_before_still_opens_it() 
     assert_eq!(super::session_account(&db, "new").unwrap(), "second");
     assert_eq!(super::session_account(&db, "none").unwrap(), "main");
 }
+
+#[test]
+fn a_file_at_285_resumes_its_sessions_until_a_person_drops_one() {
+    let mut db = at(285);
+    db.execute_batch(
+        r#"INSERT INTO tasks (id, key, workflow, step, state, trigger, source) VALUES
+             (1, 'cli:a', 'bonjour', 'write', 'asleep', 'cli', 'e');
+           INSERT INTO runs (id, task, step, agent, tmux, session, ready, ended) VALUES
+             (1, 1, 'write', 'writer', 'priory-1', 'kept', 1, '2027-01-01T00:00:00Z');"#,
+    )
+    .unwrap();
+
+    apply(&mut db, false).unwrap();
+
+    assert_eq!(
+        floor_after(285, 230),
+        230,
+        "286 keeps the oldest schema that opens it"
+    );
+    assert_eq!(
+        super::resumable(&db, 1, "writer").unwrap().as_deref(),
+        Some("kept")
+    );
+    db.execute(
+        "INSERT INTO dropped_sessions (session, task) VALUES ('kept', 1)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(super::resumable(&db, 1, "writer").unwrap(), None);
+}

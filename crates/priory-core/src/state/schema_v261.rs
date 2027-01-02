@@ -799,3 +799,13 @@ pub(super) const SCHEMA_285: &str = "CREATE TABLE IF NOT EXISTS run_accounts (
 );
 PRAGMA user_version = 285;
 ";
+
+// A session a person dropped with `priory fresh`, which no run resumes again
+// (docs/daemon/sessions.md#starting-a-new-session-by-hand).
+pub(super) const SCHEMA_286: &str = "CREATE TABLE IF NOT EXISTS dropped_sessions (
+  session TEXT PRIMARY KEY,
+  task    INTEGER NOT NULL,
+  dropped TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+PRAGMA user_version = 286;
+";

@@ -125,7 +125,13 @@ impl<'f> Checks<'f> {
         match start.session {
             Some(account) => {
                 if let Err(reason) = self.usage.choose(Wanted::Session(account)) {
-                    return Ok(Some(Wait::own(format!("waits: {reason}"))));
+                    let fresh = match (task, start.agent) {
+                        (Some(task), Some(agent)) if reason.starts_with("usage cap: ") => {
+                            self.fresh(task, account, agent)
+                        }
+                        _ => String::new(),
+                    };
+                    return Ok(Some(Wait::own(format!("waits: {reason}{fresh}"))));
                 }
             }
             None => {
@@ -146,6 +152,21 @@ impl<'f> Checks<'f> {
             return Ok(Some(Wait::own(reason)));
         }
         Ok(None)
+    }
+
+    /// How `priory fresh` would start `task` now, when its session's `account` is full and another
+    /// account its `agent` may use has room. The person decides, since the conversation is lost.
+    fn fresh(&self, task: i64, account: &str, agent: &Agent) -> String {
+        if matches!(agent.session, Session::Shared) || matches!(agent.harness, Harness::ClaudeCloud)
+        {
+            return String::new();
+        }
+        match self.usage.fresh_room(agent) {
+            Some(other) if other != account => format!(
+                "; `priory fresh {task}` starts a new session on {other}, which has room, and loses the conversation"
+            ),
+            _ => String::new(),
+        }
     }
 
     /// Why a task of an abbot waits for its abbot's caps, when it is new work, or for another of

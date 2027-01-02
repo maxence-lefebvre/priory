@@ -1163,6 +1163,21 @@
         },
         {
           "about": [
+            "Drops the session that the task's next run would resume, so that run starts a new session.",
+            "The new session picks its Claude account as any new session does, so the task can move off a full account. The task keeps its state, key, branch, worktree, asks, waits and pull requests: a task that waits keeps waiting, and a ready task starts as usual. The new session's first prompt says an earlier session did the work so far. It refuses a running task, an agent whose session is shared or runs in the cloud, and a step with no session to drop."
+          ],
+          "flags": [],
+          "see": [
+            "daemon/sessions.md#starting-a-new-session-by-hand"
+          ],
+          "summary": "Starts a task's next run in a new session",
+          "usage": [
+            "priory fresh TASK"
+          ],
+          "verb": "fresh"
+        },
+        {
+          "about": [
             "Sends a task's agent a message, and wakes it if it sleeps.",
             "It reopens a done task whose pull request is open, and refuses any other ended task. A task done in the last 10 minutes whose pull request no event named yet keeps `TEXT` until one does.",
             "A `TEXT` it accepts reaches the current run, or the first prompt of the task's next generation. A task that has not started keeps it for its first run.",

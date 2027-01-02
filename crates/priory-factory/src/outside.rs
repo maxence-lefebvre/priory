@@ -370,6 +370,7 @@ impl SocketLine {
                 &["resume"],
                 &["cancel"],
                 &["revive"],
+                &["fresh"],
                 &["release"],
                 &["say"],
                 &["unsay"],

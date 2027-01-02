@@ -13,7 +13,7 @@ fn now() -> u64 {
 
 /// Sets the seven-day reading of the account `id` to `used` percent, both as the daemon keeps it
 /// and as its probe reads it, from `folder`'s `rate-limit-info` or the fake's own for main.
-fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
+pub(super) fn reading(setup: &Setup, id: &str, probed: &Path, used: f64) {
     let resets = now() + 3600;
     write_atomic(
         &setup.dir.join(format!("home/usage/{id}.json")),
@@ -98,7 +98,7 @@ pub(super) fn start(setup: &mut Setup) {
 }
 
 /// The config folder of each run the fake `claude` started, in order.
-fn config_dirs(setup: &Setup) -> Vec<String> {
+pub(super) fn config_dirs(setup: &Setup) -> Vec<String> {
     fs::read_to_string(setup.dir.join("fake/config-dirs.log"))
         .unwrap_or_default()
         .lines()
@@ -107,7 +107,7 @@ fn config_dirs(setup: &Setup) -> Vec<String> {
 }
 
 /// The config folders of the fake `claude`'s runs, once `count` of them started.
-fn until_config_dirs(setup: &Setup, count: usize) -> Vec<String> {
+pub(super) fn until_config_dirs(setup: &Setup, count: usize) -> Vec<String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let dirs = config_dirs(setup);
@@ -188,7 +188,7 @@ fn a_run_starts_on_second_while_main_is_full_and_its_session_stays_there() {
         .clone();
     assert_eq!(
         reason,
-        "waits: usage cap: seven_day at 70% of its ceiling of 60%"
+        "waits: usage cap: seven_day at 70% of its ceiling of 60%; `priory fresh 1` starts a new session on main, which has room, and loses the conversation"
     );
     assert_eq!(setup.rows("runs").len(), 2);
     assert_eq!(config_dirs(&setup).len(), 2);
@@ -299,7 +299,7 @@ fn a_resume_that_waits_for_its_session_s_account_ends_the_pass_and_a_new_task_st
     assert_eq!(until_config_dirs(&setup, 2)[1], format!("{dir}/claude"));
     assert_eq!(
         setup.rows("tasks")[0][7],
-        "waits: usage cap: seven_day at 70% of its ceiling of 60%"
+        "waits: usage cap: seven_day at 70% of its ceiling of 60%; `priory fresh 1` starts a new session on main, which has room, and loses the conversation"
     );
 }
 

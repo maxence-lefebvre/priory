@@ -420,6 +420,9 @@ pub(crate) fn act(
         [dir, task] => Some((Some(dir.as_str()), task)),
         _ => None,
     };
+    if act == "fresh" && remote.is_some() {
+        return usage();
+    }
     if let Some((dir, task)) = remote.filter(|_| hold.is_none()) {
         if act == "say" {
             let Some(factory) = load(&factory::folder(dir)) else {

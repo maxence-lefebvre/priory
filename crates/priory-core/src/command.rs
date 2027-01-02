@@ -217,6 +217,7 @@ pub const KEEPS_RIGHTS: &[(&[&str], &[&str])] = &[
     (&["batch", "edit"], &[]),
     (&["cancel"], &[]),
     (&["dismiss"], &[]),
+    (&["fresh"], &[]),
     (&["give"], &[]),
     (&["handover"], &[]),
     (&["hold"], &[]),
