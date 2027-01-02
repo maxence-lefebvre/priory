@@ -21,7 +21,20 @@ const PICKUP = {
     { ...step(3, "Checkout", "ready to review"), id: "s4-3", gates: [], entries: [{ entry: "e3", issue: "ENG-318", title: "Offer pickup at checkout", task: 318, key: "ENG-318", stage: "waiting" }], pull_requests: [pull(281, "open", [])] },
   ],
 };
-const RUNBOOKS = { runbooks: [book(1, "Invoice exports"), book(2, "Quota limits"), book(3, "Customer onboarding emails"), PICKUP] };
+// Framework move: a standalone runbook that its migration's script counts, halfway, with one unit
+// set aside, and the same runbook once its newest count timed out.
+const COUNT = {
+  unit: "operation", units: "operations", started: ago(12), commit: "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", branch: "main", changed: ago(240),
+  total: 256, merged: 131, in_pull_request: 41, left: 83, set_aside: 1, groups: [], failed: null,
+};
+const standalone = (key, title, count) => ({
+  runbook: { key: `runbook:${key}`, title, issue: "github:acme/api#400", task: null, by: "the person", opened: ago(9000), closed: null, talk: null },
+  done: 0, total: 1, updated: ago(60), notes: [], count,
+  steps: [{ position: 1, id: "s1a2b3c-1", kind: "command", operation: "command", title: "Backfill order numbers before the Orders group merges", status: "to do", gates: [], entries: [], pull_requests: [] }],
+});
+const FRAMEWORK = standalone("framework-move", "Framework move", COUNT);
+const FAILED = standalone("framework-late", "Framework move, failed count", { ...COUNT, started: ago(120), failed: { started: ago(10), commit: COUNT.commit, branch: "main", reason: "It timed out after 120 s." } });
+const RUNBOOKS = { runbooks: [book(1, "Invoice exports"), book(2, "Quota limits"), book(3, "Customer onboarding emails"), PICKUP, FRAMEWORK, FAILED] };
 
 const seed = (cache) => {
   cache.setQueryData(keyOf("links"), []);
@@ -103,3 +116,47 @@ export const PhoneTabs = {
     });
   },
 };
+
+const tally = (canvas) => canvas.querySelector(".rbtally");
+
+/** A counted runbook answers "where are we?" first: the answer without the unit set aside, a bar hidden from screen readers, its key in words, and when it was counted. */
+export const Counted = {
+  args: { href: "/work/runbooks/framework-move" },
+  globals: { viewport: { value: "desktop" } },
+  play: async ({ canvasElement, step: part }) => {
+    await waitFor(() => expect(tally(canvasElement)).not.toBeNull());
+    await part("the answer leaves out the one unit set aside, and the key says each part in words", async () => {
+      await expect(tally(canvasElement).querySelector(".canswer").textContent).toBe("131 of 255 operations merged");
+      await expect([...tally(canvasElement).querySelectorAll(".ckey li")].map((item) => item.textContent)).toEqual(["131 merged", "41 in a pull request", "83 left", "1 set aside"]);
+      await expect(tally(canvasElement).querySelector(".cbar").getAttribute("aria-hidden")).toBe("true");
+      await expect(tally(canvasElement).querySelectorAll(".cbar span")).toHaveLength(4);
+    });
+    await part("it says when and on which commit it was counted", async () => {
+      await expect(tally(canvasElement).querySelector(".cwhen").textContent).toMatch(/^Counted at \d\d:\d\d on main 3f2a1c9, 12 min ago\.$/);
+    });
+    await part("the count sits between the header and the steps", async () => {
+      const { bottom } = tally(canvasElement).getBoundingClientRect();
+      await expect(canvasElement.querySelector(".rbsteps").getBoundingClientRect().top).toBeGreaterThan(bottom);
+    });
+  },
+};
+
+export const CountedPhone = { ...Counted, globals: { viewport: { value: "phone" } } };
+
+/** A count whose newest run failed says so over the numbers, with their own time, and never as current. */
+export const CountFailed = {
+  args: { href: "/work/runbooks/framework-late" },
+  globals: { viewport: { value: "desktop" } },
+  play: async ({ canvasElement, step: part }) => {
+    await waitFor(() => expect(tally(canvasElement)).not.toBeNull());
+    await part("the box names the failed run and how old the numbers under it are", async () => {
+      await expect(tally(canvasElement).querySelector(".cfail").textContent).toMatch(/^The count at \d\d:\d\d failed\. It timed out after 120 s\. These numbers are from \d\d:\d\d, 2 h ago\.$/);
+      await expect(tally(canvasElement).classList.contains("failed")).toBe(true);
+    });
+    await part("no Counted at line reads the old count as current", async () => {
+      await expect(tally(canvasElement).querySelector(".cwhen")).toBeNull();
+    });
+  },
+};
+
+export const CountFailedPhone = { ...CountFailed, globals: { viewport: { value: "phone" } } };

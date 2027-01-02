@@ -81,6 +81,7 @@ pub(crate) fn tick(db: &Connection, factory: &Factory, home: &Path) -> rusqlite:
     let caps = super::caps(factory);
     let now = priory_runtime::clock::wall();
     super::accounts::record(home);
+    super::accounts::record_folders(home, &super::accounts::named(factory));
     for account in &super::accounts::here(factory) {
         let Some(id) = account.readings() else {
             continue;

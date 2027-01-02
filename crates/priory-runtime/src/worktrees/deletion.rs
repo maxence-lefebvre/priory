@@ -241,7 +241,7 @@ mod tests {
         sh(&nested, &["init", "-q", "beside"]);
         let refused = removable(&home.0, &found, false).unwrap_err();
         assert!(
-            refused.ends_with("beside holds a git repository"),
+            refused.ends_with("beside holds a git repository: it has no remote"),
             "{refused}"
         );
         fs::remove_dir_all(nested.join("beside")).unwrap();
@@ -271,7 +271,10 @@ mod tests {
             let folder = tree.join(kept);
             assert_eq!(
                 refused,
-                format!("{} holds a git repository", folder.display())
+                format!(
+                    "{} holds a git repository: it has no remote",
+                    folder.display()
+                )
             );
             fs::remove_dir_all(folder).unwrap();
         }

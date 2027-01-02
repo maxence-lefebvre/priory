@@ -2,6 +2,7 @@
 //! stale. See `docs/daemon/spend.md#usage-caps`.
 
 pub mod accounts;
+pub mod folders;
 pub mod kept;
 pub mod meters;
 pub mod overrides;
@@ -129,7 +130,15 @@ fn read() -> Result<Snapshot, String> {
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
     let shown = format!("~/{SNAPSHOT}");
     let text = text(&PathBuf::from(home).join(SNAPSHOT), &shown)?;
-    parse(&text).map_err(|error| format!("{shown} is not a usage snapshot: {error}"))
+    let snapshot =
+        parse(&text).map_err(|error| format!("{shown} is not a usage snapshot: {error}"))?;
+    let home = priory_runtime::runtime::home();
+    let main = accounts::recorded(&home).unwrap_or_else(accounts::Daemon::own);
+    let others = accounts::recorded_folders(&home);
+    match folders::not_main(&text, &main.main_folder(), &others) {
+        Some(why) => Err(format!("{shown} {why}")),
+        None => Ok(snapshot),
+    }
 }
 
 /// `window`'s reading from a cap's own `source` file, or why there is none.
@@ -511,6 +520,7 @@ fn pick(
 /// Each usage cap of the factory with its verdict now.
 pub fn verdicts(factory: &Factory) -> Vec<(PlanWindow, Verdict)> {
     let home = priory_runtime::runtime::home();
+    accounts::record_folders(&home, &accounts::named(factory));
     statuses(
         &caps(factory),
         &home,

@@ -252,10 +252,12 @@ pub const KEEPS_RIGHTS: &[(&[&str], &[&str])] = &[
 /// every verb in neither list does: they read, write or start a file or folder, or start a
 /// program, or they serve or decide for a person's own session.
 pub const LOSES_RIGHTS: &[&[&str]] = &[
+    &["accounts", "add"],
     &["attach"],
     &["bench"],
     &["check"],
     &["claim"],
+    &["count"],
     &["deliver"],
     &["eval"],
     &["hook"],

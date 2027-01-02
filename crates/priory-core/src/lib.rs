@@ -19,6 +19,7 @@ pub mod command;
 pub mod compact;
 mod connectors;
 pub mod consult;
+pub mod count;
 pub mod daemon;
 pub(crate) mod debate;
 pub mod decision;

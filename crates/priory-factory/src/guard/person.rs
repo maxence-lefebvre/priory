@@ -28,6 +28,8 @@ pub const PERSON_VERBS: &[&str] = &[
     "subscribe",
     "unsubscribe",
     "give",
+    // A run would choose the `PATH` the count script runs with, and publish what it counts.
+    "count",
     "eval",
     "bench",
     "label",
@@ -50,6 +52,8 @@ pub fn person_verb(args: &[String]) -> bool {
         // Until agents get their own runbook tool, a run could close, retitle or reopen a
         // person's runbook in that person's name.
         | ["runbook", "new" | "close", ..]
+        // It writes the factory's runner file and makes a config folder that a run may later use.
+        | ["accounts", "add", ..]
         | ["patterns", "close" | "dismiss" | "capture", ..] => true,
         ["score", ..] => args
             .iter()
@@ -138,6 +142,7 @@ mod tests {
             "priory eval prompts/review.md",
             "priory label 7 wrong --evidence https://example.com/pull/9",
             "priory upgrade resume",
+            "priory accounts add second /home/person/.claude-second",
             "priory upgrade retry 1.4.0",
             "priory memories accept 3",
             "priory memories drop ~/factory 3",
@@ -149,6 +154,7 @@ mod tests {
             "env -u PRIORY_SESSION priory hook SessionEnd --outside",
             "priory batch edit 2 --expected 1 --drop 4",
             "priory runbook new --title Review",
+            "priory count run ~/factory framework-move",
             "priory runbook close ~/factory invoice-review --reason done",
             "env -u PRIORY_SESSION priory mcp --outside",
             "env -u PRIORY_SESSION priory journal read --trigger daily",

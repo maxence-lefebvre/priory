@@ -42,6 +42,7 @@ fn a_person_verb_refuses_inside_a_run() {
         &["patterns", "close", "1a2b3c4d"],
         &["patterns", "dismiss", ".", "1a2b3c4d"],
         &["patterns", "capture", "1a2b3c4d", "--into", "cases"],
+        &["count", "run", ".", "framework-move"],
     ] {
         let output = harness::priory()
             .args(args)

@@ -1163,6 +1163,24 @@ steps, gates, notes and order come from the [`priory.runbook.*` messages](events
 | `updated` | For a batch, the latest `changed` time among its entry tasks, or null. For a standalone runbook, the latest time a step was written or done or a note written, else `opened` |
 | `steps` | The steps in order, each a [step](#runbook-steps) |
 | `notes` | Each note, oldest first: `id`, `text`, `by` and `written` |
+| `count` | A standalone runbook only, once its count ran: see [Runbook count](#runbook-count). Absent before |
+
+### Runbook count
+
+A standalone runbook's count comes from the newest [`priory.count.*` messages](events.md#counts)
+that this machine noted. See [counts.md](../daemon/counts.md).
+
+| Field | Meaning |
+| ----- | ------- |
+| `unit`, `units` | The unit's singular and plural, from the count file; null when no count has worked yet |
+| `started`, `commit`, `branch` | When the last run that gave these numbers started, the commit it read and the default branch's name. A `same` run moves them on |
+| `changed` | When the numbers last changed |
+| `total` | Every unit, the set-aside ones included |
+| `merged`, `in_pull_request`, `left`, `set_aside` | The groups' parts, added up. `set_aside` counts units |
+| `groups` | The script's groups, as [counts.md](counts.md#the-scripts-output) gives them, each pull request as `github:owner/name#N` |
+| `failed` | Null, unless the newest run failed: then `started`, `commit`, `branch` and `reason`. The numbers stay those of the last count that worked |
+
+A count with no run that worked carries only `unit`, `units` and `failed`.
 
 ### Runbook steps
 

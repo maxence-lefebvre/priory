@@ -1,10 +1,10 @@
 //! Reads a factory folder into a `Factory` and the problems it found.
 
 use super::{
-    Agent, Benchmark, CONSULT_WORKFLOW, Factory, INSTRUCTIONS, JAM, JAM_WORKFLOW, Kit, KitFiles,
-    LEAD_WORKFLOW, Loaded, MEMORY_INDEX, MEMORY_LIMIT, MemoriesRepo, Memory, MemoryFrontmatter,
-    Problem, Runner, SWEEP, SWEEP_WORKFLOW, Scorer, Settings, Skill, SkillFrontmatter, Trigger,
-    View, Workflow, consult_workflow, lead_workflow,
+    Agent, Benchmark, CONSULT_WORKFLOW, Count, Factory, INSTRUCTIONS, JAM, JAM_WORKFLOW, Kit,
+    KitFiles, LEAD_WORKFLOW, Loaded, MEMORY_INDEX, MEMORY_LIMIT, MemoriesRepo, Memory,
+    MemoryFrontmatter, Problem, Runner, SWEEP, SWEEP_WORKFLOW, Scorer, Settings, Skill,
+    SkillFrontmatter, Trigger, View, Workflow, consult_workflow, lead_workflow,
 };
 use crate::lanes::Lanes;
 use crate::lines::{self, Lines};
@@ -188,6 +188,11 @@ pub fn load(dir: &Path) -> (Factory, Vec<Problem>) {
         }
     }
     crate::abbots::tag(&mut factory, found.problems);
+    for file in found.config_files("counts") {
+        if let Some((value, lines)) = found.parse::<Count>(&file) {
+            found.define(&mut factory.counts, stem(&file), &file, value, lines);
+        }
+    }
     for file in found.config_files("runners") {
         if let Some((value, lines)) = found.parse::<Runner>(&file) {
             found.define(&mut factory.runners, stem(&file), &file, value, lines);

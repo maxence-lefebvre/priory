@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::Value;
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -322,6 +323,82 @@ fn usage_cap_takes_a_live_run_s_status_line_reading_over_the_snapshot_file() {
     );
     send_status_line(&setup, Some(&runs[0][4]), 12.0);
     setup.until("runs", |rows| rows.len() == 2);
+}
+
+#[test]
+fn a_live_run_s_status_line_from_another_config_folder_keeps_nothing() {
+    let setup = capped_with(
+        "usage-status-other-folder",
+        "ceiling = 40\n",
+        &plan(30.0, 5, 3600),
+        &[("hold-stop", String::new())],
+    );
+    let runs = setup.until("runs", |rows| rows.len() == 1);
+    let input = format!(r#"{{"rate_limits": {}}}"#, rate_limits(12.0));
+    let kept = setup.dir.join("home/usage/default.json");
+    for (folder, lands) in [("second", false), ("claude", true)] {
+        let mut hook = setup
+            .command(env!("CARGO_BIN_EXE_priory"))
+            .env("CLAUDE_CONFIG_DIR", setup.dir.join(folder))
+            .env("PRIORY_SESSION", &runs[0][4])
+            .args(["hook", "StatusLine"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        feed(&mut hook, input.as_bytes());
+        assert!(hook.wait().unwrap().success());
+        let reading = fs::read_to_string(&kept).unwrap_or_default();
+        let used = serde_json::from_str::<Value>(&reading)
+            .ok()
+            .and_then(|kept| kept["seven_day"]["used_percentage"].as_f64());
+        assert_eq!(used == Some(12.0), lands, "{folder}: {reading}");
+    }
+}
+
+#[test]
+fn a_snapshot_that_names_no_config_folder_counts_only_while_no_other_folder_runs_a_status_line() {
+    let mut setup = Setup::new("usage-shared-status-line");
+    let second = setup.dir.join("second");
+    fs::create_dir_all(&second).unwrap();
+    fs::write(
+        second.join("settings.json"),
+        r#"{"statusLine": {"type": "command", "command": "over9k"}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(setup.dir.join("factory/runners")).unwrap();
+    fs::write(
+        setup.dir.join("factory/runners/runner.toml"),
+        format!(
+            "platform = {{ os = \"linux\" }}\naccounts = [{{ name = \"second\", dir = \"{}\" }}]\n",
+            second.display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        setup.dir.join("factory/factory.toml"),
+        "name = \"demo\"\n\n[caps.usage.seven_day]\nceiling = 40\n",
+    )
+    .unwrap();
+    let home = setup.dir.join("home");
+    let snapshot = home.join(".cache/over9k/usage/claude.json");
+    fs::create_dir_all(snapshot.parent().unwrap()).unwrap();
+    fs::write(&snapshot, plan(12.0, 5, 3600)).unwrap();
+    setup.calls(&[result("passed")]);
+    setup.publish(&requested(42));
+    let exe = Path::new(env!("CARGO_BIN_EXE_priory"));
+    setup.start_with(exe, &[("HOME", home.to_str().unwrap())]);
+    let reason = waits(&setup);
+    assert!(
+        reason.starts_with(&format!(
+            "waits: usage cap: no seven_day reading: {SNAPSHOT} names no config_dir, and {} runs a status line too",
+            second.display()
+        )),
+        "{reason}"
+    );
+    let mut named: Value = serde_json::from_str(&plan(12.0, 0, 3600)).unwrap();
+    named["config_dir"] = setup.dir.join("claude").display().to_string().into();
+    fs::write(&snapshot, named.to_string()).unwrap();
+    done(&setup);
 }
 
 #[test]

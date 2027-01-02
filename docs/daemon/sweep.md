@@ -201,11 +201,18 @@ check, after any teardown:
     worktree. Its `.git` holds only what a clone holds: no `MERGE_HEAD`, rebase, cherry-pick or
     bisect state, no `worktrees`, `modules` or alternates, no stash and no hook other than git's
     samples.
-  - Its configuration sets only `core` keys that name no program, remotes and branches. Any other
-    key, such as `core.fsmonitor`, `core.hooksPath`, a filter, an include or sparse checkout,
-    keeps the worktree.
-  - `git status` shows no change and no untracked file, and its index marks no file
-    assume-unchanged or skip-worktree, since status passes over an edit of such a file.
+  - Its configuration sets only `core` keys that name no program, remotes and branches. It may
+    also set `core.sparseCheckout` and `core.sparseCheckoutCone` to `true` or `false`, as mix
+    does for a dependency with `sparse:`. Any other key, such as `core.fsmonitor`,
+    `core.hooksPath`, a filter, an include, `index.sparse` or an `extensions` key, keeps the
+    worktree. So does a `config.worktree` file.
+  - `git status` shows no change and no untracked file. Status passes over an edit of a file that
+    the index marks assume-unchanged or skip-worktree, so a file marked assume-unchanged keeps the
+    worktree. A file marked skip-worktree is fine only when nothing is at its path: no file,
+    folder or link there, and no file or link in place of a folder above it. The sweep checks each
+    part of the path without following a link, and any error other than "not found" keeps the
+    worktree. Git reads a sparse index in full, since the scratch git folder below does not enable
+    it.
   - Every object that its refs, its `HEAD`, `ORIG_HEAD` and its reflogs reach, tags, blobs and
     notes included, is reachable from one of its remote-tracking refs, or from what `FETCH_HEAD`
     says came from the URL of one of its remotes. A package manager that fetches one commit by its
@@ -230,7 +237,8 @@ check, after any teardown:
   files, and processes.
 
 A worktree that fails one before the move stays, with the reason on the desk or the task, and the
-next sweep tries again. Unmount the mount (`findmnt -R <path>`) or move the repository out. A mount
+next sweep tries again. A clone that is not a downloaded copy says why, such as
+`<path> holds a git repository: its configuration sets core.fsmonitor`. Unmount the mount (`findmnt -R <path>`) or move the repository out. A mount
 in a private namespace, such as a jail's, does not show in the daemon's table, and git does not
 enter it. A folder without its entry in the clone waits the same way: its task stays `queued` or
 `ready` with `waits to add its worktree back: <path> is a mount`. After the move, a folder that

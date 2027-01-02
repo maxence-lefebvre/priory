@@ -75,6 +75,7 @@ SECTIONS = [
             ("docs/reference/memories.md", "memories"),
             ("docs/reference/scorers.md", "scorers"),
             ("docs/reference/abbots.md", "abbots"),
+            ("docs/reference/counts.md", "counts"),
             ("docs/reference/benchmarks.md", "benchmarks"),
             ("docs/reference/cases.md", "cases"),
         ]),
