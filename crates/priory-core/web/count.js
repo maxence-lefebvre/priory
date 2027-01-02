@@ -35,3 +35,107 @@ function failure(count) {
   const from = count.started ? `These numbers are from ${clock(count.started)}, ${ago(count.started)}.` : "No count has worked yet.";
   return { head: `The count at ${clock(started)} failed.`, why: `${reason} ${from}` };
 }
+
+const WORDS = { stopped: "Stopped", yours: "Your turn", running: "Running", next: "Next", done: "Done", unknown: "" };
+
+/** `owner/name#7` as the page names it, `name#7`. */
+const short = (subject) => String(subject).replace(/^github:/, "").split("/").pop();
+const url = (subject) => {
+  const [repo, number] = String(subject).replace(/^github:/, "").split("#");
+  return `https://github.com/${repo}/pull/${number}`;
+};
+const pr = (subject, href = url(subject)) => ({ text: short(subject), href });
+
+/**
+ * What blocks group `group` or what runs in it, as parts of one sentence: text, and pull requests
+ * with their link. A stack links to its top, never to GitHub's page of the stack.
+ */
+function line(group, units) {
+  const stacks = group.stacks ?? [];
+  const tasks = group.tasks ?? [];
+  const failed = tasks.find((task) => task.state === "failed");
+  const stack = (pick) => stacks.find((one) => pick(one.status ?? ""));
+  const size = (one) => one.pull_requests.length;
+  const topOf = (one) => pr(one.top, one.url);
+  switch (group.state) {
+    case "unknown":
+      return [{ text: `${units[0].toUpperCase()}${units.slice(1)} the map gives no group show here, so a gap is seen.` }];
+    case "done":
+      return [{ text: `All ${group.merged} merged.` }];
+    case "stopped": {
+      const red = stack((status) => status.endsWith("failing"));
+      if (red) {
+        const head = [pr(red.pull_requests[0]), { text: ` ${red.status}.` }];
+        return size(red) > 1 ? [...head, { text: ` Its stack of ${size(red)} waits, top ` }, topOf(red), { text: "." }] : head;
+      }
+      const head = [{ text: `${failed.key} failed${failed.step ? ` at ${failed.step}` : ""} ${ago(failed.since)}.` }];
+      const waiting = stacks.find((one) => one.status !== "merged" && one.status !== "closed");
+      if (!waiting) return head;
+      return size(waiting) > 1 ? [...head, { text: ` Its stack of ${size(waiting)} waits, top ` }, topOf(waiting), { text: "." }]
+        : [...head, { text: " " }, topOf(waiting), { text: " waits." }];
+    }
+    case "yours": {
+      const ready = stack((status) => status.startsWith("ready to"));
+      const words = [topOf(ready), { text: ` is ${ready.status}` }];
+      return [...words, { text: size(ready) > 1 ? `, top of a stack of ${size(ready)}.` : "." }];
+    }
+    case "running": {
+      const ci = stack((status) => status === "CI running");
+      if (ci) return [pr(ci.pull_requests[0]), { text: " CI running." }];
+      const draft = stack((status) => status === "draft");
+      return draft ? [topOf(draft), { text: " is a draft." }] : [];
+    }
+    default: {
+      const draft = stack((status) => status === "draft");
+      if (draft) return [topOf(draft), { text: " is a draft." }];
+      return [{ text: tasks.length ? "No task now." : "No task yet." }];
+    }
+  }
+}
+
+/** Who works on group `group`: its first task that works, at its step, and where it runs. */
+function who(group) {
+  const tasks = group.tasks ?? [];
+  const working = tasks.find((task) => !["done", "failed", "dropped"].includes(task.state));
+  if (working) return `${working.key} at ${working.step ?? working.state}${working.runner ? `, on ${working.runner}` : ""}`;
+  return group.state === "stopped" ? "No other task works on it" : null;
+}
+
+/**
+ * The count's groups as the page draws them, in the server's order, stuck ones first and No group
+ * last, with the banner for the first stopped one. On a failed count the numbers are old and the
+ * states live, so the head says so and the bars turn grey.
+ */
+export function groupsView(count) {
+  const groups = count?.groups ?? [];
+  if (!groups.length) return null;
+  const units = count.units ?? "units";
+  const rows = groups.map((group, index) => {
+    const shown = group.total - (group.set_aside?.length ?? 0);
+    const aside = group.set_aside?.length ?? 0;
+    return {
+      key: group.key,
+      title: group.title,
+      state: group.state === "unknown" ? "unknown" : group.state,
+      word: WORDS[group.state] ?? group.state,
+      number: group.state === "unknown" ? "?" : index + 1,
+      numbers: group.state === "unknown" ? String(group.total) : `${group.merged} of ${shown}`,
+      merged: group.merged,
+      in_pull_request: group.in_pull_request,
+      left: group.left,
+      aside: aside ? `${aside} set aside` : null,
+      parts: PARTS.map(([part]) => ({ part, n: part === "set_aside" ? aside : group[part] })).filter(({ n }) => n > 0),
+      line: line(group, units),
+      who: who(group),
+    };
+  });
+  const stopped = rows.filter((row) => row.state === "stopped");
+  const named = rows.filter((row) => row.state !== "unknown").length;
+  const failed = Boolean(count.failed);
+  return {
+    head: failed ? `Counts from ${clock(count.started)}, states live` : `${named}, stuck and your turn first`,
+    failed,
+    rows,
+    banner: stopped.length ? { key: stopped[0].key, head: `${stopped[0].title} is stopped.`, line: stopped[0].line, more: stopped.length > 1 ? `and ${stopped.length - 1} more stuck` : null } : null,
+  };
+}

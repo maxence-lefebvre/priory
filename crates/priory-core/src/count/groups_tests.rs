@@ -1,0 +1,284 @@
+//! A published count, tasks here and on another runner, and pull requests, read back as
+//! `GET /api/runbooks` serves the runbook's groups.
+
+use crate::state;
+use herdr_bus::Message;
+use priory_factory::factory::Factory;
+use priory_intake::intake::COUNT_TAKEN;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+
+const REPO: &str = "acme/api";
+const RUNBOOK: &str = "runbook:framework-move";
+
+fn event(db: &Connection, kind: &str, number: i64, data: Value) {
+    let mut data = data;
+    data["repo"] = json!(REPO);
+    data["pull_request"] = json!(number);
+    db.execute(
+        "INSERT INTO inbox (id, type, subject, time, data, links, outcome)
+         VALUES (?1, ?2, ?3, '2027-01-21T14:00:00Z', ?4, '[]', 'routed')",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            kind,
+            format!("{REPO}#{number}"),
+            data.to_string()
+        ],
+    )
+    .unwrap();
+}
+
+/// Open pull request `number` from branch `head` onto `base`, with one check of `conclusion`.
+fn opened(db: &Connection, number: i64, base: &str, head: &str, conclusion: Option<&str>) {
+    let sha = format!("{number:040}");
+    event(
+        db,
+        "github.pull_request.opened",
+        number,
+        json!({ "base_branch": base, "head_branch": head, "head_sha": sha, "title": head }),
+    );
+    if let Some(conclusion) = conclusion {
+        event(
+            db,
+            "github.check_run.completed",
+            number,
+            json!({ "head_sha": sha, "name": "test", "conclusion": conclusion,
+                    "app": "github-actions", "origin": "o", "github_id": number,
+                    "pending": 0, "failing": 0, "cancelled": 0 }),
+        );
+    }
+}
+
+fn task(db: &Connection, key: &str, state: &str, pull: Option<i64>) {
+    db.execute(
+        "INSERT INTO tasks (key, workflow, step, state, trigger, source)
+         VALUES (?1, 'code', 'build', ?2, 't', ?1)",
+        params![key, state],
+    )
+    .unwrap();
+    let id = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO owns (task, resource) VALUES (?1, ?2)",
+        params![id, key],
+    )
+    .unwrap();
+    if let Some(number) = pull {
+        db.execute(
+            "INSERT INTO pull_requests (task, resource, branch, base) VALUES (?1, ?2, 'b', 'main')",
+            params![id, format!("github:{REPO}#{number}")],
+        )
+        .unwrap();
+    }
+}
+
+fn group(key: &str, issue: Option<&str>, parts: [u64; 3], pulls: &[i64]) -> Value {
+    let [merged, in_pull_request, left] = parts;
+    let mut group = json!({
+        "key": key, "title": key, "total": merged + in_pull_request + left, "merged": merged,
+        "in_pull_request": in_pull_request, "left": left, "set_aside": [],
+        "pull_requests": pulls.iter()
+            .map(|number| json!({ "pull_request": format!("github:{REPO}#{number}"), "count": 1 }))
+            .collect::<Vec<_>>(),
+    });
+    if let Some(issue) = issue {
+        group["issue"] = json!(issue);
+    }
+    group
+}
+
+/// Runner `a`'s state after it noted the count and read the pull requests and tasks.
+fn migration() -> Connection {
+    let mut db = state::memory();
+    db.execute_batch(&format!(
+        "INSERT INTO runner (id, name) VALUES (1, 'a');
+         INSERT INTO runbooks (key, title, by, opened)
+           VALUES ('{RUNBOOK}', 'Framework move', 'ana', '2027-01-04T09:00:00Z');"
+    ))
+    .unwrap();
+    // Billing: a stack of 3, whose lowest a failed task owns.
+    opened(&db, 531, "main", "billing-1", Some("success"));
+    opened(&db, 532, "billing-1", "billing-2", Some("success"));
+    opened(&db, 533, "billing-2", "billing-3", Some("success"));
+    task(&db, "cli:billing-2", "failed", Some(531));
+    // Orders, on a Linear issue: a draft with green checks, and the task of the issue's key.
+    opened(&db, 552, "main", "orders-4", Some("success"));
+    event(
+        &db,
+        "github.pull_request.draft_state",
+        552,
+        json!({ "draft": true }),
+    );
+    task(&db, "linear:ENG-412", "running", None);
+    // Search: a pull request ready to review, and no task.
+    opened(&db, 548, "main", "search-3", None);
+    // Inventory: runner b's task, which its post joins through its pull request.
+    opened(&db, 559, "main", "inventory-1", None);
+    event(
+        &db,
+        "github.pull_request.draft_state",
+        559,
+        json!({ "draft": true }),
+    );
+    db.execute_batch(&format!(
+        "INSERT INTO claims (key, runner, request) VALUES ('cli:inventory-1', 'b', 'r1');
+         INSERT INTO held_states (key, runner, state, step, changed)
+           VALUES ('cli:inventory-1', 'b', 'running', 'build', '2027-01-21T13:00:00Z');
+         INSERT INTO remote_task_posts (runner, key, version, data) VALUES ('b', 'cli:inventory-1', 1,
+           json_object('key', 'cli:inventory-1', 'pull_request',
+             json_object('repo', '{REPO}', 'number', 559)));"
+    ))
+    .unwrap();
+    // A task of another group's issue stays out of these.
+    task(&db, "github:acme/api#999", "running", None);
+
+    let groups = [
+        group(
+            "billing",
+            Some("github:acme/api#401"),
+            [22, 12, 6],
+            &[531, 532, 533],
+        ),
+        group("orders", Some("linear:ENG-412"), [20, 6, 7], &[552]),
+        group("search", Some("github:acme/api#402"), [14, 9, 8], &[548]),
+        group(
+            "inventory",
+            Some("github:acme/api#403"),
+            [10, 4, 12],
+            &[559],
+        ),
+        group("accounts", Some("github:acme/api#404"), [28, 0, 0], &[]),
+        group("unknown", None, [0, 0, 0], &[]),
+    ];
+    let total: u64 = groups
+        .iter()
+        .map(|group| group["total"].as_u64().unwrap())
+        .sum();
+    let message = Message::new(
+        COUNT_TAKEN,
+        json!({ "runbook": RUNBOOK, "started": "2027-01-21T14:05:00Z",
+                "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "branch": "main",
+                "unit": "operation", "units": "operations", "repo": REPO, "runner": null,
+                "count": { "version": 1, "total": total, "groups": groups } }),
+    )
+    .subject(RUNBOOK);
+    let tx = db.transaction().unwrap();
+    super::handle(&tx, &Factory::default(), &message).unwrap();
+    tx.commit().unwrap();
+    db
+}
+
+fn groups(db: &Connection) -> Vec<Value> {
+    let listed = crate::runbook::list(db).unwrap();
+    let count = &listed["runbooks"][0]["count"];
+    assert!(count["failed"].is_null(), "{count}");
+    count["groups"].as_array().unwrap().clone()
+}
+
+fn keys(tasks: &Value) -> Vec<(&str, Option<&str>)> {
+    tasks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| (task["key"].as_str().unwrap(), task["runner"].as_str()))
+        .collect()
+}
+
+#[test]
+fn a_published_count_s_groups_join_their_tasks_and_stacks_and_list_stuck_and_your_turn_first() {
+    let db = migration();
+    let groups = groups(&db);
+    let by = |key: &str| groups.iter().find(|group| group["key"] == key).unwrap();
+
+    let order: Vec<(&str, &str)> = groups
+        .iter()
+        .map(|group| {
+            (
+                group["key"].as_str().unwrap(),
+                group["state"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [
+            ("billing", "stopped"),
+            ("search", "yours"),
+            ("orders", "running"),
+            ("inventory", "running"),
+            ("accounts", "done"),
+            ("unknown", "unknown"),
+        ]
+    );
+
+    let billing = by("billing");
+    assert_eq!(keys(&billing["tasks"]), [("cli:billing-2", None)]);
+    assert_eq!(
+        billing["stacks"],
+        json!([{
+            "pull_requests": ["acme/api#531", "acme/api#532", "acme/api#533"],
+            "top": "acme/api#533", "url": "https://github.com/acme/api/pull/533",
+            "status": "ready to review", "draft": false,
+        }]),
+        "a stack of 3 links to its top, and takes its lowest one's status"
+    );
+
+    let orders = by("orders");
+    assert_eq!(
+        keys(&orders["tasks"]),
+        [("linear:ENG-412", None)],
+        "a Linear issue's task"
+    );
+    assert_eq!(orders["stacks"][0]["status"], "draft");
+    assert_eq!(
+        orders["stacks"][0]["draft"], true,
+        "a draft is never ready to review"
+    );
+
+    let inventory = by("inventory");
+    assert_eq!(keys(&inventory["tasks"]), [("cli:inventory-1", Some("b"))]);
+    assert_eq!(inventory["tasks"][0]["step"], "build");
+    assert_eq!(inventory["tasks"][0]["pull_request"], "acme/api#559");
+
+    assert_eq!(by("search")["tasks"], json!([]));
+    assert_eq!(by("accounts")["stacks"], json!([]));
+    assert!(
+        groups
+            .iter()
+            .flat_map(|group| group["tasks"].as_array().unwrap())
+            .all(|task| task["key"] != "github:acme/api#999"),
+        "a task of no group's issue joins none"
+    );
+}
+
+#[test]
+fn a_group_s_state_stays_live_when_its_newest_count_failed() {
+    let mut db = migration();
+    let message = Message::new(
+        priory_intake::intake::COUNT_FAILED,
+        json!({ "runbook": RUNBOOK, "started": "2027-01-21T16:05:00Z", "commit": null,
+                "branch": null, "reason": "It timed out after 120 s.", "runner": null }),
+    )
+    .subject(RUNBOOK);
+    let tx = db.transaction().unwrap();
+    super::handle(&tx, &Factory::default(), &message).unwrap();
+    tx.commit().unwrap();
+    db.execute(
+        "UPDATE tasks SET state = 'done' WHERE key = 'cli:billing-2'",
+        [],
+    )
+    .unwrap();
+
+    let listed = crate::runbook::list(&db).unwrap();
+    let count = &listed["runbooks"][0]["count"];
+    assert_eq!(count["failed"]["reason"], "It timed out after 120 s.");
+    let billing = count["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["key"] == "billing")
+        .unwrap();
+    assert_eq!(
+        billing["state"], "yours",
+        "its task is done now, and its stack ready to review"
+    );
+}

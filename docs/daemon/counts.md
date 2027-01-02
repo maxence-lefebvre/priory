@@ -83,6 +83,39 @@ with a pull request outside the `repo` the message names. It needs no count file
 machine's copy of the factory updates at its own time, and a machine whose copy lags still shows
 the count. `GET /api/runbooks` reads the newest noted ones.
 
+## How work joins a group
+
+The script puts each pull request it counts in a group, and each group but `unknown` names an
+issue. Priory joins the tasks to each group when `GET /api/runbooks` reads it, never from the
+count, so a group's state stays live when the newest count failed:
+
+- A task here joins a group when its key is the group's issue, such as `github:acme/api#401` or
+  `linear:ENG-412`, or when it owns that issue or a pull request of the group. This is the same
+  join the task page uses for its pull requests.
+- Another runner's task joins when it claims the issue, or when its newest post on the log names a
+  pull request of the group. Its state and step come from that runner's held messages. A post
+  names only the task's own pull request, so a task on another runner that owns only a stack's
+  lower pull requests joins through its issue alone.
+- Each key shows once per runner, its newest task.
+
+A group's pull requests make stacks: one whose base branch is another open pull request's head
+stacks on it. The top is the one that no open pull request stacks on, and the page links a stack
+to its top, never to GitHub's page of the stack. A stack's status is its lowest open pull
+request's, as a stack step's is on the Runbooks page, so a draft is never ready to review.
+
+Each group then has one state, in the [ladder](../../DESIGN.md#ladder)'s words:
+
+| State | When |
+| ----- | ---- |
+| Done | Nothing is left to port and no pull request is open: every unit is merged or set aside |
+| Stopped | A task of the group failed, or the lowest pull request of a stack fails its checks |
+| Your turn | A stack's lowest pull request is ready to review or to merge |
+| Running | A task of the group works, or CI runs on a stack |
+| Next | No task works on it, and units are left |
+
+The groups go in that order: stopped, your turn, running, next, done, and `unknown` last as No
+group.
+
 ## What the page shows
 
 The runbook's header shows the count under the runbook's title: the answer, a bar of four parts,
@@ -91,11 +124,16 @@ the answer and out of "left", so "131 of 255" counts 256 units less the one set 
 
 When the newest run failed, a box over the numbers says so: "The count at 16:05 failed. It timed
 out after 120 s. These numbers are from 14:05, 2 h ago." The bar turns grey, and no "Counted at"
-line reads the old count as current. [DESIGN.md](../../DESIGN.md#runbook-count) gives the look.
+line reads the old count as current.
+
+Under the count, a banner names the first stopped group and what blocks it, such as "Billing is
+stopped. cli:billing-2 failed at build 3 days ago. Its stack of 3 waits, top api#533.", with "and 1
+more stuck" when there are more. Open group moves to that group's row. Then the groups: one rung
+each on a phone, and a table from 1024 px. On a failed count their bars turn grey and their head
+says "Counts from 14:05, states live". [DESIGN.md](../../DESIGN.md#runbook-count) gives the look.
 
 ## What is not built
 
 - The holder's timer, and the counts on merges and pushes.
 - The late state, "No count yet", "No runner counts this runbook", and See its error.
-- The groups, their panel, the banner for a stuck group, units set aside past their date, the pace
-  and the end date.
+- The group's panel, units set aside past their date, the pace and the end date.

@@ -13,7 +13,7 @@ and the [standalone runbook](../daemon/runbooks.md), and reuses the Numbers and 
 [Reports](../../DESIGN.md#reports). Fixes to runbook drafts and a command for pull request steps
 are a separate task.
 
-Status: slice 1 is on `main`. [counts.md](../daemon/counts.md) describes what it built.
+Status: slices 1 and 4 are on `main`. [counts.md](../daemon/counts.md) describes what it built.
 
 ## The question the page answers
 
@@ -393,8 +393,9 @@ alone.
    in words over the last numbers.
 2. Not built. The holder's timer and its triggers: merges, pushes and `every`, one run at a time.
 3. Not built. The failed, late and "does not add up" states, and See its error.
-4. Not built. The groups as rungs and as a table, the No group row, and the tasks and pull requests
-   joined to each group, with stack links to the top.
+4. Built. The groups as rungs and as a table, the No group row, the stuck banner, and the tasks and
+   pull requests joined to each group, with stack links to the top. Open group moves to the row
+   until the group's panel exists.
 5. Not built. The group's panel, with its names left and its stack.
 6. Not built. Units set aside, and the overdue state.
 7. Not built. The pace chart and the end date, with each "cannot tell" case.

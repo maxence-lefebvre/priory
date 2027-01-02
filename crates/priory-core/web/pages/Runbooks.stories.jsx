@@ -23,9 +23,27 @@ const PICKUP = {
 };
 // Framework move: a standalone runbook that its migration's script counts, halfway, with one unit
 // set aside, and the same runbook once its newest count timed out.
+// Its ten groups as the server joins them, halfway: Billing stopped, Search the person's turn, and
+// No group last.
+const stackOf = (numbers, status) => ({ pull_requests: numbers.map((number) => `acme/api#${number}`), top: `acme/api#${numbers.at(-1)}`, url: `https://github.com/acme/api/pull/${numbers.at(-1)}`, status, draft: status === "draft" });
+const task = (key, state, step, runner = null, since = ago(30)) => ({ id: runner ? null : 40, key, runner, state, step, since, pull_request: null });
+const group = (key, title, state, [total, merged, inPull, left], extra = {}) => ({ key, title, issue: `github:acme/api#${401 + title.length}`, state, total, merged, in_pull_request: inPull, left, set_aside: [], pull_requests: [], tasks: [], stacks: [], ...extra });
+const GROUPS = [
+  group("billing", "Billing", "stopped", [40, 22, 12, 6], { tasks: [task("cli:billing-2", "failed", "build", null, ago(3 * 1440))], stacks: [stackOf([531, 532, 533], "CI running")] }),
+  group("search", "Search", "yours", [31, 14, 9, 8], { issue: "linear:ENG-412", tasks: [task("cli:search-3", "waiting", "review")], stacks: [stackOf([547, 548], "ready to review")] }),
+  group("orders", "Orders", "running", [34, 20, 6, 7], { set_aside: [{ name: "LegacyExport", reason: "Deleted by another pull request, never ported.", until: "2027-02-01", pull_request: "acme/api#540" }], tasks: [task("cli:orders-4", "running", "build")], stacks: [stackOf([552], "CI running")] }),
+  group("reports", "Reports", "running", [24, 12, 6, 6], { tasks: [task("cli:reports-2", "running", "review")], stacks: [stackOf([556], "CI running")] }),
+  group("inventory", "Inventory", "running", [26, 10, 4, 12], { tasks: [task("cli:inventory-1", "running", "build", "the second runner")], stacks: [stackOf([559], "CI running")] }),
+  group("notifications", "Notifications", "running", [22, 14, 4, 4], { tasks: [task("cli:notifications-2", "running", "build")], stacks: [stackOf([561], "CI running")] }),
+  group("shipping", "Shipping", "next", [20, 11, 0, 9], { tasks: [task("cli:shipping-3", "done", "merge")] }),
+  group("admin", "Admin", "next", [18, 0, 0, 18]),
+  group("webhooks", "Webhooks", "next", [13, 0, 0, 13]),
+  group("accounts", "Accounts", "done", [28, 28, 0, 0]),
+  { key: "unknown", title: "No group", state: "unknown", total: 0, merged: 0, in_pull_request: 0, left: 0, set_aside: [], pull_requests: [], tasks: [], stacks: [] },
+];
 const COUNT = {
   unit: "operation", units: "operations", started: ago(12), commit: "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", branch: "main", changed: ago(240),
-  total: 256, merged: 131, in_pull_request: 41, left: 83, set_aside: 1, groups: [], failed: null,
+  total: 256, merged: 131, in_pull_request: 41, left: 83, set_aside: 1, groups: GROUPS, failed: null,
 };
 const standalone = (key, title, count) => ({
   runbook: { key: `runbook:${key}`, title, issue: "github:acme/api#400", task: null, by: "the person", opened: ago(9000), closed: null, talk: null },
@@ -160,3 +178,51 @@ export const CountFailed = {
 };
 
 export const CountFailedPhone = { ...CountFailed, globals: { viewport: { value: "phone" } } };
+
+const groupRows = (canvas) => [...canvas.querySelectorAll(".rbgroups .cgrung, .rbgroups .cgtable tbody tr")];
+
+/** The groups under the count: the banner names the stuck one, the rows go stuck and your turn first, No group last, and Open group moves to the row. */
+export const Groups = {
+  args: { href: "/work/runbooks/framework-move" },
+  globals: { viewport: { value: "wide" } },
+  play: async ({ canvasElement, step: part }) => {
+    await waitFor(() => expect(groupRows(canvasElement)).toHaveLength(11));
+    const banner = canvasElement.querySelector(".cstuck");
+    await part("the banner sits between the count and the groups, and names the stopped group", async () => {
+      await expect(banner.textContent).toMatch(/^Billing is stopped\. cli:billing-2 failed at build on .+\. Its stack of 3 waits, top api#533\.Open group$/);
+      await expect(banner.getBoundingClientRect().top).toBeGreaterThan(tally(canvasElement).getBoundingClientRect().bottom);
+      await expect(canvasElement.querySelector(".rbgroups h3").getBoundingClientRect().top).toBeGreaterThan(banner.getBoundingClientRect().bottom);
+    });
+    await part("a stack links to its top pull request, never to GitHub's page of the stack", async () => {
+      await expect(banner.querySelector("a").getAttribute("href")).toBe("https://github.com/acme/api/pull/533");
+    });
+    await part("the rows go stuck and your turn first, then No group last", async () => {
+      await expect(groupRows(canvasElement).map((row) => row.dataset.state)).toEqual(["stopped", "yours", "running", "running", "running", "running", "next", "next", "next", "done", "unknown"]);
+    });
+    await part("Open group moves to the group's row and focuses it", async () => {
+      await tap(banner.querySelector("button"));
+      await waitFor(() => expect(document.activeElement?.id).toBe("cgroup-billing"));
+    });
+  },
+};
+
+export const GroupsPhone = {
+  ...Groups,
+  globals: { viewport: { value: "phone" } },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(groupRows(canvasElement)).toHaveLength(11));
+    await expect(canvasElement.querySelector(".rbgroups .cgtable")).toBeNull();
+  },
+};
+
+/** On a failed count the groups' bars turn grey and their states stay live, and the head says so. */
+export const GroupsCountFailed = {
+  args: { href: "/work/runbooks/framework-late" },
+  globals: { viewport: { value: "wide" } },
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(groupRows(canvasElement)).toHaveLength(11));
+    await expect(canvasElement.querySelector(".rbgroups h3 span").textContent).toMatch(/^Counts from \d\d:\d\d, states live$/);
+    await expect(canvasElement.querySelector(".rbgroups").classList.contains("failed")).toBe(true);
+    await expect(groupRows(canvasElement)[0].dataset.state).toBe("stopped");
+  },
+};

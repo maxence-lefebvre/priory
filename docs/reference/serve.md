@@ -1176,10 +1176,21 @@ that this machine noted. See [counts.md](../daemon/counts.md).
 | `changed` | When the numbers last changed |
 | `total` | Every unit, the set-aside ones included |
 | `merged`, `in_pull_request`, `left`, `set_aside` | The groups' parts, added up. `set_aside` counts units |
-| `groups` | The script's groups, as [counts.md](counts.md#the-scripts-output) gives them, each pull request as `github:owner/name#N` |
+| `groups` | The script's groups, as [counts.md](counts.md#the-scripts-output) gives them, each pull request as `github:owner/name#N`, with the fields of [Count groups](#count-groups) added, stopped ones first and `unknown` last |
 | `failed` | Null, unless the newest run failed: then `started`, `commit`, `branch` and `reason`. The numbers stay those of the last count that worked |
 
 A count with no run that worked carries only `unit`, `units` and `failed`.
+
+### Count groups
+
+Each group of a count adds what Priory joins to it when it reads the count. See
+[counts.md](../daemon/counts.md#how-work-joins-a-group).
+
+| Field | Meaning |
+| ----- | ------- |
+| `state` | `stopped`, `yours`, `running`, `next` or `done`, and `unknown` for the group of that key. The groups come in that order |
+| `tasks` | The tasks that work on it, those that work first, then the newest change: `id` (null on another runner), `key`, `runner` (null here), `state`, `step`, `since` and `pull_request`, its newest as `owner/name#N` |
+| `stacks` | Its pull requests as stacks: `pull_requests`, bottom first, each `owner/name#N`; `top` and its `url`; `status`, the lowest open pull request's, as a [stack step's](#runbook-steps); and `draft` |
 
 ### Runbook steps
 

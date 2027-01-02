@@ -256,7 +256,7 @@ fn environment(factory: &Factory, key: &str, count: &Count) -> Vec<(String, OsSt
 
 /// The open pull requests of `repo` the inbox holds, each with its number, base and head branch,
 /// and its newest head commit. No title or body.
-fn open_pulls(db: &Connection, repo: &str) -> rusqlite::Result<Vec<Value>> {
+pub(crate) fn open_pulls(db: &Connection, repo: &str) -> rusqlite::Result<Vec<Value>> {
     db.prepare(
         "SELECT json_extract(opened.data, '$.pull_request'), json_extract(opened.data, '$.base_branch'),
            json_extract(opened.data, '$.head_branch'),
