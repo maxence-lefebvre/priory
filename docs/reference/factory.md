@@ -14,6 +14,7 @@ one: [reload.md](../daemon/reload.md#what-a-reload-changes) lists them.
 <!-- keys: top -->
 | Key | Type | Required | Meaning |
 | --- | ---- | -------- | ------- |
+| `accounts` | table | no | Which Claude account of its runner each run starts on; the daemon's own when unset. |
 | `asks` | table | no | What happens to the answer of an ask from outside Priory; answers are only stored when unset. |
 | `attention` | table | no | When the daemon tells a person what a trigger's tasks cost them. |
 | `auto_answer` | table | no | How the daemon checks the asks it answers by a task's `auto_answer` level; one eligible ask in 10 goes to a person when unset. |
@@ -141,6 +142,9 @@ Which Claude account of its runner each run starts on. See
 [`accounts`](runners.md#accounts).
 
 <!-- keys: Accounts -->
+| Key | Type | Required | Meaning |
+| --- | ---- | -------- | ------- |
+| `pick` | `main` or `room` | no | `main`: every run uses the daemon's own account, whatever the runner files name. `room`: a run that starts a new session takes the first account it may use that is signed in, has a fresh reading and has room under every usage cap: `main` first, then the runner file's order. `main` when unset. Anthropic's terms do not say whether this use of several subscriptions is allowed, so `priory check` prints a notice while it is `room`. |
 <!-- /keys -->
 
 `priory check` refuses `pick = "room"` when no runner file names an account, and prints a notice

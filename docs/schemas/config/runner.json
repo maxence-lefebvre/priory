@@ -7,6 +7,17 @@
       "additionalProperties": false,
       "description": "One of a runner's other Claude accounts.",
       "properties": {
+        "ceiling": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AccountCeiling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its own usage cap ceilings, such as `{ seven_day = 95 }`; each cap's own when unset."
+        },
         "dir": {
           "description": "The account's config folder, such as `\"~/.claude-second\"`: `~/` and a path, or an absolute\npath.",
           "type": "string"
@@ -20,6 +31,33 @@
         "name",
         "dir"
       ],
+      "type": "object"
+    },
+    "AccountCeiling": {
+      "additionalProperties": false,
+      "description": "An account's own usage cap ceilings, in percent, in place of each cap's `ceiling`.",
+      "properties": {
+        "five_hour": {
+          "description": "The five-hour window's ceiling on this account, 1 to 100; the cap's own when unset.",
+          "format": "uint8",
+          "maximum": 100,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seven_day": {
+          "description": "The seven-day window's ceiling on this account, 1 to 100; the cap's own when unset.",
+          "format": "uint8",
+          "maximum": 100,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "Filter": {

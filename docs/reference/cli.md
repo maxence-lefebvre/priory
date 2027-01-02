@@ -1375,9 +1375,9 @@ See [Marks](label.md) and [Comment verdicts, edge rates and the weakest step](..
 
 Prints every run, one row each.
 
-A row holds its id, task, step, tmux session, harness session (a Codex run's thread), started, ended, how it ended, the hash and kit commit of the factory's skills, instructions and memories it got, the commit of the memories repository it got, and the sandbox its agent started in, or `-`.
+A row holds its id, task, step, tmux session, harness session (a Codex run's thread), started, ended, how it ended, the hash and kit commit of the factory's skills, instructions and memories it got, the commit of the memories repository it got, the sandbox its agent started in, or `-`, and the Claude account it ran on, `main` unless `[accounts] pick = "room"` started it on another.
 
-`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model, tokens and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes).
+`priory runs --json` prints every run as `/api/runs?all=1` serves it, with its task, outcome, model, tokens, `account` and `usage`. `usage` holds `cpu_usec`, `user_usec` and `system_usec` (CPU time in microseconds), `memory_peak`, `io_read`, `io_write` and `disk` (bytes).
 
 A value Priory did not measure is `null`, never 0: a run outside a scope has `null` for all but `disk`. `priory task TASK --json` shows the same `usage` on each of its runs, and the task's own `usage`: CPU and IO summed over its runs, the highest `memory_peak`, and the `disk` of its last run that measured one.
 
@@ -1385,7 +1385,7 @@ A value Priory did not measure is `null`, never 0: a run outside a scope has `nu
 | ---- | ------- |
 | `--json` | Prints JSON |
 
-See [Skills, instructions and memories: What a run records](../daemon/skills.md#what-a-run-records), [Sandboxes](../daemon/sandboxes.md) and [Room: What each run used](../daemon/room.md#what-each-run-used).
+See [Skills, instructions and memories: What a run records](../daemon/skills.md#what-a-run-records), [Sandboxes](../daemon/sandboxes.md), [Room: What each run used](../daemon/room.md#what-each-run-used) and [Spend caps: Picking an account with room](../daemon/spend.md#picking-an-account-with-room).
 
 ### `priory outbox`
 

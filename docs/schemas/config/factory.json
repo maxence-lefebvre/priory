@@ -3,6 +3,21 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "Accounts": {
+      "additionalProperties": false,
+      "description": "`[accounts]`: which Claude account of a runner a run starts on.",
+      "properties": {
+        "pick": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Pick"
+            }
+          ],
+          "description": "`main`: every run uses the daemon's own account, whatever the runner files name. `room`: a\nrun that starts a new session takes the first account it may use that is signed in, has a\nfresh reading and has room under every usage cap: `main` first, then the runner file's\norder. `main` when unset. Anthropic's terms do not say whether this use of several\nsubscriptions is allowed, so `priory check` prints a notice while it is `room`."
+        }
+      },
+      "type": "object"
+    },
     "Asks": {
       "additionalProperties": false,
       "description": "What happens to the answer of an ask: where an agent's ask can run a command, and how an\noutside ask's answer reaches the session that asked.",
@@ -942,6 +957,14 @@
         }
       },
       "type": "object"
+    },
+    "Pick": {
+      "description": "How the daemon picks a run's account.",
+      "enum": [
+        "main",
+        "room"
+      ],
+      "type": "string"
     },
     "Preview": {
       "additionalProperties": false,
@@ -2018,6 +2041,14 @@
   },
   "description": "`factory.toml` or `factory.yaml`: the factory's name and the daemon's settings.",
   "properties": {
+    "accounts": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/Accounts"
+        }
+      ],
+      "description": "Which Claude account of its runner each run starts on; the daemon's own when unset."
+    },
     "asks": {
       "allOf": [
         {
