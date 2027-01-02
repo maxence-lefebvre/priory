@@ -33,7 +33,7 @@ pub(crate) fn joined(db: &Connection, groups: &[Group]) -> rusqlite::Result<Valu
 }
 
 /// What task `task` means for its group, as the ladder reads a task's state: `stopped` when it
-/// failed or is blocked, `held`, `yours` when it waits on the person, `running`, `waiting` when it
+/// failed or is blocked, `held`, `yours` when it waits on the person's answer, `running`, `waiting` when it
 /// is queued or asleep, and `done` or `dropped` once it ended.
 fn role(task: &Value) -> &'static str {
     match task["state"].as_str().unwrap_or_default() {
@@ -41,7 +41,8 @@ fn role(task: &Value) -> &'static str {
         "done" => "done",
         "dropped" => "dropped",
         "held" => "held",
-        _ if task["turn"]["party"] == "you" => "yours",
+        // Only an ask: a lapsed lease or a wait on nothing also reads as the person's turn.
+        _ if task["turn"]["party"] == "you" && task["turn"]["on"]["kind"] == "ask" => "yours",
         "running" => "running",
         _ => "waiting",
     }

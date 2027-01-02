@@ -303,7 +303,11 @@ fn one_group_each(tasks: &[Tasks]) -> Connection {
             // A newer task of the issue is its next part: the key a failed task leaves free.
             let key = format!("{issue}.{part}");
             task(&db, &key, state, None);
-            let id = db.last_insert_rowid();
+            let id: i64 = db
+                .query_row("SELECT id FROM tasks WHERE key = ?1", [&key], |row| {
+                    row.get(0)
+                })
+                .unwrap();
             db.execute(
                 "UPDATE tasks SET changed = ?2 WHERE id = ?1",
                 params![id, changed],
