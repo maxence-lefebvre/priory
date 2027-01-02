@@ -103,6 +103,8 @@ pub enum SocketLine {
     Usage,
     Scoped,
     News,
+    /// A run's tool hook, which asks for the says a person sent during the turn.
+    Says,
     Gauge,
     Budget,
     Signal,
@@ -161,7 +163,7 @@ pub enum SocketLine {
 }
 
 impl SocketLine {
-    pub const ALL: [SocketLine; 58] = [
+    pub const ALL: [SocketLine; 59] = [
         SocketLine::Version,
         SocketLine::Guard,
         SocketLine::Private,
@@ -171,6 +173,7 @@ impl SocketLine {
         SocketLine::Usage,
         SocketLine::Scoped,
         SocketLine::News,
+        SocketLine::Says,
         SocketLine::Gauge,
         SocketLine::Budget,
         SocketLine::Signal,
@@ -234,6 +237,7 @@ impl SocketLine {
             SocketLine::Usage => "usage",
             SocketLine::Scoped => "scoped",
             SocketLine::News => "news",
+            SocketLine::Says => "says",
             SocketLine::Gauge => "gauge",
             SocketLine::Budget => "budget",
             SocketLine::Signal => "signal",
@@ -299,6 +303,7 @@ impl SocketLine {
             | SocketLine::Usage
             | SocketLine::Scoped
             | SocketLine::News
+            | SocketLine::Says
             | SocketLine::Gauge
             | SocketLine::Budget
             | SocketLine::Signal

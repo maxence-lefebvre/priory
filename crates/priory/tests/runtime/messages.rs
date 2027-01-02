@@ -148,6 +148,7 @@ fn a_message_to_a_running_task_stays_queued_when_shown_and_goes_once_a_held_call
     let receiver = setup.rows("runs")[1][4].clone();
     let shown = setup.hook_until(&receiver, "ls", "> I continue.");
     assert!(shown.contains("> I continue."), "{shown}");
+    assert!(!shown.contains("A person sent you this"), "{shown}");
     assert_eq!(carrying(&setup, "> I continue."), ["queued"]);
     let held = setup.hook_call(&receiver, "git push origin priory/2", None);
 

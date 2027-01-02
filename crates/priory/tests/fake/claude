@@ -291,6 +291,20 @@ pretool() {
     done
 }
 
+# Writes what the PreToolUse hooks printed for tool $2, in $1, to the transcript as Claude Code
+# 2.1.358 does: added context as a hook_additional_context attachment, a deny's reason as the call's
+# error result. FAKE_DIR/lost-context skips it, as a hook that Claude killed after the daemon answered.
+heard() {
+  [ -n "${FAKE_CODEX_MODEL-}" ] || [ -e "$FAKE_DIR/no-transcript" ] || [ -e "$FAKE_DIR/lost-context" ] && return
+  printf '%s\n' "$1" | jq -cR --arg name "$2" 'fromjson? | objects | .hookSpecificOutput // empty |
+    if .additionalContext then {type: "attachment", timestamp: (now | todate),
+      attachment: {type: "hook_additional_context", content: [.additionalContext],
+        hookName: "PreToolUse:\($name)", hookEvent: "PreToolUse"}}
+    elif .permissionDecision == "deny" then {type: "user", timestamp: (now | todate), message: {role: "user",
+      content: [{type: "tool_result", tool_use_id: "toolu_denied", content: .permissionDecisionReason, is_error: true}]}}
+    else empty end' >> "$FAKE_DIR/transcript.jsonl"
+}
+
 # Writes a built-in tool call that ran, and what it printed, to the transcript.
 ran() {
   [ -e "$FAKE_DIR/no-transcript" ] && return
@@ -334,6 +348,7 @@ tool() {
   if [[ $name == [A-Z]* || $name == mcp__* ]]; then
     local guarded
     guarded=$(pretool "$name" "$(jq -c '.arguments // {}' <<<"$1")")
+    heard "$guarded" "$name"
     if [ -n "$guarded" ]; then
       printf '%s\n' "$guarded" >> "$FAKE_DIR/tools.log"
       return

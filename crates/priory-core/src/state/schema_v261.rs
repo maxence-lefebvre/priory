@@ -768,12 +768,34 @@ END;
 PRAGMA user_version = 283;
 ";
 
+// A person's say to a running task, which the run's tool hook shows during the turn. Its `token`
+// in the run's transcript proves the agent got it. A `later` say is too long for a call, or waits
+// behind one that is, and is typed after the turn (docs/daemon/routing.md#a-persons-say-during-a-turn).
+pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS say_news (
+  id      INTEGER PRIMARY KEY,
+  task    INTEGER NOT NULL,
+  run     INTEGER NOT NULL,
+  prompt  INTEGER NOT NULL,
+  said    TEXT NOT NULL,
+  token   TEXT NOT NULL,
+  created TEXT NOT NULL,
+  offered TEXT,
+  offset  INTEGER,
+  read    TEXT,
+  ended   TEXT,
+  later   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS say_news_by_run ON say_news (run) WHERE read IS NULL AND ended IS NULL;
+CREATE INDEX IF NOT EXISTS say_news_by_task ON say_news (task);
+PRAGMA user_version = 284;
+";
+
 // The Claude account a run started on, by its name in the runner file and the account's id. A run
 // with no row ran on the main account (docs/daemon/spend.md#several-accounts).
-pub(super) const SCHEMA_284: &str = "CREATE TABLE IF NOT EXISTS run_accounts (
+pub(super) const SCHEMA_285: &str = "CREATE TABLE IF NOT EXISTS run_accounts (
   run      INTEGER PRIMARY KEY,
   name     TEXT NOT NULL,
   identity TEXT
 );
-PRAGMA user_version = 284;
+PRAGMA user_version = 285;
 ";

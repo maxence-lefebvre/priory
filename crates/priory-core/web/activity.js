@@ -17,7 +17,7 @@ function eventRow(event) {
 // A code step's action that stored a JSON result (docs/daemon/tools.md#a-json-result).
 const hasResult = (step) => step.result !== null && typeof step.result === "object" && !Array.isArray(step.result);
 
-/** The task's results, code steps with a JSON result, runs, answered and withdrawn asks, approvals carried over from an earlier ask and inbox events as rows `{ kind, key, id, time, item }`, oldest first. */
+/** The task's results, code steps with a JSON result, runs, answered and withdrawn asks, approvals carried over from an earlier ask, inbox events and says read during a turn as rows `{ kind, key, id, time, item }`, oldest first. */
 export function threadOf(task) {
   const rows = [
     ...(task.runs || []).map((run) => ({ kind: "run", key: `run ${run.id}`, id: `run-${run.id}`, time: run.started, item: run })),
@@ -27,6 +27,8 @@ export function threadOf(task) {
     ...(task.inbox || []).map(eventRow),
     ...(task.plan_carried || []).map((carried, index) => ({ kind: "carried", key: `carried ${index}`, id: `carried-${index}`, time: carried.at, item: carried })),
     ...(task.steps || []).filter(hasResult).map((step) => ({ kind: "step", key: `step ${step.id}`, id: `step-${step.id}`, time: step.created, item: step })),
+    // A person's say the agent read on a tool call during its turn (docs/daemon/routing.md).
+    ...(Array.isArray(task.heard) ? task.heard : []).filter((say) => say?.state === "read").map((say) => ({ kind: "heard", key: `heard ${say.prompt}`, id: `heard-${say.prompt}`, time: say.read, item: say })),
   ];
   return rows.sort((a, b) => (Date.parse(a.time) || 0) - (Date.parse(b.time) || 0));
 }
@@ -44,7 +46,7 @@ export function targetOf(id, rows, open) {
   return FIRST[id] ? rows.find(FIRST[id])?.id ?? id : id;
 }
 
-const WORDS = [["run", "run"], ["result", "result"], ["ask", "answer"], ["withdrawn", "withdrawn ask"], ["event", "event"], ["carried", "carried approval"], ["step", "code step"]];
+const WORDS = [["run", "run"], ["result", "result"], ["ask", "answer"], ["withdrawn", "withdrawn ask"], ["event", "event"], ["carried", "carried approval"], ["step", "code step"], ["heard", "read say"]];
 
 /** What a fold hides, in words: "2 runs, 9 events, 1 answer". */
 export const foldWords = (rows) => WORDS.map(([kind, word]) => [rows.filter((row) => row.kind === kind).length, word]).filter(([count]) => count).map(([count, word]) => plural(count, word)).join(", ");
@@ -110,18 +112,22 @@ export function foldThread(rows, keep, target) {
 
 // What each queued prompt's row says under its words.
 const WAITS = { queued: "queued: typed once the agent is idle", held: "held for the next run" };
+// A queued say that the agent's next tool call shows, else its turn's end types.
+const WAITING = "waiting for the agent: its next tool call shows it";
 
 /**
  * The prompts still waiting for the task's agent, oldest first, as rows `{ id, tile, words, note, created }`:
  * a person's say in their own words, any other prompt by its first line.
  */
 export function queuedPrompts(task) {
+  const waiting = (Array.isArray(task.heard) ? task.heard : []).filter((say) => say?.state === "waiting").map((say) => say.said);
+  const shows = (prompt) => prompt.state === "queued" && waiting.some((said) => String(prompt.said || "").includes(said));
   return (Array.isArray(task.prompts) ? task.prompts : []).filter((prompt) => WAITS[prompt?.state]).map((prompt) => ({
     id: prompt.id,
     tile: prompt.state === "held" ? "asleep" : "queued",
     // A prompt its runner withheld, since it may hold a secret, says so in place of its words.
     words: prompt.withheld && !prompt.said && !prompt.text ? `A prompt kept on its runner: ${prompt.withheld}` : String(prompt.said || "") || String(prompt.text || "").split("\n").find((line) => line.trim()) || "",
-    note: WAITS[prompt.state],
+    note: shows(prompt) ? WAITING : WAITS[prompt.state],
     created: prompt.created,
   }));
 }

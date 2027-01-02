@@ -198,6 +198,10 @@ The hook waits for the daemon on a call that news holds for as long as its deadl
 21 seconds, and up to one second on any other. When the daemon does not answer in time, the call runs and the news stays unread: unlike
 an approval, news must not stop a run while the daemon restarts.
 
+When `news/<session>/says` exists, the hook also asks for a person's says sent during the turn,
+and adds them to the call. It refuses a call a guard matched once with them, and holds no other
+call (see [A person's say during a turn](routing.md#a-persons-say-during-a-turn)).
+
 ## Private terms
 
 A factory with [`[private]`](../reference/factory.md#private) keeps its private terms out of the

@@ -121,7 +121,9 @@ export async function sayLine(post, task, text) {
     // The connection dropped: the daemon may have the line.
   }
   if (status === 401) return { said: false, signOut: true };
-  if (status === 200) return { said: true, note: `Said: ${body.ok}. The agent reads it once its run is idle.` };
+  // A say the agent's next tool call shows already says when the agent reads it.
+  const when = String(body.ok).includes("next tool call") ? "" : " The agent reads it once its run is idle.";
+  if (status === 200) return { said: true, note: `Said: ${body.ok}.${when}` };
   const note = status === 503 ? "Could not say: no priory daemon runs beside this server. Start priory daemon, then send again."
     : status === 504 || status === 0 ? "The daemon may have queued this but did not confirm it. Check the task before you send again."
       : `Could not say: ${body?.error || `the server answered ${status}`}.`;
