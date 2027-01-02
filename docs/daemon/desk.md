@@ -376,7 +376,9 @@ its socket and queues `A person says: TEXT` through the outbox, ahead of the tas
 The fixed words come first so that a TEXT starting with `/` never runs as a slash command. What
 happens next depends on the task:
 
-- A running task's agent gets TEXT once its run is idle. When the agent ends that turn with an ask
+- A running task's agent gets TEXT once its run is idle. A local Claude Code run gets it sooner, on
+  its next tool call, and then not again after the turn
+  ([A person's say during a turn](routing.md#a-persons-say-during-a-turn)). When the agent ends that turn with an ask
   or a wait, its run stays live for TEXT instead of going to sleep, and the ask or wait stays open.
   When it ends that turn with a result whose next step no agent runs, such as `done`, a local run
   stays live for TEXT too, and the next `Stop` moves the task by that result. In that turn the
@@ -425,7 +427,7 @@ happens next depends on the task:
 code step with no open ask. Otherwise it replies with what happens, such as `task <id> will hear it`.
 
 `priory unsay TASK PROMPT` takes back a person's say that the task keeps for its next run, before
-that run reads it. `POST /api/tasks/{id}/unsay` with `{"prompt": <n>}` is its twin. It refuses a
+that run reads it, and a say to a running task until a tool call showed it. `POST /api/tasks/{id}/unsay` with `{"prompt": <n>}` is its twin. It refuses a
 prompt the run already read, one an agent's `message` sent, and another runner's task. A kept say
 moves with its task to another runner, and `priory unsay KEY RUNNER:PROMPT` takes it back there, as
 [runners.md](runners.md#a-say-moves-with-its-task) says. The endpoint has no such form yet.

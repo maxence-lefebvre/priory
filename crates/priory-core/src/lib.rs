@@ -42,6 +42,7 @@ mod guide;
 mod handler;
 pub mod handover;
 mod head_reads;
+pub mod heard;
 mod held;
 pub mod held_acts;
 pub mod history;

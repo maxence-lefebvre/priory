@@ -163,6 +163,7 @@ const Row = memo(function Row({ row, task, nameOf }) {
   if (row.kind === "event") return <Event id={row.id} event={row.item} task={task.id} nameOf={nameOf} />;
   if (row.kind === "result") return <Result id={row.id} result={row.item} repo={task.repo} />;
   if (row.kind === "step") return <CodeStep id={row.id} step={row.item} />;
+  if (row.kind === "heard") return <Entry id={row.id} kind="ev" mark={<Tile state="read" size="sm" />} who={<><b>{row.item.said}</b>{" read by the agent during its turn"}</>} time={row.time} />;
   const run = String(row.item.id);
   return <Run id={row.id} run={row.item} runner={task.runner} scores={(task.scores || []).filter((score) => score.run === run)} context={(task.context || []).filter((line) => line.run === run)} />;
 });

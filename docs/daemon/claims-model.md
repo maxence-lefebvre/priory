@@ -166,6 +166,11 @@ The model is simpler than the code in these ways:
   before the takeover: that needs a log of 9 messages, past what a desktop checks in minutes.
 - A held message carries every kept say, not only the newest 20, and an older build is left out.
   The code notes each say past the 20 when its task moves, as one the log did not carry.
+- A running task's agent gets a say at once, in `ReadSay`. The code queues it, and a tool call of
+  the turn may show it first ([routing.md](routing.md#a-persons-say-during-a-turn)). Until a call
+  showed it, an unsay on the owner takes it out of the queued prompt in the same transaction that
+  any carry reads. So the model's `delivered` holds every say the code may type, and the spec
+  stands: the code types fewer when a person takes one back.
 - Every say is a person's. The code records who spoke each kept prompt, and an agent's message
   never moves: its sender's task gets a note instead.
 - An unsay always names the generation its target holds. The code counts one at another

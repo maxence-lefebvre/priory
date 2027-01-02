@@ -135,6 +135,12 @@ test("the watch keeps no screen in local storage", async () => {
   delete globalThis.localStorage;
 });
 
+test("a say that a working agent's next tool call shows adds no note about an idle run", async () => {
+  const ok = "task 7 is in a turn: its agent sees it on its next tool call, else once the turn ends (prompt 3; priory unsay 7 3 takes it back until the agent sees it)";
+  const post = async () => ({ status: 200, body: { ok } });
+  assert.deepEqual(await sayLine(post, 7, "use the cache"), { said: true, note: `Said: ${ok}.` });
+});
+
 test("Say sends the trimmed line to the task's say verb, clears it when said and keeps it when refused", async () => {
   const sent = [];
   const replies = [

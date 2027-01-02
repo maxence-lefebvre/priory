@@ -2,7 +2,7 @@
 
 use crate::exit;
 use crate::runs::asking_session;
-use priory_core::state;
+use priory_core::{heard, state};
 use priory_factory::factory;
 use priory_runtime::{mcp, runtime};
 use serde_json::{Value, json};
@@ -379,6 +379,20 @@ fn got_news(session: &str, mark: &str, news: Vec<News>, by: std::time::Instant) 
     Some(texts.join("\n"))
 }
 
+/// The says a person sent during this turn that this call shows, each with its token, as many as
+/// fit `room`, waiting `wait` for the daemon. `held` says the call is refused with them. None
+/// without the marker, or when the daemon does not answer: the prompt queued for after the turn
+/// still carries them.
+fn says(session: &str, room: usize, held: bool, wait: Duration) -> Option<Vec<(String, String)>> {
+    let marker = priory_runtime::jail::news_dir(&runtime::home(), session).join("says");
+    if wait.is_zero() || session.is_empty() || !marker.exists() {
+        return None;
+    }
+    let line = json!({ "says": { "session": session, "room": room, "held": held } });
+    let said: Vec<(String, String)> = serde_json::from_str(&daemon_text(&line, wait)?).ok()?;
+    (!said.is_empty()).then_some(said)
+}
+
 /// Whether the call opens a pull request, pushes, or ends or sleeps the run.
 fn holds_for_news(input: &Value) -> bool {
     let tool = input["tool_name"].as_str().unwrap_or_default();
@@ -642,11 +656,20 @@ pub(crate) fn hook(event: &str) -> ExitCode {
                         }
                         let mark = if hold { "read" } else { "shown" };
                         news.retain(|(_, new, _)| hold || *new);
-                        match got_news(&session, mark, news, by) {
-                            Some(lines) if hold => {
+                        let news = got_news(&session, mark, news, by);
+                        // A subagent's call must not take the main agent's says either. Any other
+                        // call asks once it knows what else it adds.
+                        let said = match !subagent && guarded {
+                            true => says(&session, heard::ROOM, true, within(NEWS_WAIT, by)),
+                            false => None,
+                        };
+                        match (news, said) {
+                            (Some(lines), _) if hold => {
                                 (Some(priory_core::news::held(&lines)), None, None, None)
                             }
-                            lines => {
+                            // An irreversible call waits for the person's words, once.
+                            (_, Some(said)) => (Some(heard::held(&said)), None, None, None),
+                            (lines, _) => {
                                 let updated = pinned.map(|pinned| {
                                     let mut updated = input["tool_input"].clone();
                                     updated["command"] = pinned.into();
@@ -676,6 +699,12 @@ pub(crate) fn hook(event: &str) -> ExitCode {
             );
             (Some(reason), None, None, None)
         });
+        // Only the main agent's call that runs shows the says.
+        let session = input
+            .as_ref()
+            .filter(|input| input["agent_id"].as_str().is_none_or(str::is_empty))
+            .and_then(hook_session)
+            .filter(|_| denied.is_none());
         let budget = input.as_ref().and_then(budget_context);
         let gauge = input.clone().and_then(|input| {
             // Best effort too: a slow daemon adds nothing.
@@ -695,12 +724,18 @@ pub(crate) fn hook(event: &str) -> ExitCode {
         let news = news.map(|news| {
             format!("Priory news for this task, which may end its work. {}\n{news}\nDecide with it before you open a pull request, push or end the step.", priory_core::news::DATA)
         });
-        let context: Vec<String> = news
+        let others: Vec<String> = news
             .into_iter()
             .chain(budget)
             .chain(scoped)
             .chain(gauge)
             .collect();
+        // Claude Code gives the agent only a preview of a longer string, so the says take what fits.
+        let room = heard::ROOM.saturating_sub(heard::width(&others.join("\n\n")) + 2);
+        let said = session
+            .and_then(|session| says(&session, room, false, within(NEWS_WAIT, by)))
+            .map(|said| heard::shown(&said));
+        let context: Vec<String> = said.into_iter().chain(others).collect();
         if let Some(reason) = denied {
             print_deny(&reason);
         } else if !context.is_empty() || updated.is_some() {

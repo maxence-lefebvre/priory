@@ -90,7 +90,7 @@ export const STATES = {
   queued: ["muted", "circle-dashed"], held: ["hold", "pause"], planned: ["hold", "pause"], ready: ["live", "circle-dot"],
   running: ["live", null], asleep: ["muted", "moon"], blocked: ["warn", "hand"], done: ["ok", "check"],
   failed: ["danger", "circle-x"], dropped: ["muted", "minus"], lost: ["warn", "unplug"],
-  ask: ["wait", "ask"], answered: ["muted", "check"], withdrawn: ["muted", "minus"], prompt: ["warn", "hand"],
+  ask: ["wait", "ask"], answered: ["muted", "check"], read: ["muted", "check"], withdrawn: ["muted", "minus"], prompt: ["warn", "hand"],
   refused: ["warn", "x"], moved: ["muted", "arrow-right"], todo: ["wait", "square"], batch: ["muted", "layers"],
   restarted: ["muted", "rotate-ccw"], cancelled: ["muted", "x"], exited: ["danger", "log-out"],
   // Another runner's task: its tile shows its hold, which is not a task state.

@@ -855,13 +855,13 @@ See [Desk: Say](../daemon/desk.md#say) and [Several runners: Saying to a task by
 - `priory unsay TASK PROMPT`
 - `priory unsay [DIR] (KEY | RUNNER:KEY) SAY`
 
-Takes back a say that the task keeps for its next run, before that run reads it.
+Takes back a say that the task keeps for its next run, before that run reads it. A say to a running task comes back until a tool call of its turn showed it; after that, it refuses with the time.
 
 `PROMPT` is the say's number, as `priory say` and `priory task TASK --json` number it.
 
 With `KEY`, `SAY` names it as `RUNNER:PROMPT`, after the runner that first kept it, or `RUNNER:late/N` for a say kept for a done task, as `priory.task.held` lists it. It reaches the task on whichever runner holds `KEY` now.
 
-See [Desk: Say](../daemon/desk.md#say) and [Several runners: A say moves with its task](../daemon/runners.md#a-say-moves-with-its-task).
+See [Desk: Say](../daemon/desk.md#say), [Several runners: A say moves with its task](../daemon/runners.md#a-say-moves-with-its-task) and [Messages and routing: A person's say during a turn](../daemon/routing.md#a-persons-say-during-a-turn).
 
 ### `priory claim`
 
