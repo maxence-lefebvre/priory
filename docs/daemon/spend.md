@@ -201,7 +201,11 @@ first, then the runner file's order, and takes the first one that:
   being checked`.
 
 The agent key [`accounts`](../reference/agents.md#accounts) names the accounts its runs may use, `"any"` when
-unset. A run whose agent names `connectors` stays on `main`: its connectors belong to it. A
+unset. A run whose agent names `connectors` takes only the accounts whose runner file entry lists
+each of them under [`connectors`](../reference/runners.md#connectors-on-another-account), since
+connectors belong to the account. Its connector check then asks the account it picked. When that
+check fails there, that account takes no run naming the connector for 10 minutes, and the run
+goes to the next account or waits for `main`. A
 `claude-cloud` run takes only the accounts whose runner file entry names their own
 `cloud_environment`, as [cloud.md](cloud.md#on-another-account) says. With `CLAUDE_CODE_OAUTH_TOKEN` or
 `ANTHROPIC_API_KEY` in the daemon's environment, every run stays on `main`, and the wait reason says

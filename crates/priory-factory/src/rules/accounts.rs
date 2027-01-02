@@ -8,8 +8,9 @@ use std::collections::BTreeSet;
 pub const TERMS: &str = "https://maxence-lefebvre.github.io/priory/design/multiple-accounts.html#what-anthropics-terms-say";
 
 /// Refuses an agent's `accounts` that would move a run off `main` when it needs it, a name no
-/// runner file names, `pick = "room"` with no account to pick, a ceiling outside 1 to 100, and a
-/// cloud environment that is not one account's own `env_` id.
+/// runner file names, an account whose `connectors` lack one the agent names, `pick = "room"`
+/// with no account to pick, a ceiling outside 1 to 100, and a cloud environment that is not one
+/// account's own `env_` id.
 pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
     let named: BTreeSet<&str> = factory
         .runners
@@ -30,11 +31,6 @@ pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
         let line = agent.lines.field("accounts");
         let stays = match agent.value.harness {
             Harness::Codex => Some("a codex agent cannot take `accounts`: it runs on another plan"),
-            Harness::ClaudeCode if !allowed.main_only() && !agent.value.connectors.is_empty() => {
-                Some(
-                    "an agent with `connectors` takes only `accounts = [\"main\"]`: its connectors belong to the main account",
-                )
-            }
             _ => None,
         };
         if let Some(message) = stays {
@@ -60,6 +56,10 @@ pub(super) fn check_accounts(factory: &Factory, problems: &mut Vec<Problem>) {
                     "`accounts` names `{name}`, whose runner file entry names no `cloud_environment`, so no cloud run may start on it"
                 );
                 problems.push(problem(agent, line, message));
+            } else if name != "main" {
+                for message in lacks(factory, name, &agent.value.connectors) {
+                    problems.push(problem(agent, line, message));
+                }
             }
         }
     }
@@ -140,4 +140,44 @@ fn entries<'a>(
         .values()
         .flat_map(|runner| &runner.value.accounts)
         .filter(move |entry| entry.name == name)
+}
+
+/// Why a run of an agent that names `connectors` may not start on account `name`: each connector
+/// one of its runner file entries does not list, with the near miss it lists, if any.
+fn lacks(factory: &Factory, name: &str, connectors: &[String]) -> Vec<String> {
+    let mut messages = Vec::new();
+    for entry in entries(factory, name) {
+        for connector in connectors.iter().filter(|c| !entry.connectors.contains(c)) {
+            let near = entry
+                .connectors
+                .iter()
+                .find(|listed| near_miss(listed, connector))
+                .map(|listed| format!(": it lists `{listed}`, and names must match exactly"))
+                .unwrap_or_default();
+            messages.push(format!(
+                "`accounts` names `{name}`, whose runner file entry lists no connector `{connector}` in `connectors`, so no run of this agent may start on it{near}"
+            ));
+        }
+    }
+    messages.sort();
+    messages.dedup();
+    messages
+}
+
+/// Whether `listed` differs from `wanted` only in case, spaces and punctuation, or by a word
+/// before or after it, as "Honeycomb MCP" does from "Honeycomb".
+fn near_miss(listed: &str, wanted: &str) -> bool {
+    let plain = |name: &str| -> String {
+        name.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let (listed, wanted) = (plain(listed), plain(wanted));
+    !listed.is_empty()
+        && !wanted.is_empty()
+        && (listed.starts_with(&wanted)
+            || wanted.starts_with(&listed)
+            || listed.ends_with(&wanted)
+            || wanted.ends_with(&listed))
 }
