@@ -1,6 +1,6 @@
-//! The probe: while a reading waits for a probe, or while a usage cap holds for want of a fresh
-//! reading and a task waits to start, a one-word `claude -p` call reads the plan's rate limits
-//! from its stream. See
+//! The probe: while a reading waits for a probe, or while a usage cap holds, or the picker lacks
+//! another account's fresh reading, and a task waits to start, a one-word `claude -p` call reads
+//! the plan's rate limits from its stream. See
 //! `docs/daemon/spend.md#the-probe`.
 
 use super::kept::Origin;
@@ -149,14 +149,19 @@ fn start(
         )?;
         Ok(queued || crate::keep_busy::could_pick(db, factory)?)
     };
-    let Some(mut every) = due(&statuses, waiting)? else {
+    let picks = factory.settings.as_ref().is_some_and(|settings| {
+        settings.value.accounts.pick == priory_factory::factory::Pick::Room
+    });
+    let other = (!account.main() && picks && statuses.iter().any(unread)).then(|| {
+        super::statuses(caps, home, now, &TimeZone::system())
+            .iter()
+            .any(|status| matches!(status.verdict, Verdict::Holds { .. }))
+    });
+    let Some(mut every) = due(&statuses, other, waiting)? else {
         return Ok(None);
     };
     // Unless the daemon picks accounts, no run waits on another account's reading, and each probe
     // spends a little of its plan.
-    let picks = factory.settings.as_ref().is_some_and(|settings| {
-        settings.value.accounts.pick == priory_factory::factory::Pick::Room
-    });
     if !account.main() && !picks {
         every = every.max(SLOW);
     }
@@ -189,14 +194,23 @@ fn start(
     }
 }
 
+/// Whether `status` lacks the fresh reading the picker needs to start a run on another account.
+fn unread(status: &Status) -> bool {
+    status.reading.is_err() && !matches!(status.verdict, Verdict::Unbilled { .. })
+}
+
 /// How long after the last probe a new one may run, if the caps want one: a cap holds while a
 /// number waits for a probe, or while `waiting` says work waits to start, a cap holds for want of
 /// a fresh reading or every cap that holds is at or past its ceiling. With no cap holding, a
 /// number that waits wants one probe after `SLOW`, since it holds nothing. At the ceiling, fresh or
 /// not, the probe runs only to see a free reset, so it waits `SLOW`: a live run that redraws an
 /// old number keeps the reading fresh, and would otherwise hide a reset for as long as it does.
+/// `other` is whether a cap holds main, given for another account the picker may take: while work
+/// waits, a window of it with no fresh reading wants a probe whatever its `stale` says, after
+/// `EVERY` while main is held and `SLOW` while main has room.
 pub(crate) fn due(
     statuses: &[Status],
+    other: Option<bool>,
     waiting: impl FnOnce() -> rusqlite::Result<bool>,
 ) -> rusqlite::Result<Option<Duration>> {
     let holding: Vec<&Status> = statuses
@@ -225,10 +239,15 @@ pub(crate) fn due(
                 .as_ref()
                 .is_some_and(|shown| shown.used >= status.today.ceiling)
         });
-    if !(stale || high) || !waiting()? {
+    let unpicked = other.filter(|_| holding.is_empty() && statuses.iter().any(unread));
+    if !(stale || high || unpicked.is_some()) || !waiting()? {
         return Ok(None);
     }
-    Ok(Some(if high { SLOW } else { EVERY }))
+    Ok(Some(if high || unpicked == Some(false) {
+        SLOW
+    } else {
+        EVERY
+    }))
 }
 
 /// While the probe cannot give a fresh reading, keeps each window's reading in its cap's file as
@@ -272,5 +291,55 @@ pub(crate) fn date(
             windows: BTreeMap::from([(*window, *reading)]),
         };
         let _ = readings::keep(home, account, &one, Origin::Snapshot, now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan_usage::{Overrides, parse, status, today};
+
+    const NOW: i64 = 1_798_150_000;
+
+    /// Another account's seven-day status under `stale = "start"` and a ceiling of 40: 10% read
+    /// `age` seconds ago, or no reading.
+    fn other(age: Option<i64>) -> Status {
+        let cap: priory_factory::usage::UsageCap =
+            serde_json::from_str(r#"{"ceiling": 40, "stale": "start"}"#).unwrap();
+        let now = Timestamp::from_second(NOW).unwrap();
+        let snapshot = match age {
+            Some(age) => parse(&format!(
+                r#"{{"at": {}, "seven_day": {{"used_percentage": 10, "resets_at": {}}}}}"#,
+                NOW - age,
+                NOW + 86_400
+            )),
+            None => Err("no reading".to_owned()),
+        };
+        let window = PlanWindow::SevenDay;
+        let today = today(window, &cap, &Overrides::new(), now, &TimeZone::UTC);
+        status(window, &cap, today, &snapshot, now, &TimeZone::UTC)
+    }
+
+    #[test]
+    fn another_account_with_no_fresh_reading_wants_a_probe_under_stale_start_while_work_waits() {
+        let (none, stale, fresh) = (other(None), other(Some(3600)), other(Some(60)));
+        for status in [&none, &stale, &fresh] {
+            assert_eq!(
+                status.verdict,
+                Verdict::Open,
+                "stale = \"start\" holds nothing"
+            );
+        }
+        let due = |status: &Status, other, waits: bool| {
+            due(std::slice::from_ref(status), other, || Ok(waits)).unwrap()
+        };
+        for unread in [&none, &stale] {
+            assert_eq!(due(unread, Some(true), true), Some(EVERY), "main is held");
+            assert_eq!(due(unread, Some(false), true), Some(SLOW), "main has room");
+            assert_eq!(due(unread, Some(true), false), None, "no work waits");
+            assert_eq!(due(unread, None, true), None, "main, or pick = \"main\"");
+        }
+        assert_eq!(due(&fresh, Some(true), true), None);
+        assert_eq!(due(&fresh, Some(false), true), None);
     }
 }
