@@ -263,6 +263,7 @@ pub(super) fn start(
                 checkout: None,
                 instructions: None,
                 review: None,
+                account: None,
             },
         )?;
         // `claude --cloud` shows Claude's trust dialog in a folder it does not trust.

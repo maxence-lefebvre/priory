@@ -310,7 +310,7 @@ pub(crate) fn sent(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some((name, identity)) = live else {
+    let Some((name, recorded)) = live else {
         return Ok(Err("its session is no live run".to_owned()));
     };
     let main = super::accounts::Daemon::own().main_folder();
@@ -322,7 +322,7 @@ pub(crate) fn sent(
     let from = from.unwrap_or("~/.claude");
     if let Some(name) = name {
         let signed = identity(&folder_path(from).join(".claude.json"));
-        let Some(identity) = identity.filter(|identity| signed.as_ref() == Some(identity)) else {
+        let Some(identity) = recorded.filter(|recorded| signed.as_ref() == Some(recorded)) else {
             return Ok(Err(format!(
                 "it comes from {from}, which is not signed in to the account of {name}"
             )));
