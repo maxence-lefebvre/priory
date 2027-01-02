@@ -33,6 +33,8 @@ Schema: [`config/runner.json`](../schemas/config/runner.json).
 | `accounts.name` | string | yes | | The account's name, the same on every runner that has the account | `"second"` |
 | `accounts.dir` | string | yes | | The account's config folder: `~/` and a path, or an absolute path | `"~/.claude-second"` |
 | `accounts.ceiling` | table | no | each cap's own | The account's own usage cap ceilings, in percent, 1 to 100, with `[accounts] pick = "room"` | `{ seven_day = 95 }` |
+| `accounts.ceiling.five_hour` | integer, 1 to 100 | no | the cap's own | The five-hour window's ceiling on this account | `90` |
+| `accounts.ceiling.seven_day` | integer, 1 to 100 | no | the cap's own | The seven-day window's ceiling on this account | `95` |
 
 A share is a number followed by `%`, above 0 and at most 100, such as `"60%"`.
 
