@@ -313,3 +313,38 @@ fn a_failed_clone_of_a_partial_clone_says_why_it_stays_partial_with_or_without_t
         assert_eq!(reason, format!("git clone: {cause}{tail}"));
     }
 }
+
+#[test]
+fn a_count_checkout_clones_again_when_its_count_file_names_another_repository() {
+    let github = Github::new("count-moved");
+    let home = github.dir.join("home");
+    let old = github.push("main", "n.txt");
+    let (path, counted, _) = count_checkout(&home, "o/n", "move").unwrap();
+    let moved = github.dir.join("github/o/m.git");
+    sh(
+        &github.dir,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "-b",
+            "main",
+            moved.to_str().unwrap(),
+        ],
+    );
+    let seed = github.seed();
+    let new = commit(&seed, "m.txt", "m\n");
+    sh(&seed, &["push", "--quiet", moved.to_str().unwrap(), "main"]);
+
+    let (again, recounted, branch) = count_checkout(&home, "o/m", "move").unwrap();
+
+    assert_eq!(counted, old);
+    assert_eq!(
+        (again, recounted, branch),
+        (path.clone(), new, "main".to_owned())
+    );
+    assert!(
+        path.join("m.txt").exists(),
+        "the checkout holds the new repository's files"
+    );
+}

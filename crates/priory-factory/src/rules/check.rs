@@ -4,12 +4,12 @@ use super::{
     CLOUDWATCH, FEEDBACK, FIGMA, HONEYCOMB, INTERCOM, PERSON_ONLY, REVIEW_REQUESTED, SENTRY,
     SIGN_IN_ONLY, UNKNOWN_GUARD, UNREAD, approval_step, check_auto_answer, check_band,
     check_benchmark, check_caps, check_cloud, check_codex, check_connectors, check_consult,
-    check_debounce, check_gauge, check_github, check_github_tokens, check_give_up, check_hooked,
-    check_intent, check_investigator, check_lanes, check_lead, check_linear, check_pre,
-    check_provided, check_schedule, check_scorer, check_shared, check_skills, check_slack,
-    check_step_skills, check_workflow, has_go, kit_problems, memories_problems, not_a_lane,
-    not_executable, owner_name, path_problems, plan_never_approved, problem, recipe_problem,
-    sandbox_problems, secure, variable,
+    check_counts, check_debounce, check_gauge, check_github, check_github_tokens, check_give_up,
+    check_hooked, check_intent, check_investigator, check_lanes, check_lead, check_linear,
+    check_pre, check_provided, check_schedule, check_scorer, check_shared, check_skills,
+    check_slack, check_step_skills, check_workflow, has_go, kit_problems, memories_problems,
+    not_a_lane, not_executable, owner_name, path_problems, plan_never_approved, problem,
+    recipe_problem, sandbox_problems, secure, variable,
 };
 use crate::factory::{Backend, Factory, Harness, KitFiles, Moment, Problem, ScoreKind, ScoreOn};
 use crate::guard::{OUTSIDE, PERSON, SIGN_IN, UNREADABLE};
@@ -25,6 +25,7 @@ pub(super) fn check_with(factory: &Factory, kit: Option<&KitFiles>) -> Vec<Probl
     let mut problems = Vec::new();
     crate::abbots::check(factory, &mut problems);
     super::check_accounts(factory, &mut problems);
+    check_counts(factory, &mut problems);
     // Each machine shows when the others' windows lift, so none may mean its own local zone.
     for runner in factory
         .runners

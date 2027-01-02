@@ -3182,3 +3182,87 @@ any write to it but an `opened` is `refused`. A `closed` of a runbook that is no
 ```json
 { "runbook": "runbook:invoice-review", "reason": "all reviewed", "by": "ana", "runner": null }
 ```
+
+## Counts
+
+The holder of a standalone runbook publishes one of these after each run of its count, the script
+that the factory's [`counts/<slug>.toml`](counts.md) names. `priory count run` runs it (see
+[counts.md](../daemon/counts.md)). Every runner and view-only machine records one as `noted`, or as
+`refused` when it is malformed, names a runner with no file in `runners/`, names a runbook the
+factory has no count file for, or carries a count that does not add up. No message names a script.
+`GET /api/runbooks` reads the newest noted ones (see [serve.md](serve.md#runbook-count)). Subject:
+the runbook's key. A release before this one records them as `ignored`, so after an upgrade the page
+shows a count from the next run.
+
+Every message carries these fields:
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `runbook` | string | The runbook's key, such as `runbook:framework-move` |
+| `started` | RFC 3339 | When the run started, which is the count's time. Priory records it, never the script |
+| `runner` | string or null | The runner that published it; null in a factory of one runner |
+
+### `priory.count.taken`
+
+A count that added up, whose numbers, pull requests or names changed since the last one taken.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `commit` | string | The default branch's commit the script read, 40 hex digits |
+| `branch` | string | The default branch's name, such as `main` |
+| `repo` | string | The repository the count file names, `owner/name`, which each pull request in `count` belongs to |
+| `unit` | string | The unit's singular, from the count file |
+| `units` | string | The unit's plural, from the count file |
+| `count` | object | What the script printed, as [counts.md](counts.md#the-scripts-output) gives it, each pull request as `github:owner/name#N` |
+
+```json
+{
+  "runbook": "runbook:framework-move",
+  "started": "2027-01-21T14:05:00Z",
+  "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39",
+  "branch": "main",
+  "repo": "acme/api",
+  "unit": "operation",
+  "units": "operations",
+  "count": {
+    "version": 1,
+    "total": 40,
+    "groups": [
+      { "key": "billing", "title": "Billing", "issue": "linear:ENG-412", "total": 40, "merged": 22,
+        "in_pull_request": 12, "left": 6, "set_aside": [],
+        "pull_requests": [{ "pull_request": "github:acme/api#531", "count": 12 }] }
+    ]
+  },
+  "runner": null
+}
+```
+
+### `priory.count.same`
+
+A count that added up and changed nothing since the last one taken. It moves the count's time and
+commit on.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `commit` | string | The default branch's commit the script read |
+| `branch` | string | The default branch's name |
+
+```json
+{ "runbook": "runbook:framework-move", "started": "2027-01-21T14:20:00Z", "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "branch": "main", "runner": null }
+```
+
+### `priory.count.failed`
+
+A run that failed: its checkout failed, the script exited with another code than 0, ran past its
+timeout or printed over 64 KiB, or it printed a count that does not add up. The page then says so
+over the last numbers, which it never shows as current. The script's stderr stays on the holder.
+
+| Field | Type | Meaning |
+| ----- | ---- | ------- |
+| `commit` | string or null | The commit the script read; null when the checkout failed |
+| `branch` | string or null | The default branch's name; null when the checkout failed |
+| `reason` | string | Why, in one or two sentences, at most 500 bytes, such as `It timed out after 120 s.` or `It does not add up: Billing's parts make 41, and its total is 40.` |
+
+```json
+{ "runbook": "runbook:framework-move", "started": "2027-01-21T16:05:00Z", "commit": "3f2a1c9e8d7b6a5f4e3d2c1b0a9f8e7d6c5b4a39", "branch": "main", "reason": "It timed out after 120 s.", "runner": null }
+```

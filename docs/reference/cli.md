@@ -40,6 +40,7 @@ command, before any `--`, does. Both exit 0.
 | [`priory request`](#priory-request) | Asks for a task with a key of your own |
 | [`priory batch`](#priory-batch) | Plans several issues as one batch |
 | [`priory runbook`](#priory-runbook) | Writes a batch's runbook, or a runbook that belongs to no batch |
+| [`priory count`](#priory-count) | Runs a standalone runbook's count once, on its holder |
 | [`priory adopt`](#priory-adopt) | Parks a task on open pull requests no task owns |
 | [`priory trigger`](#priory-trigger) | Polls a trigger once and requests one staged task |
 | [`priory pause`](#priory-pause) | Stops tasks from starting |
@@ -569,6 +570,18 @@ Shows or changes a runbook: the steps of a batch's rollout, or of a runbook that
 | `--by NAME` | Who writes it, $USER by default |
 
 See [Standalone runbooks: The command](../daemon/runbooks.md#the-command), [`serve` endpoints: Runbooks](serve.md#runbooks) and [Events: Runbooks](events.md#runbooks).
+
+### `priory count`
+
+- `priory count run [DIR] RUNBOOK`
+
+Runs the script that the factory's `counts/<slug>.toml` names for the standalone runbook `RUNBOOK`, such as `runbook:framework-move` or `framework-move`, and publishes what came of it.
+
+Only a person runs it, and never from a run's shell. It runs only on the runner that holds the runbook open, one count of a runbook at a time. It fetches the repository into the checkout it keeps under Priory's home, checks out the default branch's head with no change of its own, and runs the script there with the repository, the commit and the open pull requests on stdin. The script gets `PATH`, `LANG`, `HOME`, `PRIORY_FACTORY`, `PRIORY_RUNBOOK` and the variables its `env` names, and no more.
+
+A count that adds up is published as `priory.count.taken`, or `priory.count.same` when it changed nothing. A run that fails, runs past its timeout, or prints a count that does not add up is published as `priory.count.failed` with the reason, and the command exits 1. The script's stderr stays on this machine, in the file the command names.
+
+See [Counts](../daemon/counts.md), [Counts](counts.md) and [Events: Counts](events.md#counts).
 
 ### `priory adopt`
 

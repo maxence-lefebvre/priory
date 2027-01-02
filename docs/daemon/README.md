@@ -12,6 +12,7 @@ of the factory's files are in [docs/reference/](../reference/README.md), and eve
 - [home.md](home.md): what `PRIORY_HOME` holds: clones, worktrees, the socket, the spool, the lock.
 - [batches.md](batches.md): batches, their plan, split issues, the go, `merged` and `waiting`.
 - [runbooks.md](runbooks.md): standalone runbooks, their key, holder, pull request steps and writes.
+- [counts.md](counts.md): a standalone runbook's count, its script, where it runs and what it publishes.
 - [relations.md](relations.md): how tasks relate, `priory relate` and `priory tasks --graph`.
 - [search.md](search.md): TL;DRs, the summarizer, `priory search` and embeddings.
 - [journals.md](journals.md): why a trigger keeps a journal on the log, its security and its limits.

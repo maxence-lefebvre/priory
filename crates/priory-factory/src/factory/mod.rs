@@ -12,6 +12,7 @@ mod accounts;
 mod agents;
 mod asks;
 mod caps;
+mod counts;
 mod load;
 mod lookup;
 mod moves;
@@ -29,6 +30,7 @@ pub use accounts::*;
 pub use agents::*;
 pub use asks::*;
 pub use caps::*;
+pub use counts::*;
 pub use load::*;
 pub use moves::*;
 pub use queue::*;
@@ -93,6 +95,8 @@ pub struct Factory {
     pub memories: BTreeMap<String, Loaded<Memory>>,
     /// `abbots/<name>.toml`: each abbot, by its file's name.
     pub abbots: BTreeMap<String, Loaded<crate::abbots::Abbot>>,
+    /// `counts/<slug>.toml`: each standalone runbook's count script, by the runbook's slug.
+    pub counts: BTreeMap<String, Loaded<Count>>,
 }
 
 /// A memory: `memories/<name>.md`, one fact with a description that tells an agent when to read it.

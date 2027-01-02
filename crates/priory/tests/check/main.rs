@@ -164,6 +164,7 @@ mod accounts;
 mod agents;
 mod caps;
 mod cloud;
+mod counts;
 mod decision_scorers;
 mod files;
 mod kit_skills;

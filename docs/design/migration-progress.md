@@ -13,7 +13,7 @@ and the [standalone runbook](../daemon/runbooks.md), and reuses the Numbers and 
 [Reports](../../DESIGN.md#reports). Fixes to runbook drafts and a command for pull request steps
 are a separate task.
 
-Status: designed. No slice is on `main`.
+Status: slice 1 is on `main`. [counts.md](../daemon/counts.md) describes what it built.
 
 ## The question the page answers
 
@@ -157,7 +157,7 @@ The script prints one JSON object on stdout, at most 64 KiB, and exits 0.
     {
       "key": "orders",
       "title": "Orders",
-      "issue": "github:acme/api#403",
+      "issue": "linear:ENG-412",
       "total": 34,
       "merged": 20,
       "in_pull_request": 6,
@@ -188,7 +188,8 @@ Priory refuses a count that does not add up, and names the first fault:
 - in each group, `merged`, `in_pull_request`, `left` and the length of `set_aside` add up to its
   `total`;
 - the groups' totals add up to `total`;
-- each group has a `key` and a `title`, and each key but `unknown` has an `issue`;
+- each group has a `key` and a `title`, and each key but `unknown` has an `issue`: a GitHub one,
+  such as `github:acme/api#401`, or a Linear one, such as `linear:ENG-412`;
 - each pull request is in `repo`.
 
 Priory records the count's time and commit itself, when the run starts. The script never gives
@@ -386,9 +387,10 @@ range from two weeks over GPT's one date, and a standalone runbook over its batc
 Each slice is one pull request that changes the docs and the code together. The first is useful
 alone.
 
-1. Not built. The count file, `priory count run <runbook>` on the holder, and the count on the
+1. Built. The count file, `priory count run <runbook>` on the holder, and the count on the
    runbook's header: the answer, the bar, the key and "Counted at". A person runs it by hand or
-   from cron, and the page answers "where are we?" with no timer yet.
+   from cron, and the page answers "where are we?" with no timer yet. A failed newest run says so
+   in words over the last numbers.
 2. Not built. The holder's timer and its triggers: merges, pushes and `every`, one run at a time.
 3. Not built. The failed, late and "does not add up" states, and See its error.
 4. Not built. The groups as rungs and as a table, the No group row, and the tasks and pull requests

@@ -10,6 +10,7 @@ mod answer;
 mod budget;
 mod bulk;
 mod claim;
+mod count;
 mod follow;
 mod help;
 mod inspect;
@@ -311,6 +312,7 @@ fn main() -> ExitCode {
         Some("runbook") => {
             runbook::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect())
         }
+        Some("count") => count::run(args.map(|arg| arg.to_string_lossy().into_owned()).collect()),
         Some("give") => {
             let mut args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let before = args.len();

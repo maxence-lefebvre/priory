@@ -3019,6 +3019,67 @@ pub struct RunbookClosed {
     pub runner: Option<String>,
 }
 
+/// A runbook's holder ran the count that `counts/<slug>.toml` names, and the count changed since
+/// the last one it took: its numbers, pull requests or names.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CountTaken {
+    /// The runbook's key, such as `runbook:framework-move`.
+    pub runbook: String,
+    /// When the run started, which is the count's time. Priory records it, never the script.
+    pub started: String,
+    /// The commit of the default branch that the script read, 40 hex digits.
+    pub commit: String,
+    /// The default branch's name, such as `main`.
+    pub branch: String,
+    /// The repository the count file names, `owner/name`. Each pull request in `count` is one of
+    /// its pull requests.
+    pub repo: String,
+    /// The unit's singular, from the count file, such as `operation`.
+    pub unit: String,
+    /// The unit's plural, from the count file, such as `operations`.
+    pub units: String,
+    /// What the script printed, once it added up: `version`, `total` and `groups`.
+    pub count: serde_json::Value,
+    /// The runner that published it; null in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A runbook's holder ran its count, and it printed the same count as the last one it took.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CountSame {
+    /// The runbook's key, such as `runbook:framework-move`.
+    pub runbook: String,
+    /// When the run started, which is the count's time.
+    pub started: String,
+    /// The commit of the default branch that the script read, 40 hex digits.
+    pub commit: String,
+    /// The default branch's name, such as `main`.
+    pub branch: String,
+    /// The runner that published it; null in a factory of one runner.
+    pub runner: Option<String>,
+}
+
+/// A runbook's holder ran its count, and the run failed, or printed a count that does not add up.
+/// The script's stderr stays on the holder.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CountFailed {
+    /// The runbook's key, such as `runbook:framework-move`.
+    pub runbook: String,
+    /// When the run started.
+    pub started: String,
+    /// The commit of the default branch that the script read; null when the checkout failed.
+    pub commit: Option<String>,
+    /// The default branch's name; null when the checkout failed.
+    pub branch: Option<String>,
+    /// Why it failed, in one sentence, at most 500 bytes, such as `It timed out after 120 s.`
+    pub reason: String,
+    /// The runner that published it; null in a factory of one runner.
+    pub runner: Option<String>,
+}
+
 /// Where a stream stands after a poll that moved it; a missing marker means the stream is still
 /// in its baseline.
 #[derive(JsonSchema)]

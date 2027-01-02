@@ -50,6 +50,7 @@ const CONFIG_FOLDERS: &[&str] = &[
     "scorers",
     "benchmarks",
     "runners",
+    "counts",
 ];
 
 /// Watches one factory's folder for edits.
